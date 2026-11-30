@@ -11,16 +11,22 @@ pure policy — no LLM judgement about *which* file the user meant.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from uuid import UUID
 
+from palatium_ai.application.orchestration.policy import resolver_config, shipped_policy_version
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
 from palatium_ai.domain.attachments.content import AttachmentContent
+from palatium_ai.domain.hitl.file_choice import PendingFileChoice
 from palatium_ai.domain.policies.file_reference import (
     FileRefCandidate,
     FileReferencePolicy,
     FileReferenceResolution,
+    ranking_summary,
+    score_candidates,
 )
+from palatium_ai.domain.policies.pending_file_choice import PendingFileChoicePolicy
 from palatium_ai.domain.ports.blob_store import BlobNotFoundError
 
 if TYPE_CHECKING:
@@ -57,6 +63,8 @@ class AttachmentReferenceResolver:
         hint_text: str = "",
         filename: str = "",
         all_requested: bool = False,
+        active_document_id: UUID | None = None,
+        turn_id: str = "",
     ) -> FileReferenceResolution:
         """Return a typed resolution; refusals carry user-safe candidate names.
 
@@ -64,6 +72,13 @@ class AttachmentReferenceResolver:
         already decided the ask spans the whole set, so the resolver returns every
         readable file instead of refusing with ``several_thread_files``. Identity is
         still code-owned — the model only said "all of them" (055).
+
+        ``active_document_id`` is the dialog's current document from ``TurnState``. It
+        only breaks ties when ordering the names of an ``ambiguous`` outcome: a default
+        pick never outranks a file the ask actually named (055).
+
+        ``turn_id`` is the join key back to the turn (C8b): the resolver runs before
+        routing, so without it the log answered "what" but not "for which ask".
         """
         scoped_thread = (thread_id or "").strip()
         if not scoped_thread:
@@ -73,16 +88,24 @@ class AttachmentReferenceResolver:
             logger.warning(
                 "attachment_reference.resolve_failed",
                 thread_id="",
+                turn_id=turn_id,
                 reason="thread_id_missing",
                 user_scoped=bool((user_id or "").strip()),
             )
             return FileReferenceResolution(status="no_candidates", reason="thread_has_no_files")
+        cfg = resolver_config()
         attachments = await self._repository.list_for_thread(scoped_thread, user_id=user_id)
         candidates = _usable_candidates(attachments)
         resolution = (
             FileReferencePolicy.resolve_all(candidates)
             if all_requested
-            else FileReferencePolicy.resolve(candidates, hint_text=hint_text, filename=filename)
+            else FileReferencePolicy.resolve(
+                candidates,
+                hint_text=hint_text,
+                filename=filename,
+                active_document_id=active_document_id,
+                cfg=cfg,
+            )
         )
         # Name miss with several files: enrich from MinIO derived/OCR text and retry
         # so «файл про иван-чай» can uniquely resolve ht_1-5.webp (055 / registry SoT).
@@ -94,11 +117,30 @@ class AttachmentReferenceResolver:
             and (hint_text or "").strip()
             and self._blob_store is not None
         ):
-            enriched = await self._candidates_with_search_text(attachments)
+            enriched = await self._candidates_with_search_text(attachments, turn_id=turn_id)
             if any(item.search_text for item in enriched):
-                resolution = FileReferencePolicy.resolve(enriched, hint_text=hint_text)
+                candidates = enriched
+                resolution = FileReferencePolicy.resolve(
+                    enriched,
+                    hint_text=hint_text,
+                    active_document_id=active_document_id,
+                    cfg=cfg,
+                )
         if not candidates and attachments:
             resolution = resolution.model_copy(update={"reason": "thread_files_not_readable"})
+        scores = score_candidates(
+            candidates,
+            cfg=cfg,
+            mention=hint_text,
+            active_document_id=active_document_id,
+        )
+        score_top, score_margin = ranking_summary(scores)
+        # The spread describes an *ambiguous set*: for a resolved turn there is no card
+        # whose order it could explain, and reporting the runner-up's score there would
+        # read as doubt about a decision the structural rules already made.
+        ranking_fields: dict[str, float | None] = (
+            {"score_top": score_top, "score_margin": score_margin} if resolution.status == "ambiguous" else {}
+        )
         if resolution.status != "resolved":
             # This resolver runs on *every* turn (the paraphrased-file-name probe), so a
             # thread with no files yet is the ordinary case, not an incident: logging it
@@ -109,6 +151,7 @@ class AttachmentReferenceResolver:
             log_failure(
                 "attachment_reference.resolve_failed",
                 thread_id=scoped_thread,
+                turn_id=turn_id,
                 status=resolution.status,
                 reason=resolution.reason,
                 candidate_count=len(candidates),
@@ -124,12 +167,17 @@ class AttachmentReferenceResolver:
         logger.info(
             "attachment_reference.resolve",
             thread_id=scoped_thread,
+            turn_id=turn_id,
             status=resolution.status,
             reason=resolution.reason,
             candidate_count=len(candidates),
             thread_file_count=len(attachments),
             resolved_count=len(resolution.attachment_ids),
             all_requested=all_requested,
+            # Ranking diagnostics only: names never reach the log (020), so a card whose
+            # order looks wrong is debugged from the score spread, not from the titles.
+            **ranking_fields,
+            policy_version=shipped_policy_version(),
         )
         return resolution
 
@@ -146,12 +194,84 @@ class AttachmentReferenceResolver:
         attachments = await self._repository.list_for_thread(scoped_thread, user_id=owner)
         return any(item.status in _USABLE for item in attachments)
 
+    async def resolve_choice_answer(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        choice: PendingFileChoice,
+        user_text: str,
+        turn_id: str = "",
+    ) -> FileReferenceResolution | None:
+        """Resolve the user's worded answer to an open file-choice card (B2).
+
+        Only the files the card displayed are candidates, in the order it displayed
+        them: «второй» is a statement about the screen, and a name is matched against
+        that same short list (never against the whole thread, which is what made the
+        unanswered card loop back). ``None`` means "the words did not answer the
+        question": the pending choice expires and the turn runs its ordinary path.
+
+        The answer is evidence, so no preview enrichment happens for a named or ordinal
+        pick; the derived/OCR text is read only when the user described the file
+        («файл про иван чай») instead of naming it.
+        """
+        owner = (user_id or "").strip()
+        scoped_thread = (thread_id or "").strip()
+        if not owner or not scoped_thread:
+            return None
+        attachments = await self._repository.list_for_thread(scoped_thread, user_id=owner)
+        rows = _card_rows(attachments, choice)
+        if len(rows) < 2:
+            # A card option was deleted (or renamed) since it was minted: the user cannot
+            # answer a question about a list that no longer exists, and a narrow set must
+            # never be read as "the only remaining file" (020 fail-closed).
+            logger.info(
+                "attachment_reference.pending_choice_expired",
+                thread_id=scoped_thread,
+                turn_id=turn_id,
+                reason="card_files_gone",
+                candidate_count=len(rows),
+                card_option_count=len(choice.names),
+            )
+            return None
+        plain = _usable_candidates(rows)
+        pick = PendingFileChoicePolicy.select(choice, plain, user_text=user_text)
+        if pick is None and self._blob_store is not None:
+            enriched = await self._candidates_with_search_text(rows, turn_id=turn_id)
+            if any(item.search_text for item in enriched):
+                pick = PendingFileChoicePolicy.select(choice, enriched, user_text=user_text)
+        if pick is None:
+            logger.info(
+                "attachment_reference.pending_choice_unanswered",
+                thread_id=scoped_thread,
+                turn_id=turn_id,
+                reason="no_evidence",
+                candidate_count=len(plain),
+            )
+            return None
+        logger.info(
+            "attachment_reference.pending_choice",
+            thread_id=scoped_thread,
+            turn_id=turn_id,
+            status="resolved",
+            reason=pick.reason,
+            candidate_count=len(plain),
+        )
+        return FileReferenceResolution(
+            status="resolved",
+            attachment_id=pick.candidate.attachment_id,
+            filename=pick.candidate.filename,
+            candidates=(pick.candidate.filename,),
+            reason=pick.reason,
+        )
+
     async def resolve_explicit(
         self,
         *,
         user_id: str,
         thread_id: str,
         filename: str,
+        turn_id: str = "",
     ) -> FileReferenceResolution:
         """Resolve a pick from the file-choice card (explicit user selection).
 
@@ -178,6 +298,7 @@ class AttachmentReferenceResolver:
             logger.warning(
                 "attachment_reference.resolve_explicit_failed",
                 thread_id=(thread_id or "").strip(),
+                turn_id=turn_id,
                 status=resolution.status,
                 reason=resolution.reason,
                 candidate_count=len(candidates),
@@ -186,6 +307,7 @@ class AttachmentReferenceResolver:
         logger.info(
             "attachment_reference.resolve_explicit",
             thread_id=(thread_id or "").strip(),
+            turn_id=turn_id,
             status=resolution.status,
             reason=resolution.reason,
             candidate_count=len(candidates),
@@ -196,23 +318,26 @@ class AttachmentReferenceResolver:
     async def _candidates_with_search_text(
         self,
         attachments: list[Attachment],
+        *,
+        turn_id: str = "",
     ) -> tuple[FileRefCandidate, ...]:
         """Load truncated derived/OCR previews for usable rows (MinIO / blob)."""
         out: list[FileRefCandidate] = []
         for item in attachments:
             if item.status not in _USABLE:
                 continue
-            preview = await self._load_search_preview(item)
+            preview = await self._load_search_preview(item, turn_id=turn_id)
             out.append(
                 FileRefCandidate(
                     attachment_id=item.id,
                     filename=item.filename,
                     search_text=preview,
+                    created_at=item.created_at,
                 )
             )
         return tuple(out)
 
-    async def _load_search_preview(self, attachment: Attachment) -> str:
+    async def _load_search_preview(self, attachment: Attachment, *, turn_id: str = "") -> str:
         if self._blob_store is None or not attachment.derived_text_key:
             return ""
         try:
@@ -223,6 +348,7 @@ class AttachmentReferenceResolver:
             logger.warning(
                 "attachment_reference.search_preview_failed",
                 attachment_id=str(attachment.id),
+                turn_id=turn_id,
                 reason="blob_read_error",
             )
             return ""
@@ -233,10 +359,34 @@ class AttachmentReferenceResolver:
         return (content.safe_text or "")[:_SEARCH_PREVIEW_CHARS]
 
 
+def _card_rows(attachments: list[Attachment], choice: PendingFileChoice) -> list[Attachment]:
+    """The card's files as rows, in the card's order (newest row per name).
+
+    Duplicate names are one option on the card, so the newest usable row carries the
+    option — the same tie-break ``resolve_explicit`` applies to a click (070).
+    """
+    usable = [item for item in attachments if item.status in _USABLE]
+    by_name: dict[str, Attachment] = {}
+    for item in usable:
+        by_name.setdefault(_normalized(item.filename), item)
+    ordered: list[Attachment] = []
+    for name in choice.names:
+        row = by_name.get(_normalized(name))
+        if row is not None:
+            ordered.append(row)
+    return ordered
+
+
 def _usable_candidates(attachments: list[Attachment]) -> tuple[FileRefCandidate, ...]:
     """Rows whose body may be read, mapped to the pure-policy candidate type."""
     return tuple(
-        FileRefCandidate(attachment_id=item.id, filename=item.filename) for item in attachments if item.status in _USABLE
+        FileRefCandidate(
+            attachment_id=item.id,
+            filename=item.filename,
+            created_at=item.created_at,
+        )
+        for item in attachments
+        if item.status in _USABLE
     )
 
 

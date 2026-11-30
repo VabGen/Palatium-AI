@@ -57,6 +57,8 @@ Live-прогон против Neo4j не выполнялся (нет стен�
    `_index[key]`). Orphan «живых» фактов после forget не остаётся.
 3. **История сохраняется.** `expire_fact` — soft-expire, узлы и `SUPERSEDES`-рёбра остаются,
    `as_of`-запросы исключают их предикатом. Откат/аудит возможен.
+   *Уточнено 2026-11-27 (F7, §2.1): текст факта при forget/clear стирается, остаётся надгробие
+   без содержимого — откат именно текста больше невозможен, восстановление только из бэкапа.*
 4. **Temporal Select.** `_LIST_ACTIVE_CYPHER` фильтрует valid-time ∩ system-time через
    `datetime($as_of)` (сравнение строк дало бы пустой результат — комментарий в `temporal.py:17-19`
    фиксирует причину).
@@ -272,6 +274,7 @@ Neo4j unique constraint на `node_id` + `MERGE`, сброс `promoted_at` по 
 | F4 | Upsert продлевает PII-retention и снимает `contains_pii` (обход forgetting) | `M5-bug` | **исправлено** 2026-10-20 (conflict-ветка: липкий флаг + `LEAST` дедлайна; regression на реальном Postgres) |
 | F5 | `promoted_at` не сбрасывается при изменении medium → L4 навсегда устаревает | `M5-bug` | **исправлено** 2026-10-21 (`ON CONFLICT` сбрасывает маркер по изменению текста/типа; in-memory паритет; `e2e-bug-report.md` §6 R1.3) |
 | F6 | Конкурентный promote создаёт дубликаты активных `:MemoryFact` с одним `node_id` | `M5-bug` | **исправлено** 2026-10-21 (claim до graph write + lease, `MERGE` + unique constraint, версия `max(all)+1` при create, `scripts/dedupe_memory_facts.py`; §6 R1.1–R1.2, R1.5) |
+| F7 | `expire_fact` не стирал текст: забытый факт читался через `as_of`/`graph_query` | `M5-bug` | **исправлено** 2026-11-27 (§2.1: `f.text = "[redacted]"` у **всех** версий + `redacted_at`, паритет in-memory, счёт причин `forget`/`clear`; `tests/unit/test_graph_fact_text_erasure_parity.py`) |
 
 §7-reject в этой фазе не сработал: ни одна находка не требует смены SoT, второго store или
 Celery/Temporal. Все шесть — усиление существующего решения, как и предполагает §7 плана.

@@ -1,0 +1,28 @@
+---
+description: Состояние хода (TurnState) и роли сообщений — единый владелец, rehydrate, requirements
+globs:
+  - "src/palatium_ai/application/orchestration/**"
+  - "src/palatium_ai/application/services/**"
+alwaysApply: false
+---
+
+# Состояние хода и роли сообщений
+
+Единственный владелец состояния хода — `services/turn_state.py` (`TurnState`, pydantic, frozen).
+Поля: `thread_id`, `active_document_id`, `resolved_attachments`, `facts_snapshot`,
+`last_worker_result_id`, `pending_hitl`, `requirements[]`, `locale`, `budgets`.
+Хранение: Postgres (SoT) + Redis (горячий кэш). В процессе — ничего.
+
+Правила:
+
+1. `TurnState` читается в начале хода и пишется в конце ОДИН раз (атомарно).
+2. `services/attachment_reference_resolver.resolve()` — чистая функция:
+   `(mention, files, state) -> Resolution`. Скоринг: имя → активный документ → свежесть.
+   `ambiguous` ⇒ HITL-карточка выбора, НЕ молчаливый выбор и НЕ отказ.
+3. `turn_attachment_context.rehydrate()` вызывается всегда при `grounding=required`.
+   Ветка `grounding_required_skip_rehydrate` удалена.
+4. `context_builder` строит `list[Message]`; сборка строки `"user: ... assistant: ..."` запрещена.
+5. Требования пользователя («и рекомендации», «тезисно», «в таблице») парсятся в
+   `state.requirements` и проверяются гейтом `requirement_coverage` перед отправкой.
+6. Contextualizer обязан логировать дифф (что удалено из raw), а не только `chars`.
+   Потеря любого требования ⇒ статус `partial` + повторная сборка, не тихий пропуск.

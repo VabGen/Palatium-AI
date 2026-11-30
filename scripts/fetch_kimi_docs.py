@@ -322,7 +322,10 @@ def _fetch(url: str, timeout: float) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         charset = resp.headers.get_content_charset() or "utf-8"
-        return resp.read().decode(charset, errors="replace")
+        # Явная аннотация: urlopen в typeshed отдаёт Any, и без неё `.decode` теряет тип,
+        # из-за чего функция «возвращает Any» и в strict-прогоне это ошибка, а не предупреждение.
+        body: bytes = resp.read()
+        return body.decode(charset, errors="replace")
 
 
 def _via_pandoc(html_text: str) -> str | None:

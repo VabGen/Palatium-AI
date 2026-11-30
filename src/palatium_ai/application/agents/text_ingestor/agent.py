@@ -21,6 +21,7 @@ from palatium_ai.application.agents.text_ingestor.prompts import (
     TEXT_INGESTOR_CONTEXT_PREFIX_SYSTEM_PROMPT,
     build_context_prefix_user_prompt,
 )
+from palatium_ai.application.agents.text_ingestor.schema import ContextPrefixesWire
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
@@ -28,6 +29,7 @@ from palatium_ai.domain.agents.base import BaseAgent
 from palatium_ai.domain.agents.messages import AgentInput, AgentOutput
 from palatium_ai.domain.agents.text_ingestor import TextIngestorOutput
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
@@ -98,7 +100,8 @@ class TextIngestorAgent(BaseAgent):
                 completion = await self._harness.call_llm(
                     self._config,
                     list(assembled.messages),
-                    response_format="json_object",
+                    response_format="json_schema",
+                    response_model=ContextPrefixesWire,
                 )
                 prefixes = parse_context_prefixes(completion.content, expected=len(limited))
                 enriched = apply_context_prefixes(limited, prefixes)
@@ -107,6 +110,8 @@ class TextIngestorAgent(BaseAgent):
                 covered = sum(1 for chunk in enriched if chunk.contextual_prefix.strip())
                 prefix_ratio = covered / len(enriched) if enriched else 0.0
                 confidence = min(confidence, 0.5 + 0.5 * prefix_ratio)
+            except BudgetExhaustedError:
+                raise
             except Exception:
                 logger.exception(
                     "text_ingestor context prefix stage failed",

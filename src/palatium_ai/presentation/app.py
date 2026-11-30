@@ -20,11 +20,13 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from palatium_ai.application.bootstrap import shutdown, startup
+from palatium_ai.application.orchestration.policy import shipped_policy
+from palatium_ai.application.services.intent_retry_gate import INTENT_TIER, boot_intent_retry_gate
 from palatium_ai.core.config import get_settings
 from palatium_ai.core.exceptions import AuditChainIntegrityError, AuditWriteDegradedError, DatabaseUnavailableError
 from palatium_ai.core.logging.context import trace_id_var
 from palatium_ai.core.observability import get_audit_logger
-from palatium_ai.core.observability.metrics import agent_metrics
+from palatium_ai.core.observability.metrics import agent_metrics, warm_intent_observability
 from palatium_ai.presentation.api.routers import (
     admin,
     agents,
@@ -64,6 +66,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     resolved_settings = settings or get_settings()
     resolved_settings.security.require_auth_material()
     _assert_environment_hardening(resolved_settings)
+    # SPEC-004: a policy table that contradicts I2/I11 must stop the boot, not a turn.
+    shipped_policy()
+    # D9-2: the retry's series must exist at zero before the first turn, or ``increase()``
+    # is no-data and "nothing degraded" is indistinguishable from "the exporter is broken"
+    # (T-D9e). The gate is evaluated once here so a missing/expired/model-mismatched
+    # calibration is visible at boot; it never fails the boot (MASTER_PLAN §3.2.7 п.2).
+    warm_intent_observability()
+    boot_intent_retry_gate(model=resolved_settings.llm.resolve_tier_model(INTENT_TIER))
     token_service = JwtTokenService(resolved_settings.security)
 
     @asynccontextmanager

@@ -8,8 +8,15 @@ the scan produced, so the masked text and the reported findings can never disagr
 
 from __future__ import annotations
 
-from palatium_ai.core.security.pii.detectors import detectors_for, placeholder_for
+from collections.abc import Collection
+
+from palatium_ai.core.security.pii.detectors import detectors_for, identifier_spans, placeholder_for
 from palatium_ai.core.security.pii.models import PiiFinding, PiiKind, PiiMaskStyle, PiiProfile, PiiScan
+
+
+def _overlaps(start: int, end: int, spans: Collection[tuple[int, int]]) -> bool:
+    """True when ``[start, end)`` touches one of ``spans``."""
+    return any(start < other_end and other_start < end for other_start, other_end in spans)
 
 
 def scan_pii(text: str, *, profile: PiiProfile = "strict") -> PiiScan:
@@ -18,11 +25,16 @@ def scan_pii(text: str, *, profile: PiiProfile = "strict") -> PiiScan:
         return PiiScan()
     findings: list[PiiFinding] = []
     claimed: list[tuple[int, int]] = []
+    # Identifiers (UUID / uuid-hex trace id) lose to no detector: masking one breaks the
+    # turn bundle join and protects nothing — the value is opaque (see detectors.py).
+    protected = identifier_spans(text)
     # Detector declaration order is precedence; a later detector cannot re-claim an
     # overlapping span (otherwise "УНП 123456789" would also be reported as a phone).
     for detector in detectors_for(profile):
         for start, end in detector.matches(text):
-            if any(start < other_end and other_start < end for other_start, other_end in claimed):
+            if _overlaps(start, end, protected):
+                continue
+            if _overlaps(start, end, claimed):
                 continue
             findings.append(PiiFinding(kind=detector.kind, start=start, end=end))
             claimed.append((start, end))

@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 
 from typing import TYPE_CHECKING
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
 from palatium_ai.application.agents.formatter.agent import FormatterAgent
 from palatium_ai.application.agents.formatter.config import FORMATTER_CONFIG
+from palatium_ai.domain.agents.evidence import Coverage, Evidence, Finding, WorkerResult
 from palatium_ai.domain.agents.messages import AgentInput
 from palatium_ai.domain.content import (
     CalloutBlock,
@@ -137,31 +138,30 @@ async def test_schema_first_requests_json_schema_with_the_model() -> None:
 
 
 @pytest.mark.asyncio()
-async def test_schema_first_falls_back_to_legacy_on_provider_refusal(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "palatium_ai.application.agents.formatter.repair.markdown_to_content_document",
-        lambda _raw, _task: _fixed_document(),
-    )
-    harness = _StubHarness(
-        [
-            StructuredOutputUnsupportedError("no json_schema"),
-            LLMCompletion(content="Done. No errors.", model="test"),
-        ]
-    )
+async def test_schema_first_never_falls_back_to_text_on_provider_refusal() -> None:
+    """A3 / owner decision 2026-11-21: a refusal ends deterministically, not in free text.
+
+    ``response_format="text"`` is banned on this path (I9/I18): the second call used to
+    re-ask the model in Markdown, which is exactly the "полноценный ответ без цитат" the
+    owner rejected. Mutation: restore ``return await self._run_legacy()`` in
+    ``_run_schema_first`` and a second call with ``response_format="text"`` appears here,
+    turning this test red.
+    """
+    harness = _StubHarness([StructuredOutputUnsupportedError("no json_schema")])
     agent = FormatterAgent(harness, FORMATTER_CONFIG, mode="schema_first")  # type: ignore[arg-type]
 
     output = await agent.run(_agent_input())
 
     assert isinstance(output.output, ContentDocument)
-    assert [call["response_format"] for call in harness.calls] == ["json_schema", "text"]
+    assert [call["response_format"] for call in harness.calls] == ["json_schema"]
+    assert output.status == "partial", "a deterministic draft must not pass as a clean success"
 
 
 @pytest.mark.asyncio()
-async def test_schema_first_falls_back_to_legacy_on_invalid_json(
+async def test_schema_first_repairs_invalid_json_on_the_same_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A3: one repair on ``json_schema``, never a downgrade to the Markdown contract."""
     monkeypatch.setattr(
         "palatium_ai.application.agents.formatter.repair.markdown_to_content_document",
         lambda _raw, _task: _fixed_document(),
@@ -169,7 +169,7 @@ async def test_schema_first_falls_back_to_legacy_on_invalid_json(
     harness = _StubHarness(
         [
             LLMCompletion(content="{not-a-document", model="test"),
-            LLMCompletion(content="Done. No errors.", model="test"),
+            LLMCompletion(content=_document_json(), model="test"),
         ]
     )
     agent = FormatterAgent(harness, FORMATTER_CONFIG, mode="schema_first")  # type: ignore[arg-type]
@@ -177,31 +177,56 @@ async def test_schema_first_falls_back_to_legacy_on_invalid_json(
     output = await agent.run(_agent_input())
 
     assert isinstance(output.output, ContentDocument)
-    assert [call["response_format"] for call in harness.calls] == ["json_schema", "text"]
+    assert output.output.title == "Status"
+    # Two attempts, both on the canonical schema: no ``text`` call, no Markdown rewrite.
+    assert [call["response_format"] for call in harness.calls] == ["json_schema", "json_schema"]
+    assert all(call["response_model"] is ContentDocument for call in harness.calls)
 
 
 @pytest.mark.asyncio()
-async def test_schema_first_falls_back_when_the_model_drops_blocks(
+async def test_schema_first_never_degrades_to_text_when_repair_also_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A non-empty answer with no blocks is a silent failure, not a valid document."""
+    """A3: exhausted repair renders deterministically from the measured/draft source."""
+    monkeypatch.setattr(
+        "palatium_ai.application.agents.formatter.repair.markdown_to_content_document",
+        lambda _raw, _task: _fixed_document(),
+    )
+    harness = _StubHarness(
+        [
+            LLMCompletion(content="{not-a-document", model="test"),
+            LLMCompletion(content="{still-not-a-document", model="test"),
+        ]
+    )
+    agent = FormatterAgent(harness, FORMATTER_CONFIG, mode="schema_first")  # type: ignore[arg-type]
+
+    output = await agent.run(_agent_input())
+
+    assert isinstance(output.output, ContentDocument)
+    # The worker draft is rendered by the deterministic fallback, not by a new model call.
+    assert "Done." in output.output.plain_text()
+    assert [call["response_format"] for call in harness.calls] == ["json_schema", "json_schema"]
+
+
+@pytest.mark.asyncio()
+async def test_schema_first_renders_deterministically_when_the_model_drops_blocks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-empty answer with no blocks is a content defect — and costs no second call (A3)."""
     monkeypatch.setattr(
         "palatium_ai.application.agents.formatter.repair.markdown_to_content_document",
         lambda _raw, _task: _fixed_document(),
     )
     empty = ContentDocument(locale="en-US", blocks=(), meta=DocumentMeta(confidence=0.95))
-    harness = _StubHarness(
-        [
-            LLMCompletion(content=empty.model_dump_json(), model="test"),
-            LLMCompletion(content="Done. No errors.", model="test"),
-        ]
-    )
+    harness = _StubHarness([LLMCompletion(content=empty.model_dump_json(), model="test")])
     agent = FormatterAgent(harness, FORMATTER_CONFIG, mode="schema_first")  # type: ignore[arg-type]
 
     output = await agent.run(_agent_input())
 
     assert isinstance(output.output, ContentDocument)
-    assert [call["response_format"] for call in harness.calls] == ["json_schema", "text"]
+    assert "Done." in output.output.plain_text()
+    # One schema attempt: the deterministic render replaces the second LLM pass.
+    assert [call["response_format"] for call in harness.calls] == ["json_schema"]
 
 
 def _fenced(document_json: str, *, surrounding_prose: bool = True) -> str:
@@ -264,10 +289,10 @@ async def test_schema_first_drops_an_unknown_icon_instead_of_the_block() -> None
 
 
 @pytest.mark.asyncio()
-async def test_schema_first_falls_back_on_truncated_json(
+async def test_schema_first_repairs_a_truncated_payload_on_the_same_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A cut-off payload is a model defect: the legacy contract retries, no stack trace."""
+    """A cut-off payload is a model defect: one schema repair, no stack trace, no text call."""
     monkeypatch.setattr(
         "palatium_ai.application.agents.formatter.repair.markdown_to_content_document",
         lambda _raw, _task: _fixed_document(),
@@ -276,7 +301,7 @@ async def test_schema_first_falls_back_on_truncated_json(
     harness = _StubHarness(
         [
             LLMCompletion(content=truncated, model="test"),
-            LLMCompletion(content="Done. No errors.", model="test"),
+            LLMCompletion(content=_document_json(), model="test"),
         ]
     )
     agent = FormatterAgent(harness, FORMATTER_CONFIG, mode="schema_first", rollout_pct=100)  # type: ignore[arg-type]
@@ -285,8 +310,43 @@ async def test_schema_first_falls_back_on_truncated_json(
     output = await agent.run(_agent_input())
 
     assert isinstance(output.output, ContentDocument)
-    assert [call["response_format"] for call in harness.calls] == ["json_schema", "text"]
+    assert [call["response_format"] for call in harness.calls] == ["json_schema", "json_schema"]
     assert _schema_count("schema_first", "invalid") == before + 1
+
+
+@pytest.mark.asyncio()
+async def test_a_truncated_schema_answer_is_logged_as_incomplete_not_invalid_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-0015: ``length`` is a *size* defect, not a malformed answer.
+
+    The 2026-11-20 incident read as ``invalid_json`` because the provider's
+    ``finish_reason`` was never looked at: the JSON was valid, just cut off at the token
+    ceiling. Mutation: drop the ``completion_outcome`` branch and this counts as
+    ``invalid`` again — the metric below turns red, and the repair would stop doubling the
+    budget (``repair_max_tokens(truncated=False)``).
+    """
+    monkeypatch.setattr(
+        "palatium_ai.application.agents.formatter.repair.markdown_to_content_document",
+        lambda _raw, _task: _fixed_document(),
+    )
+    truncated = _document_json()[: len(_document_json()) // 2]
+    harness = _StubHarness(
+        [
+            LLMCompletion(content=truncated, model="test", finish_reason="length"),
+            LLMCompletion(content=_document_json(), model="test"),
+        ]
+    )
+    agent = FormatterAgent(harness, FORMATTER_CONFIG, mode="schema_first", rollout_pct=100)  # type: ignore[arg-type]
+    incomplete_before = _schema_count("schema_first", "incomplete")
+    invalid_before = _schema_count("schema_first", "invalid")
+
+    output = await agent.run(_agent_input())
+
+    assert isinstance(output.output, ContentDocument)
+    assert [call["response_format"] for call in harness.calls] == ["json_schema", "json_schema"]
+    assert _schema_count("schema_first", "incomplete") == incomplete_before + 1
+    assert _schema_count("schema_first", "invalid") == invalid_before
 
 
 @pytest.mark.asyncio()
@@ -334,10 +394,10 @@ async def test_schema_first_invalid_document_log_carries_no_payload(
 
 
 @pytest.mark.asyncio()
-async def test_schema_first_falls_back_when_the_payload_is_not_an_object(
+async def test_schema_first_repairs_a_non_object_payload_on_the_same_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An array-wrapped answer is a model defect: retry on the legacy contract."""
+    """An array-wrapped answer is repaired, not re-authored as Markdown (A3)."""
     monkeypatch.setattr(
         "palatium_ai.application.agents.formatter.repair.markdown_to_content_document",
         lambda _raw, _task: _fixed_document(),
@@ -345,7 +405,7 @@ async def test_schema_first_falls_back_when_the_payload_is_not_an_object(
     harness = _StubHarness(
         [
             LLMCompletion(content=f"[{_document_json()}]", model="test"),
-            LLMCompletion(content="Done. No errors.", model="test"),
+            LLMCompletion(content=_document_json(), model="test"),
         ]
     )
     agent = FormatterAgent(harness, FORMATTER_CONFIG, mode="schema_first", rollout_pct=100)  # type: ignore[arg-type]
@@ -353,7 +413,7 @@ async def test_schema_first_falls_back_when_the_payload_is_not_an_object(
     output = await agent.run(_agent_input())
 
     assert isinstance(output.output, ContentDocument)
-    assert [call["response_format"] for call in harness.calls] == ["json_schema", "text"]
+    assert [call["response_format"] for call in harness.calls] == ["json_schema", "json_schema"]
 
 
 @pytest.mark.asyncio()
@@ -411,6 +471,70 @@ async def test_schema_metric_separates_invalid_json_from_a_content_defect(
 
     assert _schema_count("schema_first", "invalid") == invalid_before + 1
     assert _schema_count("schema_first", "empty_blocks") == empty_before + 1
+
+
+@pytest.mark.asyncio()
+async def test_schema_failure_answers_with_the_worker_draft_not_finding_fragments() -> None:
+    """Live defect 2026-11-21: broken schema JSON replaced the answer with three fragments.
+
+    The provider returned unbalanced JSON on a legal-review turn, the repair failed, and
+    the turn answered with the grounded projection — a coverage line plus heading
+    fragments — while the worker's own analysis sat unused in ``worker_summary``. The
+    draft is the answer; the projection is the fallback for a turn that has no draft.
+    """
+    attachment = uuid4()
+    measured = WorkerResult(
+        status="success",
+        findings=(
+            Finding(
+                claim="Реквизиты и подписи",
+                kind="fact",
+                evidence=(Evidence(attachment_id=attachment, quote="Реквизиты и подписи"),),
+            ),
+        ),
+        coverage=Coverage(
+            unit_kind="paragraph",
+            units_total=28,
+            units_read=4,
+            findings_total=1,
+            findings_with_evidence=1,
+            requirements_total=0,
+            requirements_met=0,
+        ),
+    )
+    draft = (
+        "## Что проверено\n\n"
+        "Договор не содержит условия о подсудности споров, что стоит уточнить до подписания.\n\n"
+        "## Рекомендации\n\n"
+        "Добавьте арбитражную оговорку и порядок разрешения разногласий."
+    )
+    base = _agent_input()
+    task_input = AgentInput(
+        task_id=base.task_id,
+        trace_id=base.trace_id,
+        instruction=base.instruction,
+        context={
+            **base.context,
+            "worker_summary": draft,
+            "worker_result_json": measured.model_dump_json(),
+        },
+    )
+    harness = _StubHarness(
+        [
+            LLMCompletion(content="{not-a-document", model="test"),
+            LLMCompletion(content='{"blocks": [', model="test"),
+        ]
+    )
+    agent = FormatterAgent(harness, FORMATTER_CONFIG, mode="schema_first")  # type: ignore[arg-type]
+
+    output = await agent.run(task_input)
+
+    assert isinstance(output.output, ContentDocument)
+    answered = output.output.model_dump_json()
+    assert "подсудности" in answered
+    assert "Подтверждённых пунктов" not in answered
+    # Two attempts at the same schema, then a deterministic render — no legacy rewrite.
+    assert [call["response_format"] for call in harness.calls] == ["json_schema", "json_schema"]
 
 
 @pytest.mark.asyncio()
@@ -575,22 +699,11 @@ async def test_schema_first_paints_blocks_incrementally_without_replacing() -> N
 
 
 @pytest.mark.asyncio()
-async def test_schema_first_paints_nothing_when_the_provider_refuses_streaming(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A refusal must not leave a half preview: legacy takes over from a clean slate."""
+async def test_schema_first_paints_nothing_when_the_provider_refuses_streaming() -> None:
+    """A refusal must not leave a half preview — and no text retry may repaint it."""
     from palatium_ai.application.services.turn_sse_bridge import TurnSseBridge, turn_sse_bridge
 
-    monkeypatch.setattr(
-        "palatium_ai.application.agents.formatter.repair.markdown_to_content_document",
-        lambda _raw, _task: _fixed_document(),
-    )
-    harness = _StubHarness(
-        [
-            StructuredOutputUnsupportedError("no json_schema"),
-            LLMCompletion(content="Done. No errors.", model="test"),
-        ]
-    )
+    harness = _StubHarness([StructuredOutputUnsupportedError("no json_schema")])
     agent = FormatterAgent(harness, FORMATTER_CONFIG, mode="schema_first", rollout_pct=100)  # type: ignore[arg-type]
     bridge = TurnSseBridge(stream_contract="structured_incremental")
 
@@ -598,7 +711,7 @@ async def test_schema_first_paints_nothing_when_the_provider_refuses_streaming(
         output = await agent.run(_agent_input())
 
     assert isinstance(output.output, ContentDocument)
-    assert [call["response_format"] for call in harness.calls] == ["json_schema", "text"]
+    assert [call["response_format"] for call in harness.calls] == ["json_schema"]
 
 
 @pytest.mark.asyncio()

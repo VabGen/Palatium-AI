@@ -101,6 +101,14 @@ class ObservabilityConfig(BaseConfig):
         validation_alias="OTEL_CAPTURE_RAW_QUERY",
         description="Dev-only: attach redacted query string to OTel spans. Never on staging/prod.",
     )
+    otel_capture_content: bool = Field(
+        default=False,
+        validation_alias="OTEL_CAPTURE_CONTENT",
+        description=(
+            "Attach redacted gen_ai.input.messages/gen_ai.output.messages to spans. "
+            "Enforced off outside development (020: no transcript text in traces)."
+        ),
+    )
     llm_prompt_archive_enabled: bool = Field(
         default=False,
         validation_alias="LLM_PROMPT_ARCHIVE_ENABLED",

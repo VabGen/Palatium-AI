@@ -9,6 +9,7 @@ import json
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
+from palatium_ai.core.prompting.fences import fence
 from palatium_ai.domain.agents.text_ingestor import TextChunk
 from palatium_ai.domain.attachments.errors import (
     AttachmentNotFoundError,
@@ -28,7 +29,7 @@ from palatium_ai.infrastructure.mcp.memory_tool_ops import (
     save_memory,
     search_memory,
 )
-from palatium_ai.infrastructure.mcp.skill_tool_ops import skill_manage, skill_reference
+from palatium_ai.infrastructure.mcp.skill_tool_ops import skill_manage, skill_reference, skill_search
 
 if TYPE_CHECKING:
     from palatium_ai.application.services.memory_extract import MemoryExtractService
@@ -86,6 +87,7 @@ class PlatformToolHandler:
             "memory_verify": self._memory_verify,
             "graph_query": self._graph_query,
             "skill_reference": self._skill_reference,
+            "skill_search": self._skill_search,
             "skill_manage": self._skill_manage,
             "web_fallback": self._web_fallback,
             "read_attachment": self._read_attachment,
@@ -104,6 +106,9 @@ class PlatformToolHandler:
 
     async def _skill_reference(self, arguments: dict[str, object]) -> MCPToolResult:
         return await skill_reference(self._skills, arguments)
+
+    async def _skill_search(self, arguments: dict[str, object]) -> MCPToolResult:
+        return await skill_search(self._skills, arguments)
 
     async def _skill_manage(self, arguments: dict[str, object]) -> MCPToolResult:
         return await skill_manage(
@@ -254,6 +259,10 @@ class PlatformToolHandler:
             ],
             "hit_count": len(result.hits),
         }
+        # Presence only, and only on a miss: a populated answer never carries a corpus flag,
+        # and a count would put the size of the user's scope into the model's context.
+        if result.corpus_documents is not None:
+            payload["corpus_documents"] = result.corpus_documents
         return MCPToolResult(
             content=[{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
             is_error=False,
@@ -301,7 +310,7 @@ class PlatformToolHandler:
             )
 
         body = result.notice if (result.notice and not result.text) else result.text
-        fenced = f"<<<ATTACHMENT:{result.filename}>>>\n{body}\n<<<END_ATTACHMENT>>>"
+        fenced = fence("attachment", body, name=result.filename)
         payload = {
             "tool": "read_attachment",
             "attachment_id": str(result.attachment_id),

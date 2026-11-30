@@ -8,6 +8,7 @@ from .blob_store import BlobStorePort
 from .document_parser import DocumentParserPort, ParsedDocument, ParsedPage
 from .embeddings import EmbeddingPort
 from .harness import HarnessPort
+from .input_screen import InputScreenPort
 from .llm import LlmCostEstimatorPort, LLMPort
 from .mcp import MCPClientPort, MCPRegistryPort, McpToolCallRecorderPort
 from .scanner import MalwareScannerPort, ScanVerdict
@@ -20,6 +21,7 @@ __all__ = [
     "DocumentParserPort",
     "EmbeddingPort",
     "HarnessPort",
+    "InputScreenPort",
     "LLMPort",
     "LlmCostEstimatorPort",
     "MCPClientPort",

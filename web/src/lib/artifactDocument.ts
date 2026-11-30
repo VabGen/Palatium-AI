@@ -9,6 +9,7 @@
  * - HITL ``actions`` are cards, not side-pane openers.
  * - Artifact affordance is structural mass only (dense blocks / sections /
  *   long self-contained body) — never “has a file” or “has a list”.
+ * - A declared ``response_shape`` is a ceiling: ``prose`` never opens the pane (C2).
  *
  * Thresholds are structural (block kinds / count / length), never phrase lists (055).
  */
@@ -73,8 +74,19 @@ function totalPlainChars(doc: ContentDocument): number {
   return total;
 }
 
-export function isArtifactWorthy(doc: ContentDocument): boolean {
+export function isArtifactWorthy(doc: ContentDocument, responseShape?: string | null): boolean {
   if (doc.blocks.length === 0) return false;
+
+  /*
+   * C2: the artifact affordance is a client view, but the server declares the *form* of
+   * the answer body (``response_shape``, 055). A declared ``prose`` is a ceiling — the
+   * answer is a chat reply however its blocks happen to be composed, so one dense kv or
+   * a long paragraph must not open a side pane (the 20.11 audit defect: a conversational
+   * turn promoted by mass alone). Every other label keeps the structural floor below;
+   * ``auto``/absent means "the writer chose the composition", which is exactly what the
+   * mass heuristic is for. The shape can veto an artifact, never create one.
+   */
+  if (typeof responseShape === 'string' && responseShape.trim() === 'prose') return false;
 
   // Provenance and HITL are orthogonal axes — never promote to artifact (055).
 

@@ -10,10 +10,9 @@ from palatium_ai.domain.agents.context_packet import ContextPacket
 from palatium_ai.domain.agents.formatter import FormatterInput
 from palatium_ai.domain.content import CalloutBlock, HeadingBlock, ListBlock, ParagraphBlock, TableBlock
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
-from palatium_ai.domain.policies.uncertainty import UncertaintyPolicy
 
 
-def _task(*, locale: str = "en-US", review: bool = False) -> FormatterInput:
+def _task(*, locale: str = "en-US", review: bool = False, choice: bool = False) -> FormatterInput:
     return FormatterInput(
         task_id="t1",
         context_packet=ContextPacket(
@@ -32,6 +31,7 @@ def _task(*, locale: str = "en-US", review: bool = False) -> FormatterInput:
         ),
         worker_summary="x",
         requires_review=review,
+        requires_user_choice=choice,
         response_locale=locale,
     )
 
@@ -43,10 +43,10 @@ def test_paragraphs_and_heading() -> None:
     assert any(isinstance(b, ParagraphBlock | ListBlock | type(doc.blocks[0])) for b in doc.blocks)
 
 
-def test_assumption_mark_before_atx_heading_parses_as_heading() -> None:
-    """Worker path: mark + ATX must not glue into one paragraph with literal ##."""
+def test_legacy_assumption_mark_before_atx_heading_parses_as_heading() -> None:
+    """Threads persisted before ADR 0023 carry the literal mark; parsing stays robust."""
     body = "## Тезисный анализ Договора № 15/2026\n\nКлючевые противоречия и риски."
-    marked = UncertaintyPolicy.ensure_assumption_mark(body, disposition="default_with_mark")
+    marked = f"Предположение:\n\n{body}"
     doc = markdown_to_content_document(marked, _task(locale="ru-RU"))
     headings = [b for b in doc.blocks if isinstance(b, HeadingBlock)]
     assert headings, f"expected HeadingBlock, got {[type(b).__name__ for b in doc.blocks]}"
@@ -74,7 +74,7 @@ def test_table() -> None:
 
 def test_hitl_confirm_tag() -> None:
     md = 'Ready.\n\n<hitl-action kind="confirm" label="Approve" />\n'
-    doc = markdown_to_content_document(md, _task())
+    doc = markdown_to_content_document(md, _task(review=True))
     assert doc.meta.interaction == "confirm"
     assert len(doc.actions) == 1
     assert doc.actions[0].label == "Approve"
@@ -82,11 +82,33 @@ def test_hitl_confirm_tag() -> None:
     assert all("<hitl" not in (b.text if hasattr(b, "text") else "") for b in doc.blocks)
 
 
+def test_hitl_confirm_tag_without_review_is_dropped() -> None:
+    """S-03: a document cannot mint a control the turn never asked for."""
+    md = 'Ready.\n\n<hitl-action kind="confirm" label="Approve payment" />\n'
+    doc = markdown_to_content_document(md, _task())
+    assert doc.actions == ()
+    assert doc.meta.interaction == "none"
+    assert all("<hitl" not in (b.text if hasattr(b, "text") else "") for b in doc.blocks)
+
+
+def test_hitl_action_id_is_deterministic_per_turn() -> None:
+    md = 'Ready.\n\n<hitl-action kind="confirm" label="Approve" />\n'
+    first = markdown_to_content_document(md, _task(review=True))
+    second = markdown_to_content_document(md, _task(review=True))
+    assert first.actions[0].action_id == second.actions[0].action_id
+
+
 def test_hitl_choice_tag() -> None:
     md = '<hitl-choice options=\'["A","B"]\' />\n'
-    doc = markdown_to_content_document(md, _task())
+    doc = markdown_to_content_document(md, _task(choice=True))
     assert doc.meta.interaction == "choice"
     assert [a.label for a in doc.actions] == ["A", "B"]
+
+
+def test_hitl_choice_tag_without_choice_turn_is_dropped() -> None:
+    md = '<hitl-choice options=\'["A","B"]\' />\n'
+    doc = markdown_to_content_document(md, _task())
+    assert doc.actions == ()
 
 
 def test_json_fallback_preserves_content_document() -> None:
@@ -108,6 +130,36 @@ def test_json_fallback_preserves_content_document() -> None:
     doc = markdown_to_content_document(json.dumps(payload), _task())
     assert isinstance(doc.blocks[0], ParagraphBlock)
     assert doc.blocks[0].text == "Legacy JSON path."
+
+
+def test_json_actions_are_gated_by_server_policy() -> None:
+    """S-03: JSON ``actions`` are model text too — no confirm without a review turn."""
+    payload = {
+        "schema_version": 1,
+        "locale": "en-US",
+        "title": None,
+        "blocks": [{"type": "paragraph", "text": "Legacy JSON path."}],
+        "actions": [
+            {
+                "action_id": "model-chosen",
+                "label": "Approve payment",
+                "kind": "confirm",
+                "style": "primary",
+                "requires_confirmation": True,
+            }
+        ],
+        "meta": {
+            "confidence": 0.9,
+            "requires_review": False,
+            "source_refs": [],
+            "interaction": "confirm",
+        },
+    }
+    import json
+
+    doc = markdown_to_content_document(json.dumps(payload), _task())
+    assert doc.actions == ()
+    assert doc.meta.interaction == "none"
 
 
 def test_list_bullets() -> None:

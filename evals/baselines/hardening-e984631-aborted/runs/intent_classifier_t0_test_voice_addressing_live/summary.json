@@ -1,0 +1,16 @@
+{
+  "suite_id": "intent_classifier",
+  "prompt_source": "ref",
+  "prompt_sha256": "b740ce38d749b0be62c3a38d9ebc4e5a836724262ad0ab453d07409a53dd312b",
+  "gateway_version": null,
+  "calls": 0,
+  "calls_with_expected": 0,
+  "calls_with_forbidden": 0,
+  "expected_present": true,
+  "calls_with_system_expected": 0,
+  "calls_with_system_forbidden": 0,
+  "witness_ok": false,
+  "spent_usd": 0.0,
+  "call_count": 0,
+  "blocked_reason": null
+}

@@ -17,6 +17,11 @@ class StaticLLMPort:
         self._model = model
         self.calls: list[list[ChatMessage]] = []
 
+    @property
+    def resolved_model(self) -> str:
+        """Cassette model name — the fact the harness logs in eval runs."""
+        return self._model
+
     async def generate(
         self,
         messages: list[ChatMessage],
@@ -26,12 +31,13 @@ class StaticLLMPort:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: object = None,
+        response_schema: object = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
     ) -> LLMCompletion:
         self.calls.append(list(messages))
-        _ = temperature, max_tokens, response_format, response_model, timeout_seconds
+        _ = temperature, max_tokens, response_format, response_model, response_schema, timeout_seconds
         _ = reasoning_effort, verbosity
         return LLMCompletion(content=self._content, model=model or self._model)
 
@@ -44,6 +50,7 @@ class StaticLLMPort:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: object = None,
+        response_schema: object = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
@@ -55,6 +62,7 @@ class StaticLLMPort:
             max_tokens=max_tokens,
             response_format=response_format,
             response_model=response_model,
+            response_schema=response_schema,
             timeout_seconds=timeout_seconds,
             reasoning_effort=reasoning_effort,
             verbosity=verbosity,
@@ -84,6 +92,7 @@ class SequentialStaticLLMPort(StaticLLMPort):
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: object = None,
+        response_schema: object = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
@@ -96,6 +105,7 @@ class SequentialStaticLLMPort(StaticLLMPort):
                 max_tokens=max_tokens,
                 response_format=response_format,
                 response_model=response_model,
+                response_schema=response_schema,
                 timeout_seconds=timeout_seconds,
                 reasoning_effort=reasoning_effort,
                 verbosity=verbosity,
@@ -103,6 +113,6 @@ class SequentialStaticLLMPort(StaticLLMPort):
         self.calls.append(list(messages))
         content = self._responses[self._index]
         self._index += 1
-        _ = temperature, max_tokens, response_format, response_model, timeout_seconds
+        _ = temperature, max_tokens, response_format, response_model, response_schema, timeout_seconds
         _ = reasoning_effort, verbosity
         return LLMCompletion(content=content, model=model or self._model)

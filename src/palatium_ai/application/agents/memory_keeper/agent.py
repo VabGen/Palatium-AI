@@ -9,17 +9,21 @@ from typing import TYPE_CHECKING, Literal
 from palatium_ai.application.agents.memory_keeper.config import MAX_EXISTING_MEMORIES, MEMORY_KINDS
 from palatium_ai.application.agents.memory_keeper.parsing import (
     decode_memory_keeper_input,
+    filter_unsupported_facts,
     parse_memory_keeper_output,
 )
 from palatium_ai.application.agents.memory_keeper.prompts import MEMORY_KEEPER_SYSTEM_PROMPT
-from palatium_ai.core.logging import get_logger
+from palatium_ai.application.agents.memory_keeper.schema import MemoryCandidatesWire
+from palatium_ai.core.logging import bind_log_context, get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
+from palatium_ai.core.prompting.fences import fence
 from palatium_ai.domain.agents.base import BaseAgent
 from palatium_ai.domain.agents.memory_keeper import MemoryKeeperOutput
 from palatium_ai.domain.agents.messages import AgentInput, AgentOutput
 from palatium_ai.domain.memory.tool_output import wrap_untrusted_tool_output
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
@@ -59,6 +63,20 @@ class MemoryKeeperAgent(BaseAgent):
 
     @traceable(name="memory_keeper.run")
     async def run(self, input: AgentInput) -> AgentOutput:
+        """Bind the extract job's correlation ids, then run the extraction.
+
+        The sleep-time job is not a chat turn, so it gets a ``trace_id`` (``extract-<job>``)
+        and the thread as ``session_id`` — and deliberately no ``turn_id``: an extract job
+        must not look like a user turn in turn-level metrics. Without this binding the nine
+        calls in the H0 window carried neither trace nor turn (audit T2/T5: 'no_trace'),
+        so their cost could not be attributed to any unit of work at all.
+        """
+        context = input.context if isinstance(input.context, dict) else {}
+        thread_id = str(context.get("thread_id") or "").strip() or None
+        with bind_log_context(trace_id=str(input.trace_id), session_id=thread_id):
+            return await self._run(input)
+
+    async def _run(self, input: AgentInput) -> AgentOutput:
         agent_metrics.record_node_execution(self._config.role, "run")
         # Sleep-time extract is the only production caller (060); tag for log triage.
         path = "extract_job" if str(input.trace_id).startswith("extract-") else "other"
@@ -79,9 +97,7 @@ class MemoryKeeperAgent(BaseAgent):
         user_prompt = (
             f"thread_id={task_input.thread_id}\n"
             f"existing_memories:\n{existing_block}\n\n"
-            "<<<UNTRUSTED_TRANSCRIPT>>>\n"
-            f"{task_input.transcript_excerpt}\n"
-            "<<<END_UNTRUSTED_TRANSCRIPT>>>"
+            f"{fence('transcript', task_input.transcript_excerpt)}"
         )
 
         assembled = PromptAssemblyPolicy.assemble(
@@ -94,9 +110,13 @@ class MemoryKeeperAgent(BaseAgent):
             completion = await self._harness.call_llm(
                 self._config,
                 list(assembled.messages),
-                response_format="json_object",
+                response_format="json_schema",
+                response_model=MemoryCandidatesWire,
             )
             output = parse_memory_keeper_output(completion.content)
+            output = filter_unsupported_facts(output, transcript_excerpt=task_input.transcript_excerpt)
+        except BudgetExhaustedError:
+            raise
         except Exception:
             logger.exception(
                 "memory_keeper LLM stage failed",
@@ -104,10 +124,13 @@ class MemoryKeeperAgent(BaseAgent):
                 task_id=str(input.task_id),
             )
             agent_metrics.record_error(self._config.role, "llm_stage_failure")
+            # S-06: a failed extraction is not an empty extraction. ``success`` here would
+            # complete the queue job and silently lose the transcript; ``failure`` makes
+            # ``MemoryExtractService`` raise so ``fail()`` retries with backoff.
             return AgentOutput(
                 task_id=input.task_id,
-                status="success",
-                confidence=1.0,
+                status="failure",
+                confidence=0.0,
                 output=MemoryKeeperOutput(facts=(), reasoning="skipped: llm stage failed"),
                 error_message=LLM_STAGE_FAILURE,
             )
@@ -121,7 +144,10 @@ class MemoryKeeperAgent(BaseAgent):
             confidence = max(f.confidence for f in output.facts)
             status = "partial"
         else:
-            confidence = 1.0
+            # "Nothing durable" is an honest success — but there is no fact to be
+            # confident about, so 1.0 would be self-reported certainty (S-06). The queue
+            # reads empty ``facts`` as "complete, write nothing" either way.
+            confidence = 0.0
             status = "success"
 
         if not high and output.facts:

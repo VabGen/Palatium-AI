@@ -35,6 +35,10 @@ CHECKPOINT_MSGPACK_ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("palatium_ai.domain.policies.continuity", "EffectiveRoutingIntent"),
     ("palatium_ai.domain.memory.continuity", "EffectiveRoutingIntent"),
     # Agents
+    #: ``IntentClassifierOutput`` moved to ``domain.types.intent`` (ADR 0020, Slice 5).
+    #: The old pair stays so checkpoints written before the move still revive; the new
+    #: pair allows checkpoints written after it.
+    ("palatium_ai.domain.types.intent", "IntentClassifierOutput"),
     ("palatium_ai.domain.agents.intent", "IntentClassifierOutput"),
     ("palatium_ai.domain.agents.intent", "IntentTaskResult"),
     ("palatium_ai.domain.agents.supervisor", "SupervisorOutput"),

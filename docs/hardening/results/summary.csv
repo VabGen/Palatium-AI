@@ -1,0 +1,14 @@
+label,scenario,temperature,prompt,turns,unique_answers,unique_answers_pct,unique_first_words,unique_first_words_pct,service_offer_check_failed,foreign_language,re_greeting,ttft_median_ms,ttft_p95_ms,hop_median_ms,hop_p95_ms,answer_chars_median,completion_tokens_median,completion_tokens_max,max_tokens_requested
+abl-t08-first,social-first-contact,08,ablated (three examples removed),100,12,12.0,1,1.0,75,0,,1457,1577,1483,1583,24,9,21,768
+nc-t00-first,social-first-contact,00,shipped prompt,100,1,1.0,1,1.0,0,0,,1465,1620,1490,1650,24,10,10,768
+nc-t00-name,social-greeting-verified-name,00,shipped prompt,100,1,1.0,1,1.0,0,0,,1444,1541,1488,1579,30,13,13,768
+nc-t00-turn2,social-second-turn-no-regreeting,00,shipped prompt,200,2,1.0,2,1.0,0,0,0,1433,1873,1461,1931,29,10,11,768
+nc-t04-first,social-first-contact,04,shipped prompt,100,2,2.0,1,1.0,0,0,,1502,3017,1540,2908,24,10,10,768
+nc-t04-name,social-greeting-verified-name,04,shipped prompt,100,1,1.0,1,1.0,0,0,,1449,1562,1493,1600,30,13,13,768
+nc-t04-turn2,social-second-turn-no-regreeting,04,shipped prompt,200,3,1.5,2,1.0,0,0,0,1430,1600,1458,1595,29,10,11,768
+nc-t06-first,social-first-contact,06,shipped prompt,100,2,2.0,1,1.0,0,0,,1455,1605,1478,1601,24,10,10,768
+nc-t06-name,social-greeting-verified-name,06,shipped prompt,100,2,2.0,1,1.0,0,0,,1450,1627,1494,1662,30,13,13,768
+nc-t06-turn2,social-second-turn-no-regreeting,06,shipped prompt,200,3,1.5,2,1.0,0,0,0,1429,1569,1452,1560,29,10,11,768
+nc-t08-first,social-first-contact,08,shipped prompt,100,4,4.0,1,1.0,7,0,,1445,1571,1466,1574,24,10,10,768
+nc-t08-name,social-greeting-verified-name,08,shipped prompt,100,5,5.0,1,1.0,0,0,,1460,1672,1500,1676,30,13,13,768
+nc-t08-turn2,social-second-turn-no-regreeting,08,shipped prompt,200,5,2.5,2,1.0,5,0,0,1443,2470,1468,2549,29,10,11,768

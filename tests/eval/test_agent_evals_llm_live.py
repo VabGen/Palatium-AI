@@ -30,7 +30,7 @@ def _live_judge_env_ok() -> bool:
 @pytest.mark.asyncio()
 async def test_live_judge_smoke_grade() -> None:
     if not _live_judge_env_ok():
-        pytest.skip("PALATIUM_EVAL_LIVE_JUDGE and PALATIUM_EVAL_JUDGE_PROVIDER required")
+        pytest.skip("[llm-optin] PALATIUM_EVAL_LIVE_JUDGE and PALATIUM_EVAL_JUDGE_PROVIDER required")
 
     result = await judge.grade(
         {
@@ -52,9 +52,9 @@ async def test_live_judge_smoke_grade() -> None:
 async def test_nightly_suite_with_live_judge() -> None:
     """Full nightly suite with live judge — only when PALATIUM_EVAL_LIVE_NIGHTLY=1."""
     if not _live_judge_env_ok():
-        pytest.skip("PALATIUM_EVAL_LIVE_JUDGE and PALATIUM_EVAL_JUDGE_PROVIDER required")
+        pytest.skip("[llm-optin] PALATIUM_EVAL_LIVE_JUDGE and PALATIUM_EVAL_JUDGE_PROVIDER required")
     if os.environ.get("PALATIUM_EVAL_LIVE_NIGHTLY") != "1":
-        pytest.skip("set PALATIUM_EVAL_LIVE_NIGHTLY=1 for full live nightly suite")
+        pytest.skip("[nightly-optin] set PALATIUM_EVAL_LIVE_NIGHTLY=1 for full live nightly suite")
 
     reports = await run_all_nightly_evals(llm_factory=_judge_llm_factory)
     nightly = reports["nightly"]

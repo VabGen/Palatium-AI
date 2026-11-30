@@ -263,13 +263,23 @@ class PostgresAttachmentRepository:
             return [_attachment_from_orm(row) for row in result.scalars().all() if row.thread_id == thread_id]
 
     async def list_for_thread(self, thread_id: str, *, user_id: str) -> list[Attachment]:
-        """List attachments bound to one thread, newest first."""
+        """List attachments bound to one thread, newest first.
+
+        The order is **total**, not just "newest": ``created_at DESC, insert_seq DESC``
+        breaks ties so the same set never comes back in a different order between two reads.
+        The resolver uses this sequence as its final tie-break (SPEC-002 §12 п.3), so an
+        unstable ``ORDER BY`` would reshuffle a choice card without any input changing.
+        ``insert_seq`` is the database-assigned insertion counter: for two files uploaded in
+        the same second it means "the later one is newer", which is what a human reads off
+        the card. A UUIDv4 ``id`` tie-break was deterministic but arbitrary — it could put
+        the older file first.
+        """
         async with self._session_factory() as session:
             await set_rls_user_scope(session, user_id)
             result = await session.execute(
                 select(AttachmentORM)
                 .where(AttachmentORM.thread_id == thread_id, AttachmentORM.user_id == user_id)
-                .order_by(AttachmentORM.created_at.desc())
+                .order_by(AttachmentORM.created_at.desc(), AttachmentORM.insert_seq.desc())
             )
             return [_attachment_from_orm(row) for row in result.scalars().all()]
 

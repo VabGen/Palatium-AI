@@ -359,6 +359,7 @@ export const ru = {
   'action.dislike': 'Ответ не полезен',
   'action.copy': 'Скопировать текст ответа',
   'action.exportPdf': 'Выгрузить в PDF',
+  'action.exportDocx': 'Выгрузить в DOCX',
   'action.regenerate': 'Сформировать ответ заново',
 
   // --- Artifacts pane (ADR 0006 surface) ---
@@ -403,6 +404,7 @@ export const ru = {
   // --- Уведомления ---
   'toast.tooManyFiles': 'Не более {count} файлов на сообщение',
   'toast.pdfFailed': 'Не удалось выгрузить PDF',
+  'toast.docxFailed': 'Не удалось выгрузить DOCX',
   'toast.resuming': 'Продолжаем после вашего выбора',
   'toast.regenerated': 'Ответ обновлён',
   'toast.regenerateFailed': 'Не удалось обновить ответ',
@@ -530,6 +532,9 @@ export const ru = {
   'hitl.cancel': 'Отмена',
   'hitl.choicesLabel': 'Варианты',
   'hitl.actionsLabel': 'Действия',
+  /** Optional reason for «Переработать» — carried into the revision, not just a re-roll. */
+  'hitl.reviewNoteLabel': 'Что изменить в ответе',
+  'hitl.reviewNotePlaceholder': 'Что изменить (необязательно): факты, тон, формат…',
   /** Busy label while a choice card is submitting (file pick / clarify — not a write). */
   'hitl.busy.choice': 'Выбираем…',
   /** Busy label while a quality-review card is submitting. */
@@ -578,6 +583,11 @@ export const ru = {
   'memory.error.entryKey': 'Укажите entry_key',
   'memory.error.entryKeyAndText': 'Укажите entry_key и текст',
   'memory.error.requestFailed': 'Запрос к памяти не выполнен',
+  'memory.error.unavailable': 'Память сейчас недоступна. Попробуйте позже.',
+  'memory.error.disabledForSession': 'В этом чате память отключена.',
+  'memory.error.scopeDenied': 'Нет доступа к этой памяти. Обновите страницу и попробуйте снова.',
+  'memory.error.secretDetected':
+    'В тексте похоже на секрет (ключ или пароль). Уберите его и повторите.',
   'memory.toast.cardCreated': 'HITL-карточка создана',
 
   // --- Страницы parity (`pages/*`, `components/KimiDialog.tsx`) ---
@@ -724,6 +734,14 @@ export const ru = {
   'error.devTokenDisabled': 'Выпуск dev-токена отключён в режиме host',
   'error.hostRefreshTimeout': 'Host не обновил токен вовремя',
   'error.requestFailed': 'Запрос не выполнен',
+  'error.killSwitch': 'Сервис временно приостановлен администратором. Попробуйте позже.',
+  'error.budgetExceeded':
+    'Лимит расходов на этот запрос исчерпан. Попробуйте позже или сократите запрос.',
+  'error.sessionForbidden': 'Нет доступа к этому диалогу.',
+  'error.attachmentNotFound': 'Файл не найден или больше недоступен.',
+  'error.attachmentNotReady': 'Файл ещё не готов к использованию в ответе.',
+  'error.attachmentThreadRequired': 'Файл нужно приложить к диалогу, а не загружать отдельно.',
+  'error.attachmentRefused': 'Файл отклонён при приёме.',
   'error.invalidContext': 'setContext() требует корректный SedContext',
   'error.tenantMismatch':
     'Контекст СЭД противоречив: tenant в токене, user.orgId и scope.tenantId не совпадают. Виджет работает автономно — хосту нужно прислать согласованный контекст.',
@@ -1170,6 +1188,7 @@ export const en: Record<MessageKey, string> = {
   'action.dislike': 'Dislike this response',
   'action.copy': 'Copy response text',
   'action.exportPdf': 'Export as PDF',
+  'action.exportDocx': 'Export as DOCX',
   'action.regenerate': 'Regenerate response',
 
   'artifact.paneLabel': 'Artifact panel',
@@ -1208,6 +1227,7 @@ export const en: Record<MessageKey, string> = {
 
   'toast.tooManyFiles': 'No more than {count} files per message',
   'toast.pdfFailed': 'PDF export failed',
+  'toast.docxFailed': 'DOCX export failed',
   'toast.resuming': 'Continuing after your choice',
   'toast.regenerated': 'Answer updated',
   'toast.regenerateFailed': 'Could not update the answer',
@@ -1326,6 +1346,9 @@ export const en: Record<MessageKey, string> = {
   'hitl.cancel': 'Cancel',
   'hitl.choicesLabel': 'Choices',
   'hitl.actionsLabel': 'Actions',
+  /** Optional reason for "Revise" — carried into the revision, not just a re-roll. */
+  'hitl.reviewNoteLabel': 'What to change in the answer',
+  'hitl.reviewNotePlaceholder': 'What to change (optional): facts, tone, format…',
   'hitl.busy.choice': 'Selecting…',
   'hitl.busy.review': 'Confirming…',
   'hitl.busy.tool': 'Working…',
@@ -1370,6 +1393,11 @@ export const en: Record<MessageKey, string> = {
   'memory.error.entryKey': 'Entry key is required',
   'memory.error.entryKeyAndText': 'Entry key and text are required',
   'memory.error.requestFailed': 'Memory request failed',
+  'memory.error.unavailable': 'Memory is unavailable right now. Try again later.',
+  'memory.error.disabledForSession': 'Memory is turned off in this chat.',
+  'memory.error.scopeDenied': 'No access to this memory. Reload the page and try again.',
+  'memory.error.secretDetected':
+    'The text looks like it contains a secret (key or password). Remove it and try again.',
   'memory.toast.cardCreated': 'HITL card created',
 
   // --- Parity pages (`pages/*`, `components/KimiDialog.tsx`) ---
@@ -1516,6 +1544,14 @@ export const en: Record<MessageKey, string> = {
   'error.devTokenDisabled': 'Dev token minting is disabled in host mode',
   'error.hostRefreshTimeout': 'Host did not refresh the token in time',
   'error.requestFailed': 'Request failed',
+  'error.killSwitch': 'The service is paused by an administrator. Try again later.',
+  'error.budgetExceeded':
+    'The spending limit for this request is used up. Try again later or shorten the request.',
+  'error.sessionForbidden': 'No access to this chat.',
+  'error.attachmentNotFound': 'The file was not found or is no longer available.',
+  'error.attachmentNotReady': 'The file is not ready to be used in an answer yet.',
+  'error.attachmentThreadRequired': 'A file must be attached to a chat, not uploaded on its own.',
+  'error.attachmentRefused': 'The file was refused at intake.',
   'error.invalidContext': 'setContext() requires a valid SedContext',
   'error.tenantMismatch':
     'The EDMS context is inconsistent: the token tenant, user.orgId and scope.tenantId do not match. The widget runs standalone — the host must send a consistent context.',

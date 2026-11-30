@@ -131,6 +131,15 @@ class ResponseCacheService:
             return
         if result.status == "failure":
             return
+        if result.output is not None and result.output.meta.provenance != "verified":
+            # A disclosure is part of the answer: replaying an unverified document as a
+            # cached fact would either drop the notice or attach it to a later verified turn
+            # (ADR 0022). An unverified answer is not cacheable at all.
+            return
+        if result.output is not None and result.output.meta.assumption != "none":
+            # Same rule for the second trust axis (ADR 0023): the notice is about *this*
+            # turn's question, and the cache key does not encode the disposition.
+            return
         if result.hitl_cards:
             # A card is one-shot server-side: a replayed cached answer would show a
             # card that can never be resolved, so a turn that mints one is not cacheable.

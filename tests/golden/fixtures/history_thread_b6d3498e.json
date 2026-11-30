@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "thread_id": "b6d3498e",
+  "captured_at": "2026-11-18",
+  "provenance": "Owner-provided exact texts (verbatim, 2026-11-20) for thread b6d3498e from the 18.11 dialogue. The 18.11 log file is not present in this repository, so this fixture can only ever be fixture_verified, never prod_ratified. If the log wording differs, --ratify-registry reports drift_detected instead of silently accepting it.",
+  "session_context": {
+    "turn_state": {
+      "thread_id": "b6d3498e",
+      "version": 3,
+      "active_document_id": "3f2b9c00-0000-4000-8000-00000000d0c1",
+      "resolved_attachments": [
+        "3f2b9c00-0000-4000-8000-00000000d0c1"
+      ],
+      "requirements": [
+        {
+          "id": "req-1",
+          "text": "что уже прочитано",
+          "source_turn_id": "b6d3498e-0006-4000-8000-000000000006",
+          "met": false
+        }
+      ],
+      "pending_hitl": null,
+      "locale": "ru-RU",
+      "facts_version": "2026-11-20",
+      "policy_version": "2026-11-20",
+      "revisions_count": 0
+    },
+    "pending_attachment_ids": "3f2b9c00-0000-4000-8000-00000000d0c1"
+  },
+  "turns": [
+    {
+      "turn_id": "b6d3498e-0000-4000-8000-000000000000",
+      "seq": 0,
+      "role": "user",
+      "content": "User prefers to be addressed as Gennady",
+      "task_id": "turn-0000",
+      "provenance": {
+        "turn_id": "b6d3498e-0000-4000-8000-000000000000",
+        "source": "owner text 2026-11-20 (verbatim registry entry, fact_as_user/line); thread b6d3498e, 18.11 dialogue (log file not present in repo)"
+      }
+    },
+    {
+      "turn_id": "b6d3498e-0001-4000-8000-000000000001",
+      "seq": 1,
+      "role": "user",
+      "content": "Проанализируй рынок электромобилей и сделай вывод по трём сегментам",
+      "task_id": "turn-0001",
+      "provenance": {
+        "turn_id": "b6d3498e-0001-4000-8000-000000000001",
+        "source": "owner text 2026-11-20 (verbatim registry entry, test_prompt/pair); thread b6d3498e, 18.11 dialogue (log file not present in repo)"
+      }
+    },
+    {
+      "turn_id": "b6d3498e-0002-4000-8000-000000000002",
+      "seq": 2,
+      "role": "assistant",
+      "content": "Разбор по трём сегментам: массовый, премиальный, коммерческий. Вывод ниже.",
+      "task_id": "turn-0001",
+      "provenance": {
+        "turn_id": "b6d3498e-0002-4000-8000-000000000002",
+        "source": "owner text 2026-11-20 (paired reply, removed together with the prompt); thread b6d3498e, 18.11 dialogue (log file not present in repo)"
+      }
+    },
+    {
+      "turn_id": "b6d3498e-0003-4000-8000-000000000003",
+      "seq": 3,
+      "role": "user",
+      "content": "1. Проанализируй следующий текст и выдели 5 ключевых тезисов: Глобальный рынок электромобилей растёт…\n2. Перефразируй в официально-деловом стиле: Система сегодня тормозит…\n3. Извлеки даты, имена и названия компаний: 12 апреля 2023 года компания «ТехноСфера» подписала договор с ООО «Инновации»…",
+      "task_id": "turn-0003",
+      "provenance": {
+        "turn_id": "b6d3498e-0003-4000-8000-000000000003",
+        "source": "owner text 2026-11-20 (verbatim registry entry, test_prompt/pair); thread b6d3498e, 18.11 dialogue (log file not present in repo)"
+      }
+    },
+    {
+      "turn_id": "b6d3498e-0004-4000-8000-000000000004",
+      "seq": 4,
+      "role": "assistant",
+      "content": "Тезисы выделены, стиль переписан, сущности извлечены.",
+      "task_id": "turn-0003",
+      "provenance": {
+        "turn_id": "b6d3498e-0004-4000-8000-000000000004",
+        "source": "owner text 2026-11-20 (paired reply, removed together with the paste); thread b6d3498e, 18.11 dialogue (log file not present in repo)"
+      }
+    },
+    {
+      "turn_id": "b6d3498e-0005-4000-8000-000000000005",
+      "seq": 5,
+      "role": "assistant",
+      "content": "Служебный блок: <<<HITL_CHOICE_RESUME action_id=choice_1>>>",
+      "task_id": "turn-0005",
+      "provenance": {
+        "turn_id": "b6d3498e-0005-4000-8000-000000000005",
+        "source": "closed protocol marker (domain/hitl/choice_resume.py), same inline layout seen in the 18.11 log; unit=block is structural, not registry"
+      }
+    },
+    {
+      "turn_id": "b6d3498e-0006-4000-8000-000000000006",
+      "seq": 6,
+      "role": "user",
+      "content": "Что ты уже успел прочитать из моих файлов?",
+      "task_id": "turn-0006",
+      "provenance": {
+        "turn_id": "b6d3498e-0006-4000-8000-000000000006",
+        "source": "owner text 2026-11-20: a real user turn that must survive sanitation; thread b6d3498e, 18.11 dialogue (log file not present in repo)"
+      }
+    },
+    {
+      "turn_id": "b6d3498e-0007-4000-8000-000000000007",
+      "seq": 7,
+      "role": "assistant",
+      "content": "Я прочитал заявку и заметки к встрече; цитаты привёл ниже.",
+      "task_id": "turn-0006",
+      "provenance": {
+        "turn_id": "b6d3498e-0007-4000-8000-000000000007",
+        "source": "owner text 2026-11-20: a real assistant turn that must survive sanitation; thread b6d3498e, 18.11 dialogue (log file not present in repo)"
+      }
+    }
+  ]
+}

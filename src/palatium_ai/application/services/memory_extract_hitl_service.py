@@ -131,10 +131,12 @@ class MemoryExtractHitlService:
             conversation_id=payload.thread_id,
             repository=self._mcp_tool_call_repository,
         )
-        await self._delete_pending(task_id)
         if outcome.is_error:
+            # Keep the enqueue payload: a failed extract can be re-approved, and
+            # deleting first made the retry fail with "pending payload missing".
             msg = "extract_transcript_memories MCP call failed (extract enqueue)"
             raise RuntimeError(msg)
+        await self._delete_pending(task_id)
         logger.info(
             "memory_extract_hitl.queued",
             task_id=task_id,

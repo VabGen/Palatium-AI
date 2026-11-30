@@ -129,9 +129,9 @@ def _requirements() -> tuple[str, str, str]:
     base = os.environ.get("PALATIUM_GATEWAY_URL", "").strip() or "http://127.0.0.1:4000"
     alias = os.environ.get("LLM_VISION_MODEL", "").strip()
     if not key:
-        pytest.skip("PALATIUM_GATEWAY_KEY is required for the live vision eval")
+        pytest.skip("[gateway-key-missing] PALATIUM_GATEWAY_KEY is required for the live vision eval")
     if not alias:
-        pytest.skip("LLM_VISION_MODEL is empty: the vision route is disabled (ADR 0007)")
+        pytest.skip("[vision-model-disabled] LLM_VISION_MODEL is empty: the vision route is disabled (ADR 0007)")
     return key, base, alias
 
 

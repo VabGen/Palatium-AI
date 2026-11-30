@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Literal, cast
 
-from palatium_ai.domain.agents.intent import IntentClassifierOutput
 from palatium_ai.domain.policies.types import ComposerMode, ModelTier
+from palatium_ai.domain.types import IntentClassifierOutput
 
 _ComposerModeRaw = ComposerMode | str | None
 _VALID_MODES: frozenset[str] = frozenset({"web_search", "deep_think", "agent"})

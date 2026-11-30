@@ -193,10 +193,13 @@ class MemorySaveService:
             conversation_id=payload.thread_id,
             repository=self._mcp_tool_call_repository,
         )
-        await self._delete_pending(task_id)
         if outcome.is_error:
+            # Keep the payload: the card may be re-approved (or the call replayed by
+            # ops) while the MCP failure is still unexplained. Deleting first turned a
+            # transient error into "pending payload missing", i.e. a lost retry.
             msg = "save_memory MCP call failed"
             raise RuntimeError(msg)
+        await self._delete_pending(task_id)
         superseded = await self._supersede_thread_cache(payload)
         fast_enqueued = await self._maybe_enqueue_fast_promote(payload)
         logger.info(
@@ -270,7 +273,11 @@ class MemorySaveService:
         if not text:
             return ()
         try:
-            return await self._scratchpad.supersede_matching(thread_id=payload.thread_id, text=text)
+            return await self._scratchpad.supersede_matching(
+                thread_id=payload.thread_id,
+                text=text,
+                user_id=payload.user_id,
+            )
         except Exception as exc:  # noqa: BLE001  # cache cleanup must not fake a failed write (060)
             logger.warning("memory_save.scratchpad_supersede_failed", thread_id=payload.thread_id, error=str(exc))
             return ()

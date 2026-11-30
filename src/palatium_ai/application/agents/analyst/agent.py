@@ -17,6 +17,7 @@ from palatium_ai.domain.agents.analyst import AnalystOutput
 from palatium_ai.domain.agents.base import BaseAgent
 from palatium_ai.domain.agents.messages import AgentInput, AgentOutput
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
@@ -67,9 +68,12 @@ class AnalystAgent(BaseAgent):
             completion = await self._harness.call_llm(
                 self._config,
                 list(assembled.messages),
-                response_format="json_object",
+                response_format="json_schema",
+                response_model=AnalystOutput,
             )
             output = parse_analyst_output(completion.content)
+        except BudgetExhaustedError:
+            raise
         except Exception:
             logger.exception("analyst LLM stage failed", task_id=str(input.task_id))
             agent_metrics.record_error(self._config.role, "llm_stage_failure")

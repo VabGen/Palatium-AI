@@ -93,6 +93,26 @@ FormalityLevel = Literal["casual", "neutral", "formal", "official"]
 # cannot declare itself "minimal" and then write five sections. Defaults keep every
 # persisted/legacy document valid without a ``schema_version`` bump.
 VerbosityBudget = Literal["minimal", "standard", "detailed"]
+# Who vouches for the body. Server-assigned from the turn's measurement (did retrieval
+# back this answer?), never a model claim: the same rule that keeps ``verbosity_budget``
+# and ``citations`` out of the provider schema. ``unverified`` means no source backed the
+# turn — the boundary renders the catalog notice and the model never authors it (ADR 0022).
+ProvenanceState = Literal["verified", "unverified"]
+# Did the turn answer from an explicit policy assumption (``default_with_mark``)? A
+# separate axis from provenance: a turn can be verified *and* based on an assumption,
+# or unverified without one. Server-assigned from ``UncertaintyPolicy``; the model
+# never sees it and never authors the notice (ADR 0023, I21).
+AssumptionState = Literal["none", "assumed"]
+# Why the turn proceeded on an assumption — a *closed* set of machine codes, one per
+# policy path that produces ``default_with_mark`` (ADR 0023). The value is a catalog key
+# suffix, not prose: the renderer owns the sentence, so a model-authored reason can never
+# become user-facing copy (I21). A new code is a contract change: it needs its line in
+# every locale and the parity test.
+AssumptionBasis = Literal[
+    "optional_retrieval_empty",
+    "grounding_none_empty",
+    "clarify_demoted_unjustified",
+]
 # Opaque widget id for UI registry — not a product allow-list.
 _WIDGET_KIND_PATTERN = r"^[a-z][a-z0-9_]{0,62}$"
 
@@ -352,6 +372,20 @@ class DocumentMeta(BaseModel):
     # have. Anchors come from provider annotations, so the agent attaches them after
     # validation; the field is part of the wire contract to the client, not to the LLM.
     citations: SkipJsonSchema[tuple[CitationRef, ...]] = ()
+    # Provenance is a measurement, not a sentence (ADR 0022). ``SkipJsonSchema`` keeps the
+    # model out of it for the same reason as ``citations``: a listed field becomes required
+    # and the model would have to declare its own trustworthiness. The Formatter boundary
+    # writes it together with the notice block it renders, so the two cannot disagree.
+    provenance: SkipJsonSchema[ProvenanceState] = "verified"
+    # Assumption is the second trust axis (ADR 0023): the answer proceeds on a policy
+    # assumption. Same rule — server-assigned, outside the provider schema, rendered by
+    # the boundary as a catalog callout together with ``provenance``.
+    assumption: SkipJsonSchema[AssumptionState] = "none"
+    # Why the assumption was made, as a closed code (ADR 0023). Same ``SkipJsonSchema``
+    # rule: a generated field would be required in the strict provider schema, and the
+    # model would author the reason for its own disclaimer. The renderer maps the code to
+    # a catalog line; an unmapped code renders the guarantee alone.
+    assumption_basis: SkipJsonSchema[AssumptionBasis | None] = None
 
 
 class ContentDocument(BaseModel):

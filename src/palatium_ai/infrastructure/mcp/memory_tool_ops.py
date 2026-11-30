@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, cast
 
 from palatium_ai.core.logging import get_logger
+from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.security.secret_scanner import scan_text
 from palatium_ai.core.types.coerce import coerce_float
 from palatium_ai.domain.mcp.models import MCPToolResult
@@ -325,6 +326,10 @@ async def forget_memory(
                 error=str(exc),
             )
             graph_expired = False
+        # One fact per call; the text is now the marker, not the statement. A zero is recorded
+        # as nothing by the metric itself (``count <= 0``), so a failed best-effort erase adds
+        # no noise — and no extra branch is needed here (C901).
+        agent_metrics.record_memory_graph_redacted(reason="forget", count=int(graph_expired))
     payload = {
         "tool": "forget_memory",
         "namespace": "/".join(namespace),

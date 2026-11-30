@@ -18,7 +18,8 @@ from palatium_ai.domain.llm.errors import StructuredOutputUnsupportedError, Visi
 from .litellm_adapter import LiteLLMAdapter
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Mapping
+    from typing import Any
 
     from pydantic import BaseModel
 
@@ -178,6 +179,11 @@ class _AgentModelLLMAdapter:
         self._inner = inner
         self._model_override = model_override
 
+    @property
+    def resolved_model(self) -> str:
+        """The override this wrapper forces onto every call."""
+        return self._model_override
+
     async def generate(
         self,
         messages: list[ChatMessage],
@@ -187,6 +193,7 @@ class _AgentModelLLMAdapter:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: type[BaseModel] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None = None,
         reasoning_effort: ReasoningEffort | None = None,
         verbosity: TextVerbosity | None = None,
@@ -198,6 +205,7 @@ class _AgentModelLLMAdapter:
             max_tokens=max_tokens,
             response_format=response_format,
             response_model=response_model,
+            response_schema=response_schema,
             timeout_seconds=timeout_seconds,
             reasoning_effort=reasoning_effort,
             verbosity=verbosity,
@@ -212,6 +220,7 @@ class _AgentModelLLMAdapter:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: type[BaseModel] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None = None,
         reasoning_effort: ReasoningEffort | None = None,
         verbosity: TextVerbosity | None = None,
@@ -223,6 +232,7 @@ class _AgentModelLLMAdapter:
             max_tokens=max_tokens,
             response_format=response_format,
             response_model=response_model,
+            response_schema=response_schema,
             timeout_seconds=timeout_seconds,
             reasoning_effort=reasoning_effort,
             verbosity=verbosity,
@@ -247,6 +257,18 @@ class _FallbackChainLLMAdapter:
         self._adapters = adapters
         self._primary_model = primary_model
         self._circuits: dict[str, ConsecutiveFailureCircuit] = dict(circuits or {})
+
+    @property
+    def resolved_model(self) -> str:
+        """Primary entry's model: what the first attempt asks for.
+
+        Фолбэк может ответить другой моделью (её называет ``completion.model``); здесь же
+        фиксируется модель *первой* попытки, чтобы «вызвали не ту модель» отличалось от
+        «модель плоха» без реконструкции по спанам (SPEC-006 §6).
+        """
+        if not self._adapters:
+            return ""
+        return self._adapters[0][1].resolved_model
 
     def _circuit(self, provider: str) -> ConsecutiveFailureCircuit:
         circuit = self._circuits.get(provider)
@@ -340,6 +362,7 @@ class _FallbackChainLLMAdapter:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: type[BaseModel] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None = None,
         reasoning_effort: ReasoningEffort | None = None,
         verbosity: TextVerbosity | None = None,
@@ -355,6 +378,7 @@ class _FallbackChainLLMAdapter:
                 max_tokens=max_tokens,
                 response_format=response_format,
                 response_model=response_model,
+                response_schema=response_schema,
                 timeout_seconds=timeout_seconds,
                 reasoning_effort=reasoning_effort,
                 verbosity=verbosity,
@@ -377,6 +401,7 @@ class _FallbackChainLLMAdapter:
                     max_tokens=max_tokens,
                     response_format=response_format,
                     response_model=response_model,
+                    response_schema=response_schema,
                     timeout_seconds=timeout_seconds,
                     reasoning_effort=reasoning_effort,
                     verbosity=verbosity,
@@ -412,6 +437,7 @@ class _FallbackChainLLMAdapter:
         max_tokens: int | None,
         response_format: LLMResponseFormat | None,
         response_model: type[BaseModel] | None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None,
         reasoning_effort: ReasoningEffort | None = None,
         verbosity: TextVerbosity | None = None,
@@ -430,6 +456,7 @@ class _FallbackChainLLMAdapter:
                 max_tokens=max_tokens,
                 response_format=response_format,
                 response_model=response_model,
+                response_schema=response_schema,
                 timeout_seconds=timeout_seconds,
                 reasoning_effort=reasoning_effort,
                 verbosity=verbosity,
@@ -449,6 +476,7 @@ class _FallbackChainLLMAdapter:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: type[BaseModel] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None = None,
         reasoning_effort: ReasoningEffort | None = None,
         verbosity: TextVerbosity | None = None,
@@ -462,6 +490,7 @@ class _FallbackChainLLMAdapter:
                 max_tokens=max_tokens,
                 response_format=response_format,
                 response_model=response_model,
+                response_schema=response_schema,
                 timeout_seconds=timeout_seconds,
                 reasoning_effort=reasoning_effort,
                 verbosity=verbosity,
@@ -486,6 +515,7 @@ class _FallbackChainLLMAdapter:
                     max_tokens=max_tokens,
                     response_format=response_format,
                     response_model=response_model,
+                    response_schema=response_schema,
                     timeout_seconds=timeout_seconds,
                     reasoning_effort=reasoning_effort,
                     verbosity=verbosity,
@@ -522,6 +552,7 @@ class _FallbackChainLLMAdapter:
         max_tokens: int | None,
         response_format: LLMResponseFormat | None,
         response_model: type[BaseModel] | None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None,
         reasoning_effort: ReasoningEffort | None = None,
         verbosity: TextVerbosity | None = None,
@@ -540,6 +571,7 @@ class _FallbackChainLLMAdapter:
                 max_tokens=max_tokens,
                 response_format=response_format,
                 response_model=response_model,
+                response_schema=response_schema,
                 timeout_seconds=timeout_seconds,
                 reasoning_effort=reasoning_effort,
                 verbosity=verbosity,

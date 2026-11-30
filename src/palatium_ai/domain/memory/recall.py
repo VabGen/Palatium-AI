@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from palatium_ai.domain.memory.types import MemoryTrust
+
 
 class MemoryHit(BaseModel):
     """One recalled durable memory item."""
@@ -18,6 +20,30 @@ class MemoryHit(BaseModel):
     score: int = Field(default=0, ge=0)
     # Select tier: scratchpad | medium | graph (Super Brain SB0/SB3).
     source: str = Field(default="medium", max_length=32)
+    #: Provenance (ADR 0008). Defaults to the *lowest* trust on purpose: a caller that does
+    #: not know where a hit came from must not be able to make it rewrite the user's ask
+    #: (fail-closed, see ``MemoryRecallBundle.rewrite_hint_texts``).
+    trust: MemoryTrust = "inferred"
+
+
+class MemoryHint(BaseModel):
+    """One budgeted hint with its origin (D4b-2).
+
+    Источник нужен потребителю, чтобы разложить подсказки по блокам промпта: пин
+    scratchpad («сравни файлы») — не то же самое, что долгосрочное предпочтение, и
+    склеенные в один блок они читаются моделью одинаково. ``trust`` отделяет
+    подтверждённый факт от выведенного: только первый может участвовать в
+    перефразировании запроса.
+    """
+
+    model_config = {"frozen": True}
+
+    text: str = Field(min_length=1, max_length=4000)
+    kind: str = Field(default="fact", max_length=32)
+    #: ``scratchpad`` | ``medium`` | ``graph`` — как у ``MemoryHit.source``.
+    source: str = Field(default="medium", max_length=32)
+    #: ``verified`` | ``inferred`` | ``quarantined`` — как у ``MemoryHit.trust``.
+    trust: MemoryTrust = "inferred"
 
 
 class MemoryRecallBundle(BaseModel):
@@ -47,17 +73,51 @@ class MemoryRecallBundle(BaseModel):
     @property
     def hint_texts(self) -> tuple[str, ...]:
         """Texts only (for ContextualizerInput), under the same char budget."""
-        return tuple(text for text, _kind in self.hint_items())
+        return tuple(record.text for record in self.hint_records())
 
-    def hint_items(self) -> tuple[tuple[str, str], ...]:
-        """Budgeted ``(text, kind)`` pairs — consumers that personalise need the kind.
+    @property
+    def rewrite_hint_texts(self) -> tuple[str, ...]:
+        """Texts allowed to shape a *rewritten* query (ADR 0008, 055).
 
-        Built once so ``hint_texts`` and the Formatter's kind filter cannot drift out
-        of alignment on a clipped/truncated hit (065, 010).
+        Two kinds qualify and nothing else:
+
+        * a scratchpad pin — the user's own words in this thread («сравни эти файлы»),
+          which are the referent an anaphoric follow-up points back to;
+        * a ``verified`` fact — a human approved it (HITL «запомни…», explicit write).
+
+        An ``inferred`` fact is a hypothesis of extract: letting it fill a slot of the
+        rewritten ask turns a guess into the user's own request (the same class as the
+        assistant answering its own summary). ``quarantined`` never qualifies either.
+        A graph fact qualifies only when its node carries ``verified`` provenance: an
+        unlabelled node reads as ``inferred`` (``GraphFactRecord`` default), so the rule
+        does not depend on which backend produced the hit.
+        """
+        return tuple(record.text for record in self.hint_records() if record.source == "scratchpad" or record.trust == "verified")
+
+    @property
+    def rewrite_dropped_hint_sources(self) -> tuple[str, ...]:
+        """Sources of the budgeted hints that ``rewrite_hint_texts`` withheld.
+
+        Same selection as :attr:`rewrite_hint_texts`, read the other way: one entry per
+        dropped hint, so a caller can count them by source. Kept as data (not a metric
+        call) because ``domain`` has no I/O; the composition layer turns it into
+        ``palatium_memory_rewrite_hints_dropped_total{source=...}``. The debt is now mostly
+        ``medium`` rows whose trust is ``inferred``; a graph node with recorded provenance
+        is counted here only when that provenance is not ``verified``.
+        """
+        return tuple(
+            record.source for record in self.hint_records() if record.source != "scratchpad" and record.trust != "verified"
+        )
+
+    def hint_records(self) -> tuple[MemoryHint, ...]:
+        """Budgeted hints with ``kind`` and ``source`` — the one place the budget is spent.
+
+        Built once so every view (``hint_texts``, kinds, note channel) sees the same
+        clipped strings and cannot drift on a truncated hit (065, 010).
         """
         if not self.hits:
             return ()
-        items: list[tuple[str, str]] = []
+        items: list[MemoryHint] = []
         used = 0
         for hit in self.hits[: self.max_items]:
             text = hit.text.strip()
@@ -67,7 +127,7 @@ class MemoryRecallBundle(BaseModel):
                 break
             if used + len(text) + 1 > self.max_chars and not items:
                 text = text[: max(0, self.max_chars - 1)]
-            items.append((text, hit.kind))
+            items.append(MemoryHint(text=text, kind=hit.kind, source=hit.source, trust=hit.trust))
             used += len(text) + 1
         return tuple(items)
 

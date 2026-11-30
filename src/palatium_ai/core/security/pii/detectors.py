@@ -44,6 +44,33 @@ _PLACEHOLDERS: dict[PiiMaskStyle, dict[PiiKind, str]] = {
 }
 
 
+#: Spans that are machine identifiers, never PII.
+#:
+#: A redaction boundary must keep them byte-identical: ``trace_id``/``turn_id``/``task_id``
+#: are the join keys of a turn bundle (SPEC-006 §5), so masking one silently splits a turn
+#: into two half-logs. This is a *precision gate on the detectors below*, not a PII class:
+#: there is no ``PiiKind`` and no placeholder, because the correct output is "unchanged".
+#: Without the gate a UUID whose first group is all digits (``31143920-9965-…``) matches
+#: the phone pattern (10+ digits, ``-`` allowed) and comes out as ``<phone>-42c6-…``.
+#: Declared in this registry, so no boundary can "forget" it and drift (010, 020).
+_UUID_PATTERN = re.compile(
+    r"(?<![0-9A-Za-z])"
+    r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+    r"(?![0-9A-Za-z])"
+)
+#: ``uuid4().hex`` — a trace id without dashes.
+_HEX32_PATTERN = re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f]{32}(?![0-9A-Za-z])")
+IDENTIFIER_PATTERNS: tuple[re.Pattern[str], ...] = (_UUID_PATTERN, _HEX32_PATTERN)
+
+
+def identifier_spans(text: str) -> tuple[tuple[int, int], ...]:
+    """``(start, end)`` of every identifier span — positions only, like a finding."""
+    spans: list[tuple[int, int]] = []
+    for pattern in IDENTIFIER_PATTERNS:
+        spans.extend(match.span() for match in pattern.finditer(text))
+    return tuple(spans)
+
+
 def _luhn_valid(raw: str) -> bool:
     """Checksum gate: a card is a card, not an order or tracking number."""
     digits = [int(char) for char in raw if char.isdigit()]
@@ -125,4 +152,4 @@ def placeholder_for(kind: PiiKind, style: PiiMaskStyle) -> str:
     return _PLACEHOLDERS[style][kind]
 
 
-__all__ = ["DETECTORS", "Detector", "detectors_for", "placeholder_for"]
+__all__ = ["DETECTORS", "IDENTIFIER_PATTERNS", "Detector", "detectors_for", "identifier_spans", "placeholder_for"]

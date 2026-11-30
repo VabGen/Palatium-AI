@@ -49,8 +49,17 @@ def soft_empty_output(task_id: UUID, *, error: str) -> AgentOutput:
     )
 
 
-def required_empty_clarification_output(task_id: UUID, *, question: str) -> AgentOutput:
-    """Adaptive grounding required + empty retrieval → ask user for the missing source."""
+def required_empty_clarification_output(
+    task_id: UUID,
+    *,
+    question: str,
+    error: str | None = None,
+) -> AgentOutput:
+    """Adaptive grounding required + empty retrieval → ask user for the missing source.
+
+    ``error`` lets the caller keep the *kind* of emptiness: an empty corpus raises the same
+    clarify gate but must not be described as a miss (``GROUNDING_REQUIRED_EMPTY_CORPUS``).
+    """
     from palatium_ai.domain.agents.researcher import GROUNDING_REQUIRED_EMPTY
     from palatium_ai.domain.policies.grounding import GroundingPolicy
 
@@ -67,5 +76,5 @@ def required_empty_clarification_output(task_id: UUID, *, question: str) -> Agen
             grounding_degraded=True,
             cannot_answer_without_source=True,
         ),
-        error_message=GROUNDING_REQUIRED_EMPTY,
+        error_message=error or GROUNDING_REQUIRED_EMPTY,
     )

@@ -117,6 +117,7 @@ def dialog_transcript(turns: list[dict[str, Any]]) -> str:
     from datetime import UTC, datetime
     from uuid import uuid4
 
+    from palatium_ai.domain.dialog.history import history_messages, render_history_block
     from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
     from palatium_ai.domain.policies.dialog_correction import DialogCorrectionPolicy
 
@@ -139,7 +140,7 @@ def dialog_transcript(turns: list[dict[str, Any]]) -> str:
     if not domain_turns:
         return ""
     window = DialogCorrectionPolicy.apply(DialogTurnWindow(thread_id="eval", turns=tuple(domain_turns), limit=50))
-    return window.as_prompt_block(max_chars=8_000)
+    return render_history_block(history_messages(window), max_chars=8_000)
 
 
 __all__ = ["dialog_transcript", "generate_answer"]

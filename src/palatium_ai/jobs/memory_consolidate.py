@@ -23,6 +23,7 @@ from palatium_ai.application.services.memory_sleep_consolidation import SleepCon
 from palatium_ai.application.services.retention import RetentionOrchestrator, retention_windows_from_settings
 from palatium_ai.core.config import get_settings
 from palatium_ai.core.logging import get_logger
+from palatium_ai.core.observability.error_report import sanitize_error
 from palatium_ai.domain.policies.retention import MEMORY_RETENTION_CLASSES
 from palatium_ai.infrastructure.database.runtime import create_session_factory
 from palatium_ai.infrastructure.memory.postgres_memory_port import PostgresMemoryPort
@@ -215,8 +216,10 @@ async def _async_main(argv: list[str] | None = None) -> int:
             skip_corroboration=args.skip_corroboration,
         )
     except (OSError, RuntimeError, SQLAlchemyError, ValueError) as exc:
-        logger.error("memory_consolidate.failed", error=str(exc))
-        _emit(f"error: {exc}", error=True)
+        # Code + class only: a ValidationError would otherwise print ``input_value``
+        # (a secret, a user quote) into both the log and the operator's stderr.
+        logger.error("memory_consolidate.failed", error=sanitize_error(exc, detail="type"))
+        _emit(f"error: {sanitize_error(exc, detail='type')}", error=True)
         return EXIT_RUNTIME_ERROR
     finally:
         await engine.dispose()

@@ -235,7 +235,7 @@ async def test_contextualizer_gets_turn_attachment_flag() -> None:
     )
 
     assert llm.calls, "prior-dependent kind must consult the LLM"
-    payload = json.loads(llm.calls[0][1].content)
+    payload = json.loads(llm.calls[0][-1].content)
     assert payload["has_attachment_context"] is True
 
 
@@ -273,5 +273,63 @@ async def test_contextualizer_payload_flag_false_without_attachments() -> None:
             task_kind="response_formatting",
         ),
     )
-    payload = json.loads(llm.calls[0][1].content)
+    payload = json.loads(llm.calls[0][-1].content)
     assert payload["has_attachment_context"] is False
+
+
+@pytest.mark.asyncio()
+async def test_contextualizer_sends_dialog_as_typed_messages() -> None:
+    """SPEC-003 §5/I4: история — реплики с ролью, а не строка `user: …` в JSON."""
+    llm = FakeLLMPort(
+        """{
+          "rewritten_query": "Сделай таблицу по обращению Иванова",
+          "continuation_kind": "format",
+          "confidence": 0.9,
+          "refers_to_prior": true,
+          "prior_assistant_excerpt": "Обращение гражданина Иванова И.И.",
+          "reasoning": "format over prior answer"
+        }"""
+    )
+    window = DialogTurnWindow(
+        thread_id="th-wire",
+        turns=(
+            DialogTurn(
+                id=uuid4(),
+                thread_id="th-wire",
+                role="user",
+                content="Вот текст обращения",
+                seq=0,
+                created_at=datetime.now(UTC),
+            ),
+            DialogTurn(
+                id=uuid4(),
+                thread_id="th-wire",
+                role="assistant",
+                content="Обращение гражданина Иванова И.И.",
+                seq=1,
+                created_at=datetime.now(UTC),
+            ),
+        ),
+    )
+    await _contextualize(
+        llm,
+        ContextualizerInput(
+            task_id="t-wire",
+            user_text="сделай таблицей",
+            dialog_window=window,
+            task_kind="response_formatting",
+            memory_hints=("Пользователь предпочитает таблицы",),
+        ),
+    )
+
+    messages = llm.calls[0]
+    assert [message.role for message in messages] == ["system", "user", "assistant", "user"]
+    assert messages[1].content == "Вот текст обращения"
+    assert messages[2].content == "Обращение гражданина Иванова И.И."
+
+    payload = json.loads(messages[-1].content)
+    # История больше не дублируется строкой в пейлоаде.
+    assert "dialog_history" not in payload
+    # Подсказки памяти остаются своим каналом и не выдаются за слова пользователя.
+    assert payload["memory_hints"] == ["Пользователь предпочитает таблицы"]
+    assert all("Пользователь предпочитает таблицы" not in message.content for message in messages[:-1])

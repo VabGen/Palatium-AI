@@ -11,7 +11,7 @@ from palatium_ai.domain.agents.intent import IntentClassifierOutput
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
 from palatium_ai.domain.policies.critic import CriticPolicy
 from palatium_ai.domain.policies.types import ResolvedUncertaintyDisposition
-from palatium_ai.domain.policies.uncertainty import ASSUMPTION_MARK, UncertaintyPolicy, UncertaintySignals
+from palatium_ai.domain.policies.uncertainty import UncertaintyPolicy, UncertaintySignals
 
 
 def _fake_intent_with_disposition(
@@ -78,15 +78,9 @@ def test_disposition_conducts_intent_to_formatter_and_critic() -> None:
     assert formatter.uncertainty_disposition == intent.uncertainty_disposition
     assert critic.uncertainty_disposition == intent.uncertainty_disposition
     assert UncertaintyPolicy.requires_assumption_mark(formatter.uncertainty_disposition)
-    assert UncertaintyPolicy.mark_exempt_from_verbosity(
-        disposition=formatter.uncertainty_disposition,
-        verbosity_budget="minimal",
-    )
-    marked = f"{ASSUMPTION_MARK} degraded path"
-    assert UncertaintyPolicy.assumption_mark_preserved(
-        marked,
-        disposition=formatter.uncertainty_disposition,
-    )
+    # The guarantee is document chrome, not a draft prefix: the model channel is untouched
+    # and the boundary renders it (ADR 0023, I21).
+    assert "Предположение" not in (formatter.worker_summary or "")
 
 
 def test_honest_refusal_disposition_is_critic_passthrough() -> None:

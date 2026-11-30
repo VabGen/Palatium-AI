@@ -9,14 +9,36 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, func, or_, select, update
 
+from palatium_ai.domain.memory.clear_payload import MAX_CLEAR_THREADS
+from palatium_ai.domain.ports.turn_state import TurnStateVersionConflictError
 from palatium_ai.domain.sessions.models import SessionRecord
 from palatium_ai.domain.sessions.ownership import next_session_owner
 from palatium_ai.infrastructure.database.models import McpToolCallORM, SessionORM
+from palatium_ai.infrastructure.database.thread_lock import lock_thread
 
 if TYPE_CHECKING:
     from uuid import UUID
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+
+def _turn_state_version(context: dict[str, object] | None) -> int:
+    """Версия ``context["turn_state"]`` для CAS. Отсутствие ключа — версия 0.
+
+    Битое значение — конфликт, а не «ноль»: fail-closed важнее удобства, иначе повреждённая
+    версия молча разрешила бы перезапись чужого состояния.
+    """
+    raw = (context or {}).get("turn_state")
+    if raw is None:
+        return 0
+    if not isinstance(raw, dict):
+        msg = "turn_state в sessions.context не объект: compare-and-swap невозможен"
+        raise TurnStateVersionConflictError(msg)
+    version = raw.get("version", 0)
+    if not isinstance(version, int) or isinstance(version, bool):
+        msg = f"turn_state.version не int: {type(version).__name__}; compare-and-swap невозможен"
+        raise TurnStateVersionConflictError(msg)
+    return version
 
 
 def _session_record_from_orm(entity: SessionORM) -> SessionRecord:
@@ -49,10 +71,30 @@ class SessionRepository:
         title: str | None = None,
         context_patch: dict[str, object] | None = None,
         status: str = "active",
+        expected_turn_state_version: int | None = None,
     ) -> SessionRecord:
-        """Create or update a session identified by `thread_id`."""
+        """Create or update a session identified by `thread_id`.
+
+        Блокировка треда берётся **до** чтения строки и держится до коммита: без неё
+        ``context_patch`` — потерянное обновление (два хода читают один словарь, побеждает
+        последний коммит). Ключ тот же, что у писателей реплик (``lock_thread``), поэтому
+        ``append_turn`` и запись состояния не расходятся между собой.
+
+        ``expected_turn_state_version`` (R1): сравнение версии и запись выполняются в одной
+        транзакции под этим замком. Проверка «прочитал и сравнил до вызова» окно не закрывает:
+        между ней и коммитом второй ход успевает записать свою версию.
+        """
         async with self._session_factory() as session:
+            await lock_thread(session, thread_id=thread_id)
             existing = await self._get_orm_by_thread_id(thread_id=thread_id, session=session)
+            if expected_turn_state_version is not None:
+                stored_version = _turn_state_version(existing.context if existing is not None else None)
+                if stored_version != expected_turn_state_version:
+                    msg = (
+                        f"turn state for thread {thread_id!r} moved: expected version "
+                        f"{expected_turn_state_version}, stored {stored_version}"
+                    )
+                    raise TurnStateVersionConflictError(msg)
             if existing is None:
                 entity = SessionORM(
                     thread_id=thread_id,
@@ -101,6 +143,32 @@ class SessionRepository:
                 stmt = stmt.where(SessionORM.project_id == project_id)
             result = await session.execute(stmt)
             return [_session_record_from_orm(row) for row in result.scalars().all()]
+
+    async def list_thread_ids(
+        self,
+        *,
+        user_id: str,
+        limit: int = MAX_CLEAR_THREADS,
+    ) -> list[str]:
+        """Thread ids owned by ``user_id`` — archived rows included on purpose.
+
+        "Clear my memory" must reach a thread that was archived after the user wrote
+        to it: its memory rows are still owned by ``thread:<id>``. The batch cap keeps
+        one approval from becoming an unbounded scan; a user above it is an ops signal
+        (``MemoryClearService`` reports ``threads_truncated``), not a silent partial clear.
+        """
+        uid = user_id.strip()
+        if not uid:
+            return []
+        safe_limit = max(1, min(limit, MAX_CLEAR_THREADS))
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(SessionORM.thread_id)
+                .where(SessionORM.user_id == uid)
+                .order_by(SessionORM.updated_at.desc())
+                .limit(safe_limit)
+            )
+            return [str(row) for row in result.scalars().all()]
 
     async def set_project_id(
         self,

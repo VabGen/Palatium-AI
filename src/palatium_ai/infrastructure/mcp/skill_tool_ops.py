@@ -1,6 +1,6 @@
 # src/palatium_ai/infrastructure/mcp/skill_tool_ops.py
 
-"""In-process skill MCP ops: ``skill_reference`` (M6) + ``skill_manage`` (CMD4)."""
+"""In-process skill MCP ops: ``skill_reference`` (M6) + ``skill_search`` + ``skill_manage`` (CMD4)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.domain.mcp.models import MCPToolResult
 from palatium_ai.domain.skills.frontmatter import is_safe_skill_name
 from palatium_ai.domain.skills.lint import lint_skill_markdown
+from palatium_ai.domain.skills.select import rank_skill_entries
 
 if TYPE_CHECKING:
     from palatium_ai.domain.skills.port import SkillCatalogPort, WritableSkillCatalogPort
@@ -20,6 +21,8 @@ logger = get_logger(__name__)
 
 _VALID_ACTIONS = frozenset({"create", "update", "delete"})
 _FEATURE_DISABLED = "Feature disabled"
+_SEARCH_MAX_LIMIT = 10
+_SEARCH_DEFAULT_LIMIT = 5
 
 
 async def skill_reference(
@@ -45,6 +48,59 @@ async def skill_reference(
         content=[{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
         is_error=False,
     )
+
+
+async def skill_search(
+    catalog: SkillCatalogPort | None,
+    arguments: dict[str, object],
+) -> MCPToolResult:
+    """Rank every skill by the ask; return only matches that clear the selection floor.
+
+    Same scorer as the level-1 catalog assembler and the in-process selector
+    (``rank_skill_entries``): a search that ranked differently would hydrate a skill the
+    catalog would never have chosen. Bodies stay behind ``skill_reference`` — this is the
+    retrieval half of progressive disclosure, not a second copy of the catalog.
+    """
+    if catalog is None:
+        return _error_result("skill_search unavailable: skill catalog not configured")
+    query = arguments.get("query")
+    if not isinstance(query, str) or not query.strip():
+        return _error_result("Invalid params: query is required")
+    limit = _parse_search_limit(arguments.get("limit"))
+    summaries = catalog.list_summaries()
+    ranked = rank_skill_entries(query, tuple((summary.name, summary.description) for summary in summaries))
+    qualified = [entry for entry in ranked if entry.qualified]
+    by_name = {summary.name: summary for summary in summaries}
+    matches = [
+        {
+            "name": entry.name,
+            "description": by_name[entry.name].description,
+            "has_reference": by_name[entry.name].has_reference,
+            "shared": entry.shared,
+        }
+        for entry in qualified[:limit]
+    ]
+    payload = {
+        "tool": "skill_search",
+        "query": query.strip(),
+        "total": len(qualified),
+        "returned": len(matches),
+        "truncated": len(qualified) > len(matches),
+        "matches": matches,
+    }
+    return MCPToolResult(
+        content=[{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+        is_error=False,
+    )
+
+
+def _parse_search_limit(raw: object) -> int:
+    """Clamp ``limit`` to 1..10; a malformed value falls back instead of failing a turn."""
+    try:
+        value = int(str(raw))
+    except TypeError, ValueError:
+        return _SEARCH_DEFAULT_LIMIT
+    return max(1, min(_SEARCH_MAX_LIMIT, value))
 
 
 async def skill_manage(

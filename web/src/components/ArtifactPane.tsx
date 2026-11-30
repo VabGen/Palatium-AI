@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { KimiActionIcon } from '../icons/kimiActionIcons';
-import { IconDownload, IconLoader, IconX } from '../icons/kimiStroke';
+import { IconDownload, IconFileText, IconLoader, IconX } from '../icons/kimiStroke';
 import { t } from '../i18n';
 import type { ContentDocument, DocumentRevision } from '../types/contentDocument';
 import { BlockRenderer } from './BlockRenderer';
@@ -29,6 +29,7 @@ export type ArtifactPaneProps = {
   onCopy: () => void;
   onShare?: () => void;
   onExportPdf: () => void;
+  onExportDocx: () => void;
   onRegenerate: () => void;
 };
 
@@ -49,6 +50,7 @@ export function ArtifactPane({
   onCopy,
   onShare,
   onExportPdf,
+  onExportDocx,
   onRegenerate,
 }: ArtifactPaneProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -153,6 +155,16 @@ export function ArtifactPane({
           aria-label={t('action.exportPdf')}
         >
           <IconDownload size={16} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn icon-btn--sm"
+          onClick={onExportDocx}
+          disabled={busy}
+          aria-label={t('action.exportDocx')}
+          title={t('action.exportDocx')}
+        >
+          <IconFileText size={16} />
         </button>
         <button
           type="button"

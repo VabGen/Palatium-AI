@@ -53,6 +53,7 @@ from palatium_ai.domain.mcp.platform_schemas import (
     PLATFORM_SEARCH_MEMORY_SCHEMA,
     PLATFORM_SKILL_MANAGE_SCHEMA,
     PLATFORM_SKILL_REFERENCE_SCHEMA,
+    PLATFORM_SKILL_SEARCH_SCHEMA,
     PLATFORM_WEB_FALLBACK_SCHEMA,
 )
 
@@ -167,6 +168,12 @@ _PLATFORM_SIDE_EFFECTS: dict[str, PlatformToolPin] = {
         risk_tier="low",
         requires_hitl=False,
     ),
+    "mcp:platform.skill_search": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(PLATFORM_SKILL_SEARCH_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
     "mcp:platform.skill_manage": PlatformToolPin(
         side_effect="write",
         schema_fingerprint=schema_fingerprint(PLATFORM_SKILL_MANAGE_SCHEMA),
@@ -236,6 +243,7 @@ _PLATFORM_INPUT_SCHEMAS: dict[str, dict[str, object]] = {
     "memory_verify": PLATFORM_MEMORY_VERIFY_SCHEMA,
     "graph_query": PLATFORM_GRAPH_QUERY_SCHEMA,
     "skill_reference": PLATFORM_SKILL_REFERENCE_SCHEMA,
+    "skill_search": PLATFORM_SKILL_SEARCH_SCHEMA,
     "skill_manage": PLATFORM_SKILL_MANAGE_SCHEMA,
     "web_fallback": PLATFORM_WEB_FALLBACK_SCHEMA,
     "read_attachment": PLATFORM_READ_ATTACHMENT_SCHEMA,
@@ -259,6 +267,10 @@ _PLATFORM_TOOL_DESCRIPTIONS: dict[str, str] = {
     "skill_reference": (
         "Load procedural skill reference.md (or SKILL body) by name; "
         "level-1 catalog is in context key skill_catalog (065 progressive disclosure)."
+    ),
+    "skill_search": (
+        "Rank every procedural skill by the turn's ask (read). Selector for skills the "
+        "bounded level-1 catalog could not carry — returns names + descriptions, not bodies."
     ),
     "skill_manage": (
         "Create/update/delete a product procedural skill (write; HITL; "

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 
 trace_id_var: ContextVar[str | None] = ContextVar("trace_id", default=None)
 user_id_var: ContextVar[str | None] = ContextVar("user_id", default=None)
@@ -25,12 +25,45 @@ request_id_var = trace_id_var
 
 
 @contextmanager
-def bind_turn_log_context(*, session_id: str, turn_id: str) -> Iterator[None]:
-    """Stamp ``session_id`` + ``turn_id`` on every log line of one graph turn."""
-    session_token = session_id_var.set(session_id)
-    turn_token = turn_id_var.set(turn_id)
+def bind_turn_log_context(
+    *,
+    session_id: str,
+    turn_id: str,
+    trace_id: str | None = None,
+) -> Iterator[None]:
+    """Stamp ``session_id`` + ``turn_id`` on every log line of one graph turn.
+
+    ``trace_id`` is bound explicitly when the turn already resolved its own one: a turn must
+    carry the trace it was actually executed under, not whatever the enclosing request (or a
+    reused client header) left in the contextvar. That keeps ``turn_id`` the identity of a
+    turn and ``trace_id`` a transport fact (040, I14).
+    """
+    with bind_log_context(trace_id=trace_id, session_id=session_id, turn_id=turn_id):
+        yield
+
+
+@contextmanager
+def bind_log_context(
+    *,
+    trace_id: str | None = None,
+    session_id: str | None = None,
+    turn_id: str | None = None,
+) -> Iterator[None]:
+    """Bind any subset of the correlation fields for the duration of a block.
+
+    ``None`` means "leave the outer binding alone", so a caller that only knows the trace
+    (an extract job has no turn) does not erase the fields it did not set. Each set is
+    restored exactly, which is what makes nesting safe on the hot path.
+    """
+    tokens: list[tuple[ContextVar[str | None], Token[str | None]]] = []
+    if trace_id is not None:
+        tokens.append((trace_id_var, trace_id_var.set(trace_id)))
+    if session_id is not None:
+        tokens.append((session_id_var, session_id_var.set(session_id)))
+    if turn_id is not None:
+        tokens.append((turn_id_var, turn_id_var.set(turn_id)))
     try:
         yield
     finally:
-        turn_id_var.reset(turn_token)
-        session_id_var.reset(session_token)
+        for variable, token in reversed(tokens):
+            variable.reset(token)

@@ -18,10 +18,12 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.audit import get_audit_logger
 from palatium_ai.core.security.secret_scanner import SecretScanError, scan_text
 from palatium_ai.domain.memory.namespaces import org_namespace, thread_namespace, user_namespace
+from palatium_ai.domain.memory.profile_facts import PROFILE_SLOT_KEY, ProfileSlot, profile_entry_key
 from palatium_ai.domain.memory.types import (
     MEMORY_ORIGIN_KEY,
     MEMORY_TRUST_KEY,
     MemoryOrigin,
+    MemoryTrust,
     MemoryType,
 )
 
@@ -54,6 +56,9 @@ class MemoryWriteService:
         kind: str = "fact",
         confidence: float = 1.0,
         scan_field: str = "memory_system_write",
+        profile_slot: ProfileSlot | None = None,
+        slot_value: str = "",
+        trust: MemoryTrust = "inferred",
     ) -> bool:
         """Persist one medium entry after gates; False on reject/empty (fail-closed on secrets)."""
         text_value = text.strip()
@@ -85,8 +90,13 @@ class MemoryWriteService:
             "org_id": (org_id or "").strip(),
             "contains_pii": pii_flag,
             MEMORY_ORIGIN_KEY: origin,
-            MEMORY_TRUST_KEY: "inferred",
+            MEMORY_TRUST_KEY: trust,
         }
+        if profile_slot is not None:
+            # The profile projection reads the slot from an explicit field only; the value
+            # keeps the user's exact wording (display casing happens at render time).
+            value[PROFILE_SLOT_KEY] = profile_slot
+            value["value"] = " ".join(slot_value.split())[:512]
         await self._memory.put(namespace=namespace, key=entry_key.strip(), value=value)
         await _audit_write(
             thread_id=thread_id,
@@ -96,6 +106,43 @@ class MemoryWriteService:
             namespace_kind=namespace_kind,
         )
         return True
+
+    async def put_profile_slot(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        slot: ProfileSlot,
+        value: str,
+        source: str = "profile_slot_capture",
+    ) -> bool:
+        """Store a slot the user stated in answer to the assistant's own question.
+
+        Same gate path as every system write (scan → PII → put → audit); the difference is
+        the payload: an explicit ``profile_slot``/``value`` pair the projection can read, and
+        ``trust=verified``. ADR 0008 §2 allows ``verified`` for ``origin=system`` only when it
+        is stamped deliberately — which is what this method is for. It is **not**
+        ``user_hitl``: no card approved the value, the user simply typed it.
+        """
+        owner = (user_id or "").strip()
+        normalized = " ".join((value or "").split())
+        if not owner or not normalized:
+            return False
+        return await self.put_system(
+            namespace_kind="user",
+            scope_id=owner,
+            entry_key=profile_entry_key(slot),
+            text=f"{slot}: {normalized}",
+            source=source,
+            thread_id=thread_id,
+            user_id=owner,
+            kind="preference",
+            confidence=1.0,
+            scan_field="profile_slot_capture",
+            profile_slot=slot,
+            slot_value=normalized,
+            trust="verified",
+        )
 
 
 def _origin_for_system_source(source: str) -> MemoryOrigin:

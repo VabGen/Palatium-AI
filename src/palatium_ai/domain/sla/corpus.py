@@ -31,6 +31,7 @@ def build_benchmark_corpus(*, size: int = 100) -> tuple[BenchmarkCase, ...]:
 
     templates: tuple[tuple[TaskKind, bool, str], ...] = (
         ("social_conversation", False, "axis=social turn={n}"),
+        ("identity_question", False, "axis=identity turn={n}"),
         ("capability_discovery", False, "axis=capability turn={n}"),
         ("knowledge_request", False, "axis=knowledge turn={n}"),
         ("tool_execution", True, "axis=tool_execution mcp=1 turn={n}"),

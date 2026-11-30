@@ -71,9 +71,14 @@ def apply_context_prefixes(
     return tuple(updated)
 
 
-def text_ingestor_output_to_dict(output: TextIngestorOutput, *, status: str) -> dict[str, object]:
+def text_ingestor_output_to_dict(
+    output: TextIngestorOutput,
+    *,
+    status: str,
+    include_chunks: bool = False,
+) -> dict[str, object]:
     prefixed = sum(1 for chunk in output.chunks if chunk.contextual_prefix.strip())
-    return {
+    payload: dict[str, object] = {
         "status": status,
         "chunk_count": len(output.chunks),
         "strategy": output.chunking_strategy,
@@ -82,3 +87,10 @@ def text_ingestor_output_to_dict(output: TextIngestorOutput, *, status: str) -> 
         "context_prefixes_applied": output.context_prefixes_applied,
         "prefixed_chunk_count": prefixed,
     }
+    if include_chunks:
+        # A/B grading needs the prefix text itself (word limit, invented section numbers);
+        # the deterministic cassette contract keeps the light shape by default.
+        payload["chunks"] = [
+            {"index": index, "text": chunk.text, "prefix": chunk.contextual_prefix} for index, chunk in enumerate(output.chunks)
+        ]
+    return payload

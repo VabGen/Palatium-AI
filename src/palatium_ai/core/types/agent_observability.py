@@ -39,6 +39,12 @@ WorkerExecutionStatus = Literal["success", "failure", "partial", "unspecified"]
 AGENT_HANDOFF_REASONS: Final[frozenset[str]] = frozenset(get_args(AgentHandoffReason))
 WORKER_EXECUTION_STATUSES: Final[frozenset[str]] = frozenset(get_args(WorkerExecutionStatus))
 
+#: Outcomes on ``palatium_worker_evidence_total{outcome}`` (I1, docs/slo.md SLO-B1).
+#: ``missing`` is a defect count, not a quality grade: success must never land there.
+WorkerEvidenceOutcome = Literal["evidence_backed", "missing"]
+
+WORKER_EVIDENCE_OUTCOMES: Final[frozenset[str]] = frozenset(get_args(WorkerEvidenceOutcome))
+
 
 def coerce_handoff_reason(reason: str | None) -> AgentHandoffReason:
     """Map free-form reason to the closed set (unknown → unspecified)."""
@@ -56,11 +62,22 @@ def coerce_worker_status(status: str | None) -> WorkerExecutionStatus:
     return "unspecified"
 
 
+def coerce_worker_evidence_outcome(outcome: str | None) -> WorkerEvidenceOutcome:
+    """Map free-form outcome to the closed set — never silently widen the label space (010)."""
+    value = (outcome or "").strip()
+    if value in WORKER_EVIDENCE_OUTCOMES:
+        return value  # type: ignore[return-value]
+    return "missing"
+
+
 __all__ = [
     "AGENT_HANDOFF_REASONS",
+    "WORKER_EVIDENCE_OUTCOMES",
     "WORKER_EXECUTION_STATUSES",
     "AgentHandoffReason",
+    "WorkerEvidenceOutcome",
     "WorkerExecutionStatus",
     "coerce_handoff_reason",
+    "coerce_worker_evidence_outcome",
     "coerce_worker_status",
 ]

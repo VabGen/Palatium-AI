@@ -9,7 +9,7 @@ import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from palatium_ai.application.agents.analyst import ANALYST_CONFIG, AnalystAgent
@@ -88,6 +88,10 @@ from palatium_ai.domain.policies.types import (
     ExecutionStrategy,
     GroundingMode,
 )
+
+if TYPE_CHECKING:
+    from palatium_ai.domain.agents.agent_config import AgentConfig
+    from palatium_ai.domain.ports.llm import LLMPort
 
 
 def _find_project_root(start: Path) -> Path:
@@ -579,8 +583,13 @@ async def run_formatter_cassette(task: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def run_text_ingestor_cassette(task: dict[str, Any]) -> dict[str, Any]:
-    _require_cassette(task)
+async def run_text_ingestor_cassette(
+    task: dict[str, Any],
+    *,
+    llm: LLMPort | None = None,
+    config: AgentConfig | None = None,
+    include_chunks: bool = False,
+) -> dict[str, Any]:
     raw_input = task.get("input")
     if not isinstance(raw_input, dict):
         msg = "text_ingestor cassette task requires input object"
@@ -601,8 +610,9 @@ async def run_text_ingestor_cassette(task: dict[str, Any]) -> dict[str, Any]:
 
     cassette = task.get("cassette")
     llm_response = load_cassette_response(cassette) if isinstance(cassette, str) and cassette.strip() else "{}"
-    harness = Harness(llm=StaticLLMPort(llm_response))
-    agent = TextIngestorAgent(harness, TEXT_INGESTOR_CONFIG)
+    port = llm if llm is not None else StaticLLMPort(llm_response)
+    harness = Harness(llm=port)
+    agent = TextIngestorAgent(harness, config or TEXT_INGESTOR_CONFIG)
     agent_input = AgentInput(
         task_id=uuid4(),
         trace_id="eval-cassette",
@@ -612,7 +622,7 @@ async def run_text_ingestor_cassette(task: dict[str, Any]) -> dict[str, Any]:
     output = await harness.execute_with_guardrails(agent, agent_input)
     if not isinstance(output.output, TextIngestorOutput):
         return {"status": output.status, "error": output.error_message}
-    return text_ingestor_output_to_dict(output.output, status=output.status)
+    return text_ingestor_output_to_dict(output.output, status=output.status, include_chunks=include_chunks)
 
 
 async def run_context_weaver_cassette(task: dict[str, Any]) -> dict[str, Any]:
@@ -679,8 +689,12 @@ async def run_context_weaver_cassette(task: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def run_coder_cassette(task: dict[str, Any]) -> dict[str, Any]:
-    cassette = _require_cassette(task)
+async def run_coder_cassette(
+    task: dict[str, Any],
+    *,
+    llm: LLMPort | None = None,
+    config: AgentConfig | None = None,
+) -> dict[str, Any]:
     raw_input = task.get("input")
     if not isinstance(raw_input, dict):
         msg = "coder cassette task requires input object"
@@ -688,8 +702,9 @@ async def run_coder_cassette(task: dict[str, Any]) -> dict[str, Any]:
     task_id = _task_id(task)
     packet = _packet_from_raw(raw_input, task_id)
     task_input = CoderInput(task_id=task_id, context_packet=packet)
-    harness = Harness(llm=StaticLLMPort(load_cassette_response(cassette)))
-    agent = CoderAgent(harness, CODER_CONFIG)
+    port = llm if llm is not None else StaticLLMPort(load_cassette_response(_require_cassette(task)))
+    harness = Harness(llm=port)
+    agent = CoderAgent(harness, config or CODER_CONFIG)
     agent_input = coder_to_agent_input(task_input, trace_id="eval-cassette", thread_id="eval-cassette")
     # skill_catalog is JIT-filled by harness when missing; seed empty for cassette.
     agent_input = agent_input.model_copy(
@@ -711,8 +726,12 @@ async def run_coder_cassette(task: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def run_analyst_cassette(task: dict[str, Any]) -> dict[str, Any]:
-    cassette = _require_cassette(task)
+async def run_analyst_cassette(
+    task: dict[str, Any],
+    *,
+    llm: LLMPort | None = None,
+    config: AgentConfig | None = None,
+) -> dict[str, Any]:
     raw_input = task.get("input")
     if not isinstance(raw_input, dict):
         msg = "analyst cassette task requires input object"
@@ -720,8 +739,9 @@ async def run_analyst_cassette(task: dict[str, Any]) -> dict[str, Any]:
     task_id = _task_id(task)
     packet = _packet_from_raw(raw_input, task_id)
     task_input = AnalystInput(task_id=task_id, context_packet=packet)
-    harness = Harness(llm=StaticLLMPort(load_cassette_response(cassette)))
-    agent = AnalystAgent(harness, ANALYST_CONFIG)
+    port = llm if llm is not None else StaticLLMPort(load_cassette_response(_require_cassette(task)))
+    harness = Harness(llm=port)
+    agent = AnalystAgent(harness, config or ANALYST_CONFIG)
     agent_input = analyst_to_agent_input(task_input, trace_id="eval-cassette", thread_id="eval-cassette")
     output = await harness.execute_with_guardrails(agent, agent_input)
     result = analyst_output_to_execution_result(output, task_id=task_id, agent_role=agent.config.role)

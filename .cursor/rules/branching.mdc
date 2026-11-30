@@ -1,6 +1,11 @@
 ---
 description: Branching SoT + Cursor — never commit, never create branches; work only on the open branch
-alwaysApply: true
+globs:
+  - ".github/**"
+  - ".cursor/**"
+  - "docs/**"
+  - "AGENTS.md"
+alwaysApply: false
 ---
 
 # Branching policy

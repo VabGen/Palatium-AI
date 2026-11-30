@@ -1,0 +1,22 @@
+{
+  "label": "d10-capability-judged-nc",
+  "cache_bypass": "extra_body={'cache': {'no-cache': True}} (scenario_experiments.install_cache_bypass)",
+  "gateway_cache": "bypassed per request; RESPONSE_CACHE_ENABLED=false in the runner",
+  "experiments": [
+    "cache-bypass",
+    "judged-turn=0.6"
+  ],
+  "judged_turn": "worker_confidence forced below the Critic gate (scenario_experiments.install_worker_confidence); the judge call is measured on purpose, not observed in the wild",
+  "categories": [
+    "capability"
+  ],
+  "repeat": 40,
+  "warmup": true,
+  "run_window": {
+    "started_at_utc": "2026-11-26T19:26:16.680609+00:00",
+    "finished_at_utc": "2026-11-26T19:30:40.127078+00:00",
+    "duration_seconds": 263.4
+  },
+  "artifact_source": "artifacts\\scenarios\\d10-capability-judged-nc",
+  "note": "Copied from the local capture; the number comes from scripts/measure_intent_latency.py over agent.turn.hops. Whitelisted fields only: no prompt or answer text."
+}

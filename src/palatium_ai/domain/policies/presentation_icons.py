@@ -70,7 +70,8 @@ _KIND_WITHOUT_HEADING_ICON: Final[frozenset[DocumentKind]] = frozenset({"letter"
 
 #: Non-lead headings may keep only these — risk / outcome / notice. Decorative
 #: tokens (``list``, ``document``, ``search``, ``folder``, …) flatten into noise.
-_HEADING_SIGNAL_ICONS: Final[frozenset[IconToken]] = frozenset({"warning", "danger", "check", "success", "info"})
+#: Public: the prompt icon policy is tested against this set (D2 — one rule, one source).
+HEADING_SIGNAL_ICONS: Final[frozenset[IconToken]] = frozenset({"warning", "danger", "check", "success", "info"})
 
 
 class PresentationIconPolicy:
@@ -170,7 +171,7 @@ class PresentationIconPolicy:
     @classmethod
     def _prune_block(cls, block: ContentBlock, *, is_lead_heading: bool) -> ContentBlock:
         match block:
-            case HeadingBlock() if not is_lead_heading and block.icon is not None and block.icon not in _HEADING_SIGNAL_ICONS:
+            case HeadingBlock() if not is_lead_heading and block.icon is not None and block.icon not in HEADING_SIGNAL_ICONS:
                 return block.model_copy(update={"icon": None})
             case ParagraphBlock() if block.icon is not None:
                 return block.model_copy(update={"icon": None})
@@ -240,4 +241,4 @@ class PresentationIconPolicy:
                 return block
 
 
-__all__ = ["PresentationIconPolicy"]
+__all__ = ["HEADING_SIGNAL_ICONS", "PresentationIconPolicy"]

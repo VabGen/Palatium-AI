@@ -16,12 +16,15 @@ from palatium_ai.application.agents.formatter.deterministic import (
     aligned_document_from_source,
     document_from_source_content,
 )
+from palatium_ai.application.agents.formatter.parsing import (
+    align_formatter_meta,
+    preserve_worker_shape,
+    seals_verbatim_body,
+)
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.formatter import FormatterInput, FormatterTaskResult
 from palatium_ai.domain.content.markdown_blocks import plain_paragraph_count
-from palatium_ai.domain.memory.tool_output import contains_untrusted_tool_output
-from palatium_ai.domain.policies.file_reference import FileReferencePolicy
 from palatium_ai.domain.policies.formatter_fast_path import (
     FormatterFastPathPolicy,
     FormatterPassthroughSignals,
@@ -31,6 +34,7 @@ from palatium_ai.domain.policies.types import (
     ExecutionStrategy,
     TaskKind,
 )
+from palatium_ai.domain.policies.untrusted_envelope import UntrustedEnvelopePolicy
 
 logger = get_logger(__name__)
 
@@ -105,7 +109,6 @@ def _try_mechanical_restructure(
     agent_role: str,
 ) -> FormatterTaskResult | None:
     """Reuse/reshape prior ContentDocument without Formatter LLM when safe."""
-    from palatium_ai.application.agents.formatter.parsing import align_formatter_meta
     from palatium_ai.application.services.intent_turn_helpers import previous_assistant_document
     from palatium_ai.domain.policies.mechanical_restructure import MechanicalRestructurePolicy
     from palatium_ai.domain.policies.types import RESPONSE_SHAPE_DEFAULT
@@ -178,11 +181,11 @@ def _passthrough_signals(
     task_kind: TaskKind | str | None,
     worker_confidence: float | None,
 ) -> FormatterPassthroughSignals:
-    from palatium_ai.application.agents.formatter.parsing import preserve_worker_shape
 
     cleaned = mechanical_cleanup(source).strip()
-    caps = {cap.strip().lower() for cap in task_input.context_packet.candidate_capabilities}
-    untrusted = contains_untrusted_tool_output(cleaned)
+    # Shared guard (ADR 0025): any machine envelope — not only tool output — means the
+    # deterministic emit would paint protocol text, so the LLM path owns the turn.
+    untrusted = UntrustedEnvelopePolicy.carries_envelope(cleaned)
     plain = bool(cleaned) and plain_paragraph_count(cleaned) is not None and not untrusted
     return FormatterPassthroughSignals(
         source_chars=len(cleaned),
@@ -194,14 +197,13 @@ def _passthrough_signals(
         restructure_requested=task_kind == "response_formatting",
         shape_requested=task_input.context_packet.response_shape != "auto",
         underspecification_kind=task_input.underspecification_kind,
-        # Shared seal SoT: capability ∩ response_shape (FileReferencePolicy). Analysis
-        # shapes never inherit a verbatim dump even if capability was mistagged (055).
-        verbatim_requested=FileReferencePolicy.seals_thread_file_body(
-            candidate_capabilities=tuple(caps),
-            response_shape=task_input.context_packet.response_shape,
-        ),
+        # Shared seal SoT (capability ∩ response_shape). Analysis shapes never inherit a
+        # verbatim dump even if capability was mistagged (055). Read through the same
+        # adapter as the deterministic emit, so both decisions cannot drift.
+        verbatim_requested=seals_verbatim_body(task_input),
         # Structured GFM already painted / ready — do not brand-rewrite via LLM.
         # Untrusted envelopes stay on the LLM path (020) even when shape-preserving.
         preserve_shaped_worker=bool(cleaned) and not untrusted and preserve_worker_shape(cleaned) and not plain,
         policy_refusal=task_input.policy_refusal,
+        untrusted_source=untrusted,
     )

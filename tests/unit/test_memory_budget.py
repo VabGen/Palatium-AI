@@ -1,10 +1,15 @@
-"""Unit tests for Contextualizer / dialog prompt budgets."""
+"""Unit tests for Contextualizer / dialog prompt budgets (SPEC-003: whole turns, no mid-cut)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from palatium_ai.domain.dialog.history import (
+    history_messages,
+    limit_history_messages,
+    render_history_block,
+)
 from palatium_ai.domain.memory.budget import clip_memory_hints
 from palatium_ai.domain.memory.recall import MemoryHit, MemoryRecallBundle
 from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
@@ -23,12 +28,15 @@ def test_dialog_window_total_char_budget() -> None:
         for idx in range(5)
     )
     window = DialogTurnWindow(thread_id="th", turns=turns)
-    block = window.as_prompt_block(max_chars=1500, per_turn_max_chars=500)
+    block = render_history_block(history_messages(window), max_chars=1500)
     assert len(block) <= 1500
+    # Обрезки посреди реплики нет: блок — целые строки по 900 символов.
+    assert "…" not in block
+    assert block.count("assistant: ") == 1
 
 
-def test_user_turns_keep_longer_payload_than_assistant() -> None:
-    """Pastes are task payloads — do not clip user turns to chat-assistant budget."""
+def test_oversized_turn_is_dropped_not_cut() -> None:
+    """I5: реплика входит целиком или не входит вовсе — половина фразы не выдаётся."""
     now = datetime.now(UTC)
     window = DialogTurnWindow(
         thread_id="th",
@@ -51,14 +59,22 @@ def test_user_turns_keep_longer_payload_than_assistant() -> None:
             ),
         ),
     )
-    block = window.as_prompt_block(
-        max_chars=20_000,
-        per_turn_max_chars=500,
-        user_turn_max_chars=4_000,
-    )
-    assert "U" * 3_500 in block
-    assert "A" * 600 not in block
-    assert "A" * 400 in block
+    messages = history_messages(window)
+    # Оба хода целиком, без усечения: 10 000 символов текста + служебные префиксы.
+    assert messages[0].content == "U" * 5_000
+    assert messages[1].content == "A" * 5_000
+    assert all(not message.content.endswith("…") for message in messages)
+
+    # Бюджет 6 000: новейший assistant (5 013) помещается, старый user — нет.
+    kept = limit_history_messages(messages, max_chars=6_000)
+    assert [message.role for message in kept] == ["assistant"]
+    assert kept[0].content == "A" * 5_000
+
+    # Бюджет меньше новейшей реплики: история пуста, а не «половина утверждения».
+    assert limit_history_messages(messages, max_chars=100) == ()
+    note = render_history_block(messages, max_chars=100)
+    assert "не помещается в лимит целиком" in note
+    assert "A" not in note
 
 
 def test_clip_memory_hints_empty() -> None:

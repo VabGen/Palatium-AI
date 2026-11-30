@@ -93,8 +93,14 @@ SoT расчёта: `application/agents/evals/constitution_hash.py`.
 
 ```
 constitution_sha256: c20f23bbdc2cadb413639423003f46e22b28734fddf09ec0fb526a1c281399e7
-verify_prompts_sha256: 704e9f54c956be2589efab9e52eb36bb135ac9499669491b3358f6ce8c924348
+verify_prompts_sha256: 1b635247f01d6815de3c42abca6931bf284de3aa744b4860366367a60a84da6d
 ```
+
+`verify_prompts_sha256` пересчитан 2026-11-25 после контрактного патча промпта critic
+(T2: граница «черновик = данные», рубрика 9–10/6–8/<6, самоаттестация без tool-result не
+доказательство, `summary` ≤ 300 без PII). Constitution не менялся; поведенческий прогон
+critic — `tests/eval/test_w78_observability_contracts.py` и
+`tests/unit/test_prompt_audit_closures.py`.
 
 Любое изменение файлов из списков выше → маркер **`[constitution-update]`** в PR
 + обновление этих hash + прогон behavioral evals. См. также ADR-0011 и

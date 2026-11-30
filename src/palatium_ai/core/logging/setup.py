@@ -29,6 +29,21 @@ if TYPE_CHECKING:
     from palatium_ai.core.config import Settings
 
 
+def _stable_processors(processors: list[Processor]) -> list[Processor]:
+    """Return the live processors list, updated in place when it already exists.
+
+    ``structlog.configure(processors=new_list)`` rebinds the chain only for loggers created
+    later. A logger already bound keeps the old list object, so re-configuring logging
+    silently orphaned it. Mutating the existing list keeps every cached logger, the test
+    capture and the current configuration on one chain.
+    """
+    current = structlog.get_config().get("processors")
+    if isinstance(current, list) and current is not processors:
+        current[:] = processors
+        return current
+    return processors
+
+
 def setup_logging(settings: Settings) -> None:
     """Настраивает логирование на основе объекта Settings (Dependency Injection)."""
     log_cfg = settings.logging
@@ -74,7 +89,15 @@ def setup_logging(settings: Settings) -> None:
         )
 
     structlog.configure(
-        processors=[*base_processors, renderer],
+        # The processors list is mutated in place, never replaced: structlog caches the
+        # list *per bound logger* on first use (``cache_logger_on_first_use=True``), so a
+        # ``configure(processors=[...])`` with a fresh list orphans every logger already in
+        # use. Two consequences were real: a second bootstrap (reload, embedded worker)
+        # left old loggers on the stale chain, and ``structlog.testing.capture_logs`` — which
+        # works by mutating the configured list — saw nothing from loggers first used in an
+        # earlier test. One object keeps cached loggers, capture and re-configuration on the
+        # same chain.
+        processors=_stable_processors([*base_processors, renderer]),
         context_class=dict,
         logger_factory=structlog.stdlib.LoggerFactory(),
         wrapper_class=structlog.stdlib.BoundLogger,

@@ -16,9 +16,30 @@ from palatium_ai.domain.skills.product_lock import (
     upsert_lock_entry,
     write_product_lock,
 )
+from palatium_ai.domain.skills.select import CATALOG_OVERFLOW_MARK, rank_skill_entries
 from palatium_ai.domain.skills.types import SkillReference, SkillSummary
 
 logger = get_logger(__name__)
+
+_CATALOG_HEADER = "Procedural skills (call skill_reference for details):"
+#: Description caps tried in order once the full lines do not fit the budget. Compression
+#: keeps *every* skill selectable (the selector reads name + description); dropping the
+#: tail instead would make a skill invisible for the whole process — a silent capability
+#: loss that no metric would show (2026-11-21).
+_CLIP_LADDER: tuple[int, ...] = (160, 120, 90, 70, 50, 40)
+#: Budget is spent relevance-first: an entry the turn's ask does not touch keeps only the
+#: opening words of its description — enough to recognize the domain ("Нужен протокол
+#: совещания…"), small enough that sixty of them cost less than one rich entry. The
+#: selector reads the same scorer, so a stub can never outrank a rich description
+#: (ADR-0015). Sizing: a 4000-char catalog holds ~60 rows at ~24 chars of stub each and
+#: still leaves room for the two entries the ask can actually reach.
+_IRRELEVANT_CAP = 24
+#: Room reserved for the overflow line when even the shortest compression does not fit.
+_OVERFLOW_RESERVE = 80
+_OVERFLOW_LINE = (
+    f"- {CATALOG_OVERFLOW_MARK}{{dropped}} more skills omitted by catalog budget; "
+    "raise SKILLS_CATALOG_MAX_CHARS or split SKILLS_ROOTS"
+)
 
 
 class FilesystemSkillCatalog:
@@ -88,21 +109,67 @@ class FilesystemSkillCatalog:
             content = content[: self._reference_max_chars]
         return SkillReference(name=safe, kind=kind, content=content, truncated=truncated)
 
-    def format_catalog(self, *, max_chars: int) -> str:
-        """Compact level-1 catalog for ContextBuilder (never full bodies)."""
-        lines: list[str] = []
-        used = 0
+    def format_catalog(self, *, max_chars: int, query: str = "") -> str:
+        """Level-1 catalog for ContextBuilder: full lines, then relevance-tiered, never silent.
+
+        A skill omitted from the catalog is unreachable for the rest of the process: the
+        selector only sees what this string contains. So the budget is met by shortening
+        descriptions first, and only an absurd catalog falls back to an explicit overflow
+        line — "the catalog is full" is information, a missing tail is a bug.
+
+        ``query`` (the turn's ask) decides *which* entries keep a rich description when
+        compression starts. It cannot change which skills are listed: every name stays,
+        and the relevance tier comes from the same scorer the selector uses, so
+        compression cannot reroute the selector (ADR-0015).
+        """
         budget = max(200, int(max_chars))
-        for summary in self.list_summaries():
-            ref = " [+ref]" if summary.has_reference else ""
-            line = f"- {summary.name}{ref}: {summary.description}"
-            if used + len(line) + 1 > budget:
-                break
-            lines.append(line)
-            used += len(line) + 1
-        if not lines:
+        summaries = self.list_summaries()
+        if not summaries:
             return "(no procedural skills)"
-        return "Procedural skills (call skill_reference for details):\n" + "\n".join(lines)
+        ordered, relevant = _order_for_query(summaries, query=query)
+        # 1. Nothing to compress — byte-identical to the pre-compression catalog.
+        text = _render_catalog(ordered, relevant=relevant, plain_cap=None)
+        if len(text) <= budget:
+            return text
+        # 2. Spend the budget relevance-first. Entries this ask can reach keep their
+        #    description *verbatim* (so selection is provably unchanged: a stub can only
+        #    lose tokens, and a lost token never creates an overlap), the rest keep a
+        #    recognizable stub.
+        if relevant:
+            text = _render_catalog(ordered, relevant=relevant, plain_cap=_IRRELEVANT_CAP)
+            if len(text) <= budget:
+                logger.info(
+                    "skill_catalog.compressed",
+                    skills=len(summaries),
+                    desc_cap=_IRRELEVANT_CAP,
+                    relevant=len(relevant),
+                    chars=len(text),
+                    budget=budget,
+                )
+                return text
+        # 3. An ask that reaches more entries than the budget can hold: fall back to
+        #    uniform compression. Routing may shift here, but the alternative is not
+        #    listing the skills at all.
+        for cap in _CLIP_LADDER:
+            text = _render_catalog(ordered, relevant=relevant, plain_cap=cap, rich_cap=cap)
+            if len(text) <= budget:
+                logger.warning(
+                    "skill_catalog.uniform_compression",
+                    skills=len(summaries),
+                    desc_cap=cap,
+                    relevant=len(relevant),
+                    chars=len(text),
+                    budget=budget,
+                )
+                return text
+        text, dropped = _render_catalog_with_overflow(ordered, budget=budget)
+        logger.warning(
+            "skill_catalog.budget_overflow",
+            skills=len(summaries),
+            dropped=dropped,
+            budget=budget,
+        )
+        return text
 
     def invalidate_index(self) -> None:
         """Drop cached index so the next read rescans the filesystem."""
@@ -191,6 +258,72 @@ class FilesystemSkillCatalog:
             for skill_md in sorted(root.rglob("SKILL.md")):
                 _ingest_skill_md(skill_md, root=root, out=out)
         return out
+
+
+def _order_for_query(
+    summaries: tuple[SkillSummary, ...],
+    *,
+    query: str,
+) -> tuple[tuple[SkillSummary, ...], frozenset[str]]:
+    """Relevant entries first, and the set of names that keep a rich description.
+
+    Ordering preserves the index order inside each tier so two runs on one ask agree.
+    An ask that touches nothing (empty query, unrelated greeting) leaves the catalog
+    exactly as the index produced it — relevance must never reshuffle a neutral turn.
+    """
+    if not query.strip():
+        return summaries, frozenset()
+    by_name = {summary.name: summary for summary in summaries}
+    ranked = rank_skill_entries(query, tuple((s.name, s.description) for s in summaries))
+    relevant = frozenset(entry.name for entry in ranked if entry.qualified)
+    if not relevant:
+        return summaries, frozenset()
+    ordered = tuple(by_name[entry.name] for entry in ranked)
+    return ordered, relevant
+
+
+def _catalog_line(summary: SkillSummary, *, cap: int | None) -> str:
+    """One level-1 row: id, reference marker, description (clipped when over budget)."""
+    ref = " [+ref]" if summary.has_reference else ""
+    description = summary.description
+    if cap is not None and len(description) > cap:
+        description = description[:cap].rstrip() + "…"
+    return f"- {summary.name}{ref}: {description}"
+
+
+def _render_catalog(
+    summaries: tuple[SkillSummary, ...],
+    *,
+    relevant: frozenset[str],
+    plain_cap: int | None,
+    rich_cap: int | None = None,
+) -> str:
+    """Rows in order; ``relevant`` entries keep ``rich_cap`` (``None`` = verbatim)."""
+    lines = [
+        _CATALOG_HEADER,
+        *(_catalog_line(summary, cap=rich_cap if summary.name in relevant else plain_cap) for summary in summaries),
+    ]
+    return "\n".join(lines)
+
+
+def _render_catalog_with_overflow(summaries: tuple[SkillSummary, ...], *, budget: int) -> tuple[str, int]:
+    """Floor: shortest compression that fits, plus an explicit count of what did not.
+
+    Returns the catalog text and the number of skills left out, so the caller can log a
+    warning. Never returns a truncated tail without saying how much is missing.
+    """
+    cap = _CLIP_LADDER[-1]
+    lines: list[str] = []
+    used = len(_CATALOG_HEADER)
+    for summary in summaries:
+        line = _catalog_line(summary, cap=cap)
+        if used + len(line) + 1 > budget - _OVERFLOW_RESERVE:
+            dropped = len(summaries) - len(lines)
+            lines.append(_OVERFLOW_LINE.format(dropped=dropped))
+            return "\n".join((_CATALOG_HEADER, *lines)), dropped
+        lines.append(line)
+        used += len(line) + 1
+    return "\n".join((_CATALOG_HEADER, *lines)), 0
 
 
 class _SkillFiles:

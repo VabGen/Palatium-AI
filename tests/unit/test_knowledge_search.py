@@ -143,3 +143,97 @@ async def test_embedding_rerank_knowledge_port_reorders_by_cosine() -> None:
     result = await port.search_knowledge(SearchKnowledgeQuery(user_id="u1", query="password rotation", limit=2))
     assert result.hits[0].text == "password rotation policy"
     assert float(result.hits[0].score) >= float(result.hits[1].score)
+
+
+# --- Empty corpus presence (plan 4: corpus_documents via EXISTS, never a count) ---------
+
+
+@pytest.mark.asyncio()
+async def test_empty_corpus_is_reported_as_presence_false() -> None:
+    port = InMemoryKnowledgePort()
+    result = await port.search_knowledge(SearchKnowledgeQuery(user_id="user-1", query="password rotation", limit=4))
+    assert result.hits == ()
+    assert result.corpus_documents is False
+
+
+@pytest.mark.asyncio()
+async def test_populated_corpus_without_match_is_not_an_empty_corpus() -> None:
+    port = InMemoryKnowledgePort()
+    await port.ingest_document(
+        IngestDocumentCommand(
+            user_id="user-1",
+            thread_id="thread-a",
+            document_title="Handbook",
+            chunks=(TextChunk(index=0, text="Onboarding checklist for new hires.", char_start=0, char_end=35),),
+        )
+    )
+    miss = await port.search_knowledge(SearchKnowledgeQuery(user_id="user-1", query="password rotation", limit=4))
+    assert miss.hits == ()
+    assert miss.corpus_documents is True
+
+    hit = await port.search_knowledge(SearchKnowledgeQuery(user_id="user-1", query="onboarding", limit=4))
+    assert hit.hits
+    # A populated answer never carries the probe: the flag is only for the empty case.
+    assert hit.corpus_documents is None
+
+
+@pytest.mark.asyncio()
+async def test_presence_probe_respects_the_thread_scope() -> None:
+    """Another thread's documents must not make this thread's corpus look populated."""
+    port = InMemoryKnowledgePort()
+    await port.ingest_document(
+        IngestDocumentCommand(
+            user_id="user-1",
+            thread_id="thread-other",
+            chunks=(TextChunk(index=0, text="Password policy 90 days.", char_start=0, char_end=25),),
+        )
+    )
+    result = await port.search_knowledge(SearchKnowledgeQuery(user_id="user-1", thread_id="thread-a", query="password", limit=4))
+    assert result.hits == ()
+    assert result.corpus_documents is False
+
+
+@pytest.mark.asyncio()
+async def test_platform_handler_reports_empty_corpus_without_a_count() -> None:
+    handler = PlatformToolHandler(knowledge_port=InMemoryKnowledgePort())
+    result = await handler.call_tool(
+        "search_knowledge",
+        {"user_id": "user-1", "query": "password rotation", "limit": "5"},
+    )
+    payload = json.loads(result.content[0]["text"])
+    assert payload["hit_count"] == 0
+    assert payload["corpus_documents"] is False
+    # Presence, not size: no count key may ride into the model's context.
+    assert not [key for key in payload if "count" in key and key != "hit_count"]
+
+
+@pytest.mark.asyncio()
+async def test_platform_handler_omits_corpus_flag_on_a_hit() -> None:
+    knowledge = InMemoryKnowledgePort()
+    handler = PlatformToolHandler(knowledge_port=knowledge)
+    await handler.call_tool(
+        "ingest_document",
+        {
+            "user_id": "user-1",
+            "thread_id": "thread-1",
+            "chunks_json": json.dumps([{"index": 0, "text": "Neo4j graph consolidation rules."}]),
+        },
+    )
+    result = await handler.call_tool(
+        "search_knowledge",
+        {"user_id": "user-1", "query": "graph consolidation", "limit": "5"},
+    )
+    payload = json.loads(result.content[0]["text"])
+    assert payload["hit_count"] == 1
+    assert "corpus_documents" not in payload
+
+
+def test_empty_search_envelope_kind_separates_miss_from_empty_corpus() -> None:
+    from palatium_ai.application.agents.researcher.parsing import mcp_payload_empty_kind
+
+    assert mcp_payload_empty_kind('{"hit_count": 0, "hits": [], "corpus_documents": false}') == "empty_corpus"
+    assert mcp_payload_empty_kind('{"hit_count": 0, "hits": [], "corpus_documents": true}') == "no_hits"
+    # Older/fake ports do not answer the presence question: treat it as a plain miss.
+    assert mcp_payload_empty_kind('{"hit_count": 0, "hits": []}') == "no_hits"
+    assert mcp_payload_empty_kind('{"hit_count": 1, "hits": [{"text": "x"}]}') is None
+    assert mcp_payload_empty_kind("") == "no_hits"

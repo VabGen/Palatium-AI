@@ -57,23 +57,6 @@ class GroundingPolicy:
         return cls.coerce_mode(grounding) != "required"
 
     @classmethod
-    def allows_sticky_attachment_rehydrate(
-        cls,
-        *,
-        enabled: bool,
-        grounding: GroundingMode | str | None,
-    ) -> bool:
-        """Sticky session attachments must not fence a ``required`` turn.
-
-        Rehydrating the last upload into ``untrusted_context`` makes the planner
-        treat stale OCR as evidence and skip retrieval. Explicit uploads at entry
-        still fence normally (``decide_entry``).
-        """
-        if not enabled:
-            return True
-        return cls.coerce_mode(grounding) != "required"
-
-    @classmethod
     def decide_empty_retrieval(
         cls,
         *,
@@ -106,4 +89,27 @@ class GroundingPolicy:
         return (
             "Нет данных: для ответа нужны ваши данные (файл, документ или запись), "
             "которых сейчас нет. Уточните источник или приложите файл."
+        )
+
+    @classmethod
+    def empty_corpus_clarification(cls, user_text: str | None) -> str:
+        """Clarification when the scope holds *no documents at all*.
+
+        The actionable fact is "nothing is loaded here yet", not "nothing matched your
+        words". The prose deliberately names no scope identifiers, counts, tool names or
+        payload fields (user id, thread, project, ``corpus_documents``): knowledge that a
+        search *ran* is not evidence about the user (I7), and a count would describe the
+        size of their corpus in an answer body.
+        """
+        snippet = " ".join((user_text or "").split())
+        if len(snippet) > _CLARIFY_QUERY_MAX:
+            snippet = f"{snippet[: _CLARIFY_QUERY_MAX - 1]}…"
+        if snippet:
+            return (
+                f"По запросу «{snippet}» в базе знаний пока нет ни одного документа. "
+                "Загрузите документ или укажите другой источник — тогда я смогу ответить по нему."
+            )
+        return (
+            "В базе знаний пока нет ни одного документа. "
+            "Загрузите документ или укажите другой источник — тогда я смогу ответить по нему."
         )

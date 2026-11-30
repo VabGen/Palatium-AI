@@ -105,6 +105,22 @@ uv run pytest tests/eval/test_agent_evals_llm_live.py::test_nightly_suite_with_l
 1. Гоняет агента через cassette + Harness (`cassette` + `input`).
 2. Оценивает выход судьёй (`rubric` + `judge_cassette` по умолчанию).
 
+### Voice liveness (ADR 0020)
+
+`tests/eval/test_voice_liveness.py` — судья другого провайдера по рубрике «живости»
+(отвечает на заданное, совпал регистр, без дословного повтора, конкретно). Прогоняется
+**продовый** путь писателя на social-строке с `KNOWN FACTS` и `ADDRESS FORMALITY`, а не
+шаблон. Проводка eval'а запинена offline: `tests/unit/test_voice_liveness_harness.py`.
+Протокол human A/B и KPI доли шаблонных ответов — `docs/audit/voice-ab.md`, `docs/slo.md`
+(SLO-V1). Это не инвариант: верность фактов держат I8/I3.
+
+```powershell
+$env:PALATIUM_EVAL_LIVE_JUDGE = "1"
+$env:PALATIUM_EVAL_JUDGE_PROVIDER = "anthropic"   # ≠ PALATIUM_EVAL_AGENT_PROVIDER
+$env:PALATIUM_EVAL_AGENT_PROVIDER = "openai"
+uv run pytest tests/eval/test_voice_liveness.py -m llm_live -q
+```
+
 ### Декомпозированный судья (W4)
 
 `judge_mode: "decomposed"` в задаче включает `DecomposedJudgeGrader` (иначе —

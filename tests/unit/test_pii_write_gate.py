@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from palatium_ai.application.services.pii_gate import classify_for_write
+from palatium_ai.application.services.pii_gate import classify_for_read, classify_for_write
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.memory.pii import classify_pii
 
@@ -50,3 +50,30 @@ def test_metric_labels_stay_within_the_closed_kind_set() -> None:
     """Scan.kinds is the only source of labels — no free-form text can reach a metric."""
     scan = classify_pii(text="ivan.petrov@example.com +375291234567")
     assert set(scan.kinds) <= {"email", "phone", "iban", "tax_id", "card", "passport"}
+
+
+def test_the_read_variant_agrees_with_the_write_variant_and_counts_nothing() -> None:
+    """Read side re-uses the classifier without mislabelling a write boundary (040).
+
+    ``classify_for_read`` exists for pads stored before the scratchpad gate: the verdict
+    must be the write verdict, while ``palatium_pii_detected_total`` stays a signal about
+    attempts to *store* PII.
+    """
+    corpus = (
+        "пиши на ivan.petrov@example.com",
+        "+375291234567",
+        "счёт BY12ABCD1234567890",
+        "обычная заметка без контактов",
+        "порт базы данных 5433",
+    )
+    before = sum(agent_metrics.pii_detection_count(kind, "strict") for kind in ("email", "phone", "iban", "card", "passport"))
+
+    verdicts = []
+    for text in corpus:
+        read = classify_for_read(text=text)
+        assert read is classify_pii(text=text).contains
+        verdicts.append(read)
+
+    after = sum(agent_metrics.pii_detection_count(kind, "strict") for kind in ("email", "phone", "iban", "card", "passport"))
+    assert after == before, "a read must not be counted as a write-boundary detection"
+    assert verdicts == [True, True, True, False, False]

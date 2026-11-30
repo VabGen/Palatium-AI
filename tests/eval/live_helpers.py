@@ -23,7 +23,7 @@ def live_eval_enabled() -> bool:
 
 require_live = pytest.mark.skipif(
     not live_eval_enabled(),
-    reason=f"Set {LIVE_ENV}=1 to run live LongMemEval against a real LLM",
+    reason=f"[live-optin] Set {LIVE_ENV}=1 to run live LongMemEval against a real LLM",
 )
 
 

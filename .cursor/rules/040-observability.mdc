@@ -1,5 +1,10 @@
 ---
 description: Tracing, метрики Prometheus, hash-chained audit log, LLM-as-a-Judge
+globs:
+  - "src/palatium_ai/**/*.py"
+  - "tests/**/*.py"
+  - ".github/workflows/**"
+  - "docker-compose*.yml"
 alwaysApply: false
 ---
 # Observability = выживаемость
@@ -75,14 +80,39 @@ alwaysApply: false
 
 ## Audit log — hash-chained
 
-- Формат записи: canonical JSON (отсортированные ключи, UTF-8, без пробелов),
-  `current_hash = sha256(previous_hash + sha256(canonical_json(payload)))`.
-- Genesis-запись: `previous_hash = 64 × "0"`, создаётся при инициализации БД
-  миграцией и фиксируется вне БД (конфиг деплоя).
+- Формат записи — канон `core/observability/audit.py` (код > правило):
+  `payload = {timestamp, conversation_id, event, metadata?}` (порядок ключей — вставка),
+  canonical JSON = `ensure_ascii=False, separators=(",", ":")`, **без сортировки ключей**;
+  `current_hash = sha256(previous_hash + canonical_json)`. Double-hash и `sort_keys=True`
+  (`sha256(prev + sha256(sorted_json))`) — это дефект: верификатор считает иначе, и вся
+  цепочка читается как подделка (на живой цепочке 2026-11-19 — 59 ошибок).
+- **Один писатель формата**: продукт и хуки `.cursor/hooks/lib/audit_chain.py` кладут в один
+  файл записи одного вида. Хук не импортирует продукт (`uv run --no-project`), поэтому формула
+  продублирована — совпадение обязательно проверяется
+  `scripts/check_hooks_health.py` (parity-строка) и
+  `tests/unit/test_audit_chain_hook_parity.py` (продуктовый верификатор принимает цепочку,
+  записанную хуком). Расхождение формул = красный контроль 040, а не косметика.
+- Genesis: `previous_hash = "genesis"` для файловой цепочки; значение фиксируется вне цепочки
+  и не выводится из содержимого файла. (Для БД-варианта — genesis-запись из миграции.)
 - Append-only: НЕТ UPDATE/DELETE прав у app-роли БД — enforcement на уровне БД,
   не только кода.
+- **Один лок на цепочку**: `append` и хук берут межпроцессный лок от одного и того же файла
+  (`chain_lock_path`/`.<stem>.lock`): `flock` на POSIX, `msvcrt.locking` на Windows. Обе
+  блокировки снимаются ОС при смерти держателя, поэтому «устаревший лок» невозможен;
+  O_EXCL-схема и «снять лок старше N секунд» запрещены — они оставляли вечный лок или,
+  хуже, снимали **живую** блокировку и разветвляли цепочку.
+  `tests/unit/test_audit_chain_hook_parity.py` доказывает, что оба писателя стоят в одной
+  очереди и что лок умирает вместе с процессом.
 - **Периодическая верификация** цепочки (cron/задача, минимум раз в сутки):
-  пересчёт hash от genesis; расхождение → CRITICAL-алерт.
+  пересчёт hash от genesis (`scripts/verify_audit_chain.py`); расхождение → CRITICAL-алерт.
+- **Ротация hot → cold** (`scripts/rotate_audit_chain.py`, окно `RETENTION_AUDIT_HOT_DAYS`):
+  префикс переносится в `audit-chain.<ts>.cold.log` байт-в-байт, суффикс остаётся в горячем
+  файле байт-в-байт — ни одна запись не переписывается (переписанная запись не улика).
+  Граница доказывается хэш-ссылкой: первая запись горячего файла ссылается на последнюю
+  холодную, поэтому горячий файл проверяется `verify_chain(anchor=<cold last hash>)` /
+  `--anchor-file`. Повреждённую цепочку не ротируют; горячий файл никогда не пуст
+  (иначе следующая запись началась бы с `genesis`). Удаление холодных файлов — ops по сроку
+  хранения (7 лет), не автоматика приложения.
 - События (минимум, синхронизировано с 020): RBAC-отказы, replay HITL-карточек,
   переключения Kill Switch, HITL-решения (approve/reject/timeout), мутации памяти,
   эскалации.

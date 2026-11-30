@@ -19,7 +19,9 @@ from palatium_ai.domain.policies.types import AttachmentFocus, TaskKind
 #: Task kinds whose answer is never grounded in the turn's files: the user is
 #: greeting, thanking, or the ask is itself a request to disambiguate. Even a
 #: mislabelled ``attachment_focus`` cannot put a document into these prompts.
-_NON_FILE_TASK_KINDS: frozenset[str] = frozenset({"social_conversation", "clarification_needed"})
+_NON_FILE_TASK_KINDS: frozenset[str] = frozenset(
+    {"social_conversation", "identity_question", "clarification_needed"},
+)
 
 
 class AttachmentPromptPolicy:

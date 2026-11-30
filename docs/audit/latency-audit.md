@@ -17,8 +17,8 @@
 | P50 simple L1 hit (offline) | **замер** P50/P95 **0.1 мс** (n=200, in-memory) | &lt;50 мс |
 | P95 complex (knowledge) wall | **замер:** ~1.0 с warm / ~9.0 с cold | &lt;10 с |
 | TTFT (воспринимаемый) | SSE в **коде**; running image → **404** (нужен redeploy) | &lt;500 мс |
-| LLM-вызовов на simple | **1** (Intent; Formatter = `AckReplyPolicy`) | **1** |
-| LLM-вызовов на simple (с prior) | **1** (Intent-first → Contextualizer skip на known social) | **1** |
+| LLM-вызовов на simple | **2** (Intent + Formatter; шаблон `AckReplyPolicy` удалён, ответ социального хода сочиняется — ADR 0020) | **2** |
+| LLM-вызовов на simple (с prior) | **2** (Intent-first → Contextualizer skip на known social) | **2** |
 | App L1 | код + метрики `palatium_cache_*{cache_layer=l1}` | hit rate &gt;40% (prod — Prometheus) |
 | Critic tier | **mid** (+ high `worker_confidence` passthrough) | mid / skip |
 | LiteLLM routing | `latency-based-routing` | latency-based |

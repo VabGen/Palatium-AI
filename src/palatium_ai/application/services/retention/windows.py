@@ -21,6 +21,8 @@ def retention_windows_from_settings(settings: Settings) -> RetentionWindows:
         memory_episode_days=cfg.memory_episode_days,
         memory_pii_days=cfg.memory_pii_days,
         memory_inferred_days=cfg.memory_inferred_days,
+        memory_verified_max_days=cfg.memory_verified_max_days,
+        memory_verified_lead_days=cfg.memory_verified_lead_days,
         attachment_pii_days=cfg.attachment_pii_days,
         knowledge_orphan_days=cfg.knowledge_orphan_days,
         graph_pii_days=cfg.graph_pii_days,

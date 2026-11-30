@@ -12,6 +12,7 @@ from palatium_ai.application.agents.evals.conflict_linter.fixtures import (
 from palatium_ai.application.agents.evals.conflict_linter.judge import HeuristicJudge
 from palatium_ai.application.agents.evals.conflict_linter.noqa import parse_noqa_reason
 from palatium_ai.application.agents.evals.conflict_linter.scan import scan_audit_revisions, scan_text
+from palatium_ai.application.agents.evals.conflict_linter.sections import split_sections
 
 
 def test_fixture_suite_meets_recall_and_fp_gates() -> None:
@@ -66,3 +67,26 @@ def test_audit_revisions_scan_runs() -> None:
     report = scan_audit_revisions()
     assert report.scanned_files >= 13
     assert report.mode == "same_prompt"
+
+
+def test_sections_split_on_every_markdown_level() -> None:
+    """``##`` is a real section: agent prompts use it, only identity prose uses ``#``."""
+    text = "# IDENTITY\nbe quiet\n\n## OUTPUT CONTRACT\none block MUST exist\n\n## STYLE\ncallouts may vary\n"
+    titles = [section.title for section in split_sections(text)]
+    assert titles == ["IDENTITY", "OUTPUT CONTRACT", "STYLE"]
+
+    no_header = split_sections("plain prose only")
+    assert [section.title for section in no_header] == ["(preamble)"]
+
+
+def test_must_and_may_in_different_h2_sections_is_not_a_conflict() -> None:
+    """Regression: H1-only splitting merged every section and invented a must/may clash."""
+    text = (
+        "## OUTPUT CONTRACT\n"
+        "`blocks` MUST contain at least one block whenever there is content.\n"
+        "\n"
+        "## STYLE\n"
+        "Callouts may match tone.\n"
+    )
+    findings = scan_text(text, path="demo.txt", prompt_id="formatter.system")
+    assert [finding for finding in findings if finding.kind == "must_may"] == []

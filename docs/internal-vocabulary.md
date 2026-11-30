@@ -42,7 +42,8 @@
 ### Что именно вычищается
 
 - Имена полей (`attachment_context`, `prior_context`, `memory_hints`, `context_packet_json`,
-  `worker_summary`, `critic_summary`, `underspecification_kind`, …) → нейтральные слова
+  `worker_summary`, `critic_summary`, `underspecification_kind`, `final_text`,
+  `formatter_input`, …) → нейтральные слова
   («вложения», «предыдущий ответ», «память о вас»). Словарь — **presentation dictionary**
   (`INTERNAL_TERM_REPLACEMENTS`), а не список фраз пользователя: неизвестный жаргон не
   угадывается (055).

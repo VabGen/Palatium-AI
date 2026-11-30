@@ -28,8 +28,8 @@ Design notes:
   honest (no half-tracked escapes across chunks). A dependency such as ``jiter`` is
   a separate decision (025/phase plan), not a prerequisite.
 - A complete-but-invalid element is skipped as a typed block, never fatal: the
-  schema-first contract already has a legacy fallback path for a document that
-  fails validation. Its prose (if any) still paints, so the text is not lost.
+  schema-first contract repairs once on the same schema and then renders the draft
+  deterministically (I9/I18). Its prose (if any) still paints, so the text is not lost.
 - Prose only in ``text``. ``code``/``formula`` bodies are user content and are kept
   in the typed block; layout keys (``icon``, ``tone``, ``level``) are not prose.
 """
@@ -43,13 +43,19 @@ from dataclasses import dataclass
 
 from pydantic import TypeAdapter, ValidationError
 
-from palatium_ai.application.agents.formatter.icon_sanitizer import coerce_icon_fields
+from palatium_ai.application.agents.formatter.icon_sanitizer import (
+    coerce_icon_fields,
+    hitl_markup_hold_cut,
+    strip_hitl_markup,
+    strip_hitl_markup_fields,
+)
 from palatium_ai.application.agents.formatter.layout_coercion import coerce_layout_fields
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.content import ContentBlock, ParagraphBlock, validate_content_block
 from palatium_ai.domain.llm.response_parser import compact_validation_error
 from palatium_ai.domain.policies.internal_vocabulary import InternalVocabularyPolicy
+from palatium_ai.domain.policies.link_safety import LinkSafetyPolicy
 from palatium_ai.domain.policies.stream_display import StreamDisplayPolicy
 
 logger = get_logger(__name__)
@@ -101,7 +107,7 @@ class PartialFrame:
 class PartialDocumentScanner:
     """Accumulates streamed document JSON and yields newly closed frames."""
 
-    __slots__ = ("_buffer", "_emitted_blocks", "_prose_emitted", "_prose_index", "_title_emitted")
+    __slots__ = ("_buffer", "_emitted_blocks", "_finished", "_prose_emitted", "_prose_index", "_title_emitted")
 
     def __init__(self) -> None:
         self._buffer = ""
@@ -111,6 +117,9 @@ class PartialDocumentScanner:
         # decoded characters the client already has (append-only bookkeeping).
         self._prose_index = -1
         self._prose_emitted = 0
+        #: Set by ``pending()``: the stream is over, so a hold can only delay the tail
+        #: forever. ``_flush_preview_hold`` releases the markdown side for the same reason.
+        self._finished = False
 
     def feed(self, chunk: str) -> list[PartialFrame]:
         """Add a streamed chunk; return frames that became available."""
@@ -121,6 +130,7 @@ class PartialDocumentScanner:
 
     def pending(self) -> list[PartialFrame]:
         """Everything still un-emitted at end of stream (truncation-tolerant)."""
+        self._finished = True
         return self._new_frames()
 
     def _new_frames(self) -> list[PartialFrame]:
@@ -171,9 +181,23 @@ class PartialDocumentScanner:
             self._prose_index = index
             self._prose_emitted = 0
         pending = decoded[self._prose_emitted :]
-        # Never split an internal marker across frames (020): hold the tail back and
-        # let the next delta — or the closing frame — deliver it sanitised.
-        cut = InternalVocabularyPolicy.safe_cut(pending)
+        # Three holds compose by minimum, because painting any of them first leaves a
+        # half the next chunk can no longer remove: our notation (020), an unfinished
+        # ``<hitl-*>`` tag (V1) and a link/image/URL whose target has not arrived
+        # (V2/D1 — the markdown emitter composes the same pair in ``_emit_preview``).
+        # Not advancing ``_prose_emitted`` past the cut is what keeps the construct
+        # whole across frames; a per-frame policy could never recognise it.
+        if self._finished:
+            # End of stream: releasing is the only way the tail is ever painted, and the
+            # document is built from these same bytes, so parity survives an unfinished
+            # construct (the markdown side flushes its hold for the same reason).
+            cut = len(pending)
+        else:
+            cut = min(
+                InternalVocabularyPolicy.safe_cut(pending),
+                LinkSafetyPolicy.hold_cut(pending),
+                hitl_markup_hold_cut(pending),
+            )
         if cut <= 0:
             return []
         started = self._prose_emitted > 0
@@ -181,10 +205,10 @@ class PartialDocumentScanner:
         # Full provisional paragraph (not just the delta): BlockRenderer upserts the
         # same index so schema_first clients keep one typed preview mid-stream
         # (streamObject / layout_shift=0). Dual-emit still carries ``text`` as delta.
-        full = decoded[: self._prose_emitted]
+        full = strip_hitl_markup(decoded[: self._prose_emitted])
         return [
             PartialFrame(
-                text=pending[:cut],
+                text=strip_hitl_markup(pending[:cut]),
                 index=index,
                 continues_prose=started,
                 block=ParagraphBlock(text=full),
@@ -209,15 +233,14 @@ def _frame_from_block(raw: str, index: int, *, already_emitted: int = 0) -> Part
         return None
     parts: list[str] = []
     _collect_prose(node, parts)
-    text = "\n\n".join(parts)
+    raw_text = "\n\n".join(parts)
     block = _typed_block(node, index)
+    # Slice the *raw* decode by ``already_emitted`` and strip afterwards: the count is in
+    # decoded characters the preview already painted, and the scanner holds an unfinished
+    # tag back, so a boundary never lands inside one — prefix + remainder == strip(raw).
+    text = strip_hitl_markup(raw_text[already_emitted:])
     if not text and block is None:
         return None
-    if isinstance(block, ParagraphBlock):
-        # The streamed prefix is a prefix of the validated ``text`` — trusting the
-        # contract here (not the raw decode) keeps prefix + remainder == block.text
-        # even when an escape was held back (Vercel ``streamObject`` superset rule).
-        text = block.text[already_emitted:]
     return PartialFrame(text=text, block=block, index=index, continues_prose=already_emitted > 0)
 
 
@@ -234,6 +257,12 @@ def _typed_block(node: object, index: int) -> ContentBlock | None:
     normalized, layout_fixes = coerce_layout_fields(normalized)
     if layout_fixes:
         logger.info("formatter.partial_parse.layout_coerced", index=index, count=layout_fixes)
+    # Same rule as the final document (S4/V1, one owner): a typed preview frame must not
+    # carry protocol markup the finished document drops — and the scanner already held an
+    # unfinished tag back, so a complete one is removed here in one piece.
+    normalized, stripped_markup = strip_hitl_markup_fields(normalized)
+    if stripped_markup:
+        logger.warning("formatter.hitl.markup_stripped", surface="preview_block")
     try:
         block = _BLOCK_ADAPTER.validate_python(normalized)
         validate_content_block(block)
@@ -270,7 +299,10 @@ def _root_title(buffer: str) -> str | None:
     match = _TITLE_KEY_RE.search(buffer, 0, limit)
     if match is None:
         return None
-    return _complete_json_string(buffer, match.end() - 1)
+    # Same rule as the blocks (S4/V1): the title is user-visible prose, so protocol
+    # markup the model wrote into it is notation, not text. The title streams once, so
+    # there is no carry tail to hold — ``strip_hitl_markup`` handles a cut tag itself.
+    return strip_hitl_markup(title) if (title := _complete_json_string(buffer, match.end() - 1)) else None
 
 
 def _complete_json_string(buffer: str, quote_at: int) -> str | None:

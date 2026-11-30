@@ -1,7 +1,7 @@
 ---
-description: Карта проекта PALATIUM-AI для навигации
+description: Карта проекта PALATIUM-AI для навигации (agent-requestable, не always-on)
 globs: []
-alwaysApply: true
+alwaysApply: false
 ---
 
 # Карта проекта

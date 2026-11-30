@@ -35,6 +35,9 @@ class TurnSseBridge:
     # The per-turn replace budget is spent; a second reset could only re-paint
     # content the user is already reading (040: layout shift, not a feature).
     answer_replaced: bool = False
+    # The early ``lead`` status line was already queued (A5). One per turn: a second
+    # frame would repaint the same sentence over the reader.
+    lead_emitted: bool = False
     # Which user-facing streaming contract this turn runs under. Owned here because
     # every paint goes through this bridge, so it is the only place a node can ask
     # "may I paint, and will something replace me later?" (055: one contract).
@@ -64,6 +67,23 @@ class TurnSseBridge:
         if replace:
             self.answer_replaced = True
             self.painted_answer_tail = delta
+            return
+        self.painted_answer_tail = (self.painted_answer_tail + delta)[-_PAINTED_TAIL_CHARS:]
+
+    def record_fallback_frame(self, delta: str, *, replace: bool) -> None:
+        """Track the provisional first-token fallback; the real answer may still replace it.
+
+        The fallback (Phase 2) is a preview of the worker draft painted because the writer
+        had not emitted a token yet. Treating it as *the* answer spent the turn's single
+        reset, so the writer's first token appended itself to the preview and the user read
+        the draft twice (live 2026-11-25). The fallback and its handover are one logical
+        transition: paint the preview now, keep ``answer_replaced`` false, and let the first
+        authored token reset it. The final answer stays one answer, not a concatenation.
+        """
+        self.has_emitted_answer = True
+        self.answer_replaced = False
+        if replace:
+            self.painted_answer_tail = delta[-_PAINTED_TAIL_CHARS:]
             return
         self.painted_answer_tail = (self.painted_answer_tail + delta)[-_PAINTED_TAIL_CHARS:]
 

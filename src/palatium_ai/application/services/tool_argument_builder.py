@@ -83,7 +83,16 @@ class ToolArgumentBuilder:
 
         last_error: ValueError | UnsafeToolArgumentError | None = None
         for attempt in range(self._max_retries + 1):
-            completion = await self._llm.generate(messages, temperature=0.0, response_format="json_object")
+            completion = await self._llm.generate(
+                messages,
+                temperature=0.0,
+                response_format="json_schema",
+                # The tool descriptor owns this schema: it is the same one the arguments
+                # are validated against below, so the provider enforces exactly what the
+                # tool accepts (I9). Re-declaring it as a pydantic model would drop its
+                # required/enum constraints or misstate them.
+                response_schema=descriptor.input_schema,
+            )
             try:
                 arguments = _parse_arguments_object(completion.content)
                 _validate_arguments_against_schema(arguments, descriptor.input_schema)

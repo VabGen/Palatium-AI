@@ -2,11 +2,12 @@ import { memo, useMemo, type ReactNode } from 'react';
 import { TokenIcon } from '../icons/TokenIcon';
 import { IconLightbulb } from '../icons/kimiStroke';
 import { iconForStepStatus, iconForTone } from '../icons/semanticIcons';
-import { InlineMarkdown } from './InlineMarkdown';
+import { InlineMarkdown, stripResolvableCites } from './InlineMarkdown';
 import { WidgetEmbed } from './WidgetEmbed';
 import { t } from '../i18n';
 import { isRecommendationChrome } from '../lib/recommendations';
 import { changedBlockIndices } from '../lib/revision';
+import { plainInline } from '../lib/streamA11y';
 import type {
   CalloutBlock,
   ChartBlock,
@@ -245,32 +246,64 @@ const ListView = memo(({ block, sourceRefs }: { block: ListBlock } & WithSources
   );
 });
 
-const TableView = memo(({ block, sourceRefs }: { block: TableBlock } & WithSources) => (
-  <div className="block-table-wrap">
-    <table className="block-table">
-      <thead>
-        <tr>
-          {block.columns.map(col => (
-            <th key={col}>
-              <InlineMarkdown text={col} sourceRefs={sourceRefs} />
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {block.rows.map((row, ri) => (
-          <tr key={ri}>
-            {row.map((cell, ci) => (
-              <td key={ci}>
-                <InlineMarkdown text={cell} sourceRefs={sourceRefs} />
-              </td>
+// A row that cannot finish on a phone becomes a card (see ``TableView``). The number is
+// the same floor the server lint ``table_too_wide`` measures
+// (``domain/content/lint/rules.py::_MAX_TABLE_COLUMNS``): five columns need ~620px at
+// ``min-width: 6rem`` per cell, against a 390px viewport. Two places, one number —
+// ``tests/unit/test_content_lint.py`` fails if they drift.
+const WIDE_TABLE_COLUMNS = 4;
+
+const TableView = memo(({ block, sourceRefs }: { block: TableBlock } & WithSources) => {
+  // Cards are a layout decision, not a content change: the table stays the same table,
+  // only the mobile presentation stacks it. Threshold is column count, not text length —
+  // a table with fewer columns still reads fine and keeps its grid.
+  const stacked = block.columns.length > WIDE_TABLE_COLUMNS;
+  return (
+    <div className={stacked ? 'block-table-wrap block-table-wrap--stacked' : 'block-table-wrap'}>
+      <table className="block-table">
+        <thead>
+          <tr>
+            {block.columns.map((col, ci) => (
+              // Index keys: two columns may legitimately share a label, and a duplicate
+              // key made React reuse the wrong header cell.
+              <th key={ci} scope="col">
+                <InlineMarkdown text={col} sourceRefs={sourceRefs} />
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
-));
+        </thead>
+        <tbody>
+          {block.rows.map((row, ri) => (
+            <tr key={ri}>
+              {row.map((cell, ci) => (
+                <td key={ci} data-label={cellLabel(block.columns[ci], sourceRefs)}>
+                  {/* Own box for the value: on a phone the cell is a two-column row
+                      (label + value), and a bare `<td>` as flex container would split
+                      inline markdown — `**bold**` or a cite chip would become a separate
+                      flex item with its own gap. */}
+                  <span className="block-table__value">
+                    <InlineMarkdown text={cell} sourceRefs={sourceRefs} />
+                  </span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+});
+
+/**
+ * Plain column name for the stacked card label.
+ *
+ * The value sits alone in its own row once the grid collapses, so it needs the name
+ * next to it; markdown and cite chips stay in the body, not in the attribute.
+ */
+function cellLabel(column: string | undefined, sourceRefs: readonly string[]): string {
+  if (!column) return '';
+  return plainInline(stripResolvableCites(column, sourceRefs));
+}
 
 const CalloutView = memo(({ block, sourceRefs }: { block: CalloutBlock } & WithSources) => {
   if (isRecommendationChrome(block.icon)) {

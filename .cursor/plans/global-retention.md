@@ -459,3 +459,45 @@ P1 = W4–W6 (graph, audit, processors, backups, erasure CLI).
 - [ ] Runbook: как запустить dry-run/execute, как hold, как диагностить failures.
 - [ ] 060/runbook §16: «global cron есть»; lazy sweep — defense in depth.
 - [ ] Regression suite зелёный в CI (unit+integration, без live secrets).
+
+---
+
+## 12. Записи 2026-11-26 (диагностика пустых таблиц)
+
+Аудит показал: `knowledge.documents` / `knowledge.chunks` пусты не из-за ошибки записи, а
+потому что **в клиенте нет постоянной точки входа в ингест**, а срок хранения знаний не
+назначен ни одному классу. Оба пункта фиксируются здесь, чтобы не потеряться между PR.
+
+### 12.1. Постоянная точка входа для ингеста (панель файлов проекта)
+
+Сейчас документ попадает в корпус только как вложение конкретного треда
+(`attachment index` → HITL-approve → `platform.ingest_document`). Поэтому на вопрос по
+проекту корпус пуст: файлы проекта никто не ингестировал.
+
+Нужно (отдельный спринт, UI+API):
+
+1. `web/`: постоянная панель файлов проекта рядом с чатом — список, «добавить файл»,
+   статус (загружен / проиндексирован / отклонён), повтор для упавшего.
+2. API: `POST /api/projects/{project_id}/documents` (multipart) → тот же intake-пайплайн
+   (сканер `verdict.admitted`, blob_store, derived text), затем HITL-карта на ingest.
+3. Scope: `source_document_id = project:<project_id>:<file>` — это уже понимает
+   `ProjectScope`/`project_source_document_prefix`, новых полей не нужно.
+4. Acceptance: после approve в `knowledge.documents` появляется строка с `thread_id IS
+   NULL` и project-prefix, а `corpus_documents` перестаёт быть `false` для project-запроса.
+5. Не делать: авто-ингест всех исторических файлов без подтверждения человека (HITL).
+
+### 12.2. Срок хранения знаний
+
+`knowledge.documents` / `chunks` сегодня — `∞` (§1.1). Предлагаемый класс
+`knowledge_corpus` (на утверждение steward'у, не «молча»):
+
+| Параметр | Предложение | Почему |
+|---|---|---|
+| Clock start | `knowledge.documents.created_at` (реингест = новый документ, не продление) | как у attachment: доступ пользователя не продлевает срок |
+| TTL | project-корпус — 365 дней; thread-корпус — 7 дней (как `attachments` по умолчанию) | знания не должны жить дольше своего источника |
+| Tie to source | при purge вложения — cascade `knowledge.documents` (+ `chunks` по FK) | уже реализовано для user purge (§5), распространить на attachment TTL |
+| Explicit delete | `POST /api/knowledge/documents/{id}/delete` (owner, HITL не нужен — это удаление, не внешняя запись) | пользователь должен уметь удалить загруженное |
+| Audit | `knowledge_purged` в audit chain с `document_ref`, без текста | I7/040: факт удаления без содержимого |
+
+До утверждения класс остаётся `report_only` (dry-run считает, но не удаляет) — иначе
+первый прогон вычистит корпус, который ещё не успели наполнить.

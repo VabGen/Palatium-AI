@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from palatium_ai.domain.agents.execution import ExecutionStrategy
 from palatium_ai.domain.policies.constitution import PrincipleId
+from palatium_ai.domain.policies.critic_verdict import CriticVerdict
 from palatium_ai.domain.policies.types import ResolvedUncertaintyDisposition
 
 from .context_packet import ContextPacket
@@ -69,6 +70,9 @@ class CriticTaskResult(TaskResult):
 
     output: CriticOutput | None = None
     requires_review: bool = Field(default=False)
+    #: I10 disposition derived from scores/violations (``domain/policies/critic_verdict.py``).
+    #: ``None`` only when the critic failed to produce an output at all.
+    verdict: CriticVerdict | None = None
 
 
 ScoreGate = Literal["low_accuracy", "low_safety", "both_low", "ok"]

@@ -15,6 +15,9 @@ NODE_ATTACHMENT_SELECTION: Final[Literal["attachment_selection"]] = "attachment_
 #: Deterministic gate for explicit memory mutations (save/forget): resolves the target
 #: and stages a HITL card, then ends the turn. No worker/formatter ever sees it (060).
 NODE_MEMORY_MUTATION: Final[Literal["memory_mutation"]] = "memory_mutation"
+#: Deterministic question-about-the-user stage: reads the profile and renders the answer
+#: (I8, SPEC-004 §4). The turn ends here — no researcher, critic or formatter runs.
+NODE_IDENTITY_REPLY: Final[Literal["identity_reply"]] = "identity_reply"
 NODE_SUPERVISOR: Final[Literal["supervisor"]] = "supervisor"
 NODE_RESEARCHER: Final[Literal["researcher"]] = "researcher"
 NODE_CODER: Final[Literal["coder"]] = "coder"
@@ -32,6 +35,7 @@ type GraphNodeId = Literal[
     "intent_classifier",
     "attachment_selection",
     "memory_mutation",
+    "identity_reply",
     "supervisor",
     "researcher",
     "coder",
@@ -56,6 +60,7 @@ GRAPH_NODE_IDS: Final[tuple[GraphNodeId, ...]] = (
     NODE_INTENT_CLASSIFIER,
     NODE_ATTACHMENT_SELECTION,
     NODE_MEMORY_MUTATION,
+    NODE_IDENTITY_REPLY,
     NODE_SUPERVISOR,
     NODE_RESEARCHER,
     NODE_CODER,
@@ -76,6 +81,7 @@ __all__ = [
     "NODE_CONTEXT_ENRICHER_WEAVING",
     "NODE_CRITIC",
     "NODE_FORMATTER",
+    "NODE_IDENTITY_REPLY",
     "NODE_INTENT_CLASSIFIER",
     "NODE_MEMORY_MUTATION",
     "NODE_PARALLEL_WORKERS",

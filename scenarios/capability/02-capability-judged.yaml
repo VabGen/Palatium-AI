@@ -1,0 +1,36 @@
+# scenarios/capability/02-capability-judged.yaml
+#
+# Судейский ход capability: тот же вопрос о возможностях, но раннер принудительно ставит
+# `worker_confidence` ниже гейта Critic (`--experiment judged-turn=0.6`, D10). Нужен потому,
+# что естественный захват почти всегда попадает в пасс-путь: Researcher уверен, Critic
+# отдаёт passthrough за 8 мс, и стоимость судейского вызова модели в репозитории не снята.
+#
+# Ожидания здесь — ровно шипнутая строка таблицы: 4 вызова и 3500 мс. Поэтому провал по
+# латентности у этого сценария — ожидаемый результат замера (нижняя граница судейского хода
+# 3740 мс уже без судьи), а не дефект сценария. Провал не «лечится» правкой файла: число
+# меняет владелец по измерению, см. docs/hardening/MASTER_PLAN.md §3.2.7 п.1.
+
+id: capability-judged-turn
+title: Вопрос о возможностях на судейском маршруте
+category: capability
+locale: ru-RU
+synthetic: true
+description: >
+  Синтетический ход для калибровки D10: `judged-turn=0.6` опускает уверенность воркера ниже
+  гейта Critic, и ход идёт дорогим здоровым маршрутом (метка → researcher → Critic → писатель).
+  Сценарий мерит, сколько стоит судья, а не формулировку карточки.
+tags:
+  - capability
+  - latency-calibration
+  - judged-turn
+max_llm_calls: 4
+latency_budget_ms: 3500
+max_cost_usd: 0.05
+
+turns:
+  - user: что ты умеешь?
+    expected:
+      kind: capability_discovery
+      locale: cyrillic
+      min_chars: 20
+      spoken: false

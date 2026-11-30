@@ -44,12 +44,7 @@ describe('hydrateUserTurn', () => {
   });
 
   it('fetches filenames when only attachment_ids are stored', async () => {
-    const hydrated = await hydrateUserTurn(
-      'о чем файл',
-      { attachment_ids: ['aid-1'] },
-      'u1',
-      'o1'
-    );
+    const hydrated = await hydrateUserTurn('о чем файл', { attachment_ids: ['aid-1'] }, 'u1', 'o1');
     expect(hydrated.attachmentIds).toEqual(['aid-1']);
     expect(hydrated.attachmentNames).toEqual(['Договор.docx']);
     expect(fetchAttachment).toHaveBeenCalledWith('aid-1', 'u1', 'o1');

@@ -165,6 +165,34 @@ def test_select_skills_by_overlap() -> None:
     assert parse_skill_catalog_entries(catalog) == (("memory-os-write", "Use when implementing durable memory Write paths."),)
 
 
+def test_select_skills_by_overlap_reads_cyrillic_query() -> None:
+    """A Russian ask must reach the catalog: the selector is not a Latin-only index.
+
+    Regression (2026-11-20): ``[a-z0-9_]`` tokens made ``query`` empty for every RU
+    turn, so skills were catalogued, visible, and never hydrated.
+    """
+    entries = (
+        (
+            "document-drafting",
+            "Draft a court objection. Триггеры: возражение, заявление, исковых, требований.",
+        ),
+        ("answer-formatting", "Shape a user-facing answer. Триггеры: ответ, структура."),
+    )
+    picked = select_skills_by_overlap(
+        "Составь возражение на заявление об увеличении исковых требований",
+        entries,
+        limit=2,
+    )
+    assert picked[0] == "document-drafting"
+
+
+def test_select_skills_ignores_short_tokens_only() -> None:
+    """Two-letter Cyrillic words alone must not select anything (threshold preserved)."""
+    entries = (("answer-formatting", "Shape a user-facing answer. Триггеры: ответ."),)
+    picked = select_skills_by_overlap("ну и да", entries, limit=2)
+    assert picked == ()
+
+
 @pytest.mark.asyncio()
 async def test_context_builder_skill_catalog_key(procedural_root: Path) -> None:
     catalog = FilesystemSkillCatalog((str(procedural_root),), base_dir=procedural_root)
@@ -194,6 +222,14 @@ async def test_skill_reference_mcp_tool(procedural_root: Path) -> None:
 
 @pytest.mark.asyncio()
 async def test_hydrate_skill_references_via_mcp(procedural_root: Path) -> None:
+    # A skill whose triggers are Cyrillic: the selector must read a Russian ask.
+    _write_skill(
+        procedural_root,
+        "beta-skill",
+        description="Триггеры возражение заявление исковых требований.",
+        body="# Beta\n\nBody.\n",
+        reference="# Beta reference\n\nВозражение на заявление.\n",
+    )
     catalog = FilesystemSkillCatalog((str(procedural_root),), base_dir=procedural_root)
 
     class _Reg:
@@ -255,6 +291,16 @@ async def test_hydrate_skill_references_via_mcp(procedural_root: Path) -> None:
     )
     assert "skill:alpha-skill" in text
     assert "Detail line" in text
+
+    cyrillic = await hydrate_skill_references(
+        catalog_text=catalog.format_catalog(max_chars=2000),
+        user_text="составь возражение на заявление об увеличении исковых требований",
+        tool_executor=ToolExecutor(config),
+        mcp_registry=_Reg(),  # type: ignore[arg-type]
+        context=AgentContext(thread_id="t2"),
+    )
+    assert "skill:beta-skill" in cyrillic
+    assert "Возражение" in cyrillic
 
 
 def test_repo_procedural_skills_load() -> None:

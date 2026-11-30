@@ -28,6 +28,14 @@ _PENDING_PREFIX = "skill_manage:pending:"
 _PENDING_TTL_SECONDS = 30 * 60
 _PLATFORM_SERVER = "platform"
 _MANAGE_TOOL = "skill_manage"
+
+#: ``SkillManageAction`` → the copy code that names the outcome. Total by type: a new action
+#: fails at this dict instead of rendering a generic "management complete" line.
+_SKILL_ACTION_SUMMARY: dict[SkillManageAction, str] = {
+    "create": "off_graph_skill_created",
+    "update": "off_graph_skill_updated",
+    "delete": "off_graph_skill_deleted",
+}
 MEM_SKILL_TASK_PREFIX = "skill-manage-"
 _VALID_ACTIONS = frozenset({"create", "update", "delete"})
 
@@ -159,10 +167,12 @@ class SkillManageService:
             conversation_id=payload.thread_id,
             repository=self._mcp_tool_call_repository,
         )
-        await self._delete_pending(task_id)
         if outcome.is_error:
+            # The pending payload is the only record of the requested change; deleting
+            # it before this check made a failed MCP call unrepeatable.
             msg = "skill_manage MCP call failed"
             raise RuntimeError(msg)
+        await self._delete_pending(task_id)
         logger.info(
             "skill_manage.committed",
             task_id=task_id,
@@ -173,7 +183,10 @@ class SkillManageService:
             "content": outcome.content,
             "action": payload.action,
             "skill_name": payload.skill_name,
-            "summary": f"Навык {payload.skill_name}: {payload.action} выполнен.",
+            # The action is a closed machine Literal; the verb belongs to the copy registry,
+            # otherwise a Russian turn reads «Навык X: create выполнен».
+            "summary_code": _SKILL_ACTION_SUMMARY[payload.action],
+            "summary_params": {"skill": payload.skill_name},
         }
 
     async def discard_pending(self, *, task_id: str) -> None:

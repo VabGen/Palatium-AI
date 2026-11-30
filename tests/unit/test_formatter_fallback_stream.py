@@ -68,7 +68,17 @@ async def test_formatter_fallback_replaces_painted_other_draft() -> None:
     assert len(frames) == 1
     assert frames[0].get("fallback") is True
     assert frames[0].get("replace") is True
+    # The fallback is a provisional preview, not the answer: it must not spend the turn's
+    # single reset. Otherwise the writer's first token appended itself to the preview and
+    # the user read the draft twice (live 2026-11-25).
+    assert bridge.answer_replaced is False
+
+    emitter.on_delta("Готовый ответ.")
+    handover = _answer_frames(bridge)
+    assert handover[-1].get("replace") is True
+    assert handover[-1].get("delta") == "Готовый ответ."
     assert bridge.answer_replaced is True
+    assert bridge.painted_answer_tail == "Готовый ответ."
 
 
 @pytest.mark.asyncio()

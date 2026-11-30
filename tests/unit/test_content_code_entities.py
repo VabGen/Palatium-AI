@@ -7,6 +7,9 @@ reach the user as unreadable chrome. Repairs are structural and idempotent.
 
 from __future__ import annotations
 
+import ast
+import re
+
 from palatium_ai.application.agents.formatter.markdown_parser import markdown_to_content_document
 from palatium_ai.domain.agents.context_packet import ContextPacket
 from palatium_ai.domain.agents.formatter import FormatterInput
@@ -156,6 +159,76 @@ def test_indent_shaped_literal_newline_expands_alongside_real_breaks() -> None:
     # No real newline yet → full expand path; keep assertion on readable body.
     assert "\n" in out
     assert "x = 1" in out
+
+
+#: Regression fixture: a provider that consumed the escape backslash and left the
+#: letter — the reported one-liner (``def …:n    # …``) exactly as it reached us.
+_LOST_ESCAPE_PYTHON = (
+    "def remove_duplicates_and_sort(numbers):n    # Преобразуем список в set для удаления дубликатов"
+    "n    unique_numbers = set(numbers)n    # Сортируем уникальные элементы и возвращаем новый список"
+    "n    sorted_numbers = sorted(unique_numbers)n    return sorted_numbersn# Пример использования:"
+    "nmy_list = [4, 2, 5, 2, 4, 1, 3, 1]nresult = remove_duplicates_and_sort(my_list)"
+    "nprint(result)  # Вывод: [1, 2, 3, 4, 5]"
+)
+
+_LOST_ESCAPE_HTML = (
+    "<!DOCTYPE html>n<html lang='ru'>n<head>n    <meta charset='UTF-8'>"
+    "n    <title>Простая страница</title>n    <style>n        body {"
+    "n            margin: 0;n            background-color: #f4f4f9;"
+    "n        }n        .btn {n            color: white;"
+    "n            transition: background-color 0.3s ease;n        }"
+    "n    </style>n</head>n<body>n    <h1>Привет, мир!</h1>"
+    "n    <button class='btn'>Наведи на меня</button>n</body>n</html>"
+)
+
+
+def test_lost_escape_python_is_one_parseable_program() -> None:
+    out = normalize_code_content(_LOST_ESCAPE_PYTHON, language="python")
+    ast.parse(out)
+    assert out.startswith("def remove_duplicates_and_sort(numbers):\n    # Преобразуем")
+    assert "\nmy_list = [4, 2, 5, 2, 4, 1, 3, 1]\nresult = remove_duplicates_and_sort" in out
+    assert "\nprint(result)  # Вывод: [1, 2, 3, 4, 5]" in out
+    assert re.search(r"[^\s]n(?=[ \t]{2,})", out) is None
+
+
+def test_lost_escape_markup_puts_every_tag_on_its_own_line() -> None:
+    out = normalize_code_content(_LOST_ESCAPE_HTML, language="html")
+    lines = out.splitlines()
+    assert lines[0] == "<!DOCTYPE html>"
+    assert ">n" not in out
+    assert "</head>\n<body>" in out
+    assert "    <title>Простая страница</title>" in lines
+    assert "<style>\n        body {" in out
+    assert "            margin: 0;\n" in out
+
+
+def test_lost_escape_css_block_is_unminified() -> None:
+    out = normalize_code_content("body {n    margin: 0;n    color: #333;n}", language="css")
+    assert "body {\n    margin: 0;\n    color: #333;\n}" in out
+
+
+def test_a_single_bare_n_is_ordinary_code_and_untouched() -> None:
+    """``<b>n</b>`` / one glue is real code: two agreeing glues are the repair signal."""
+    assert normalize_code_content("<b>n</b>", language="html") == "<b>n</b>"
+    assert normalize_code_content("<div>n</div>", language="html") == "<div>n</div>"
+
+
+def test_bare_n_is_left_alone_once_real_newlines_exist() -> None:
+    source = "def f(n):\n    return n     # значение"
+    assert normalize_code_content(source, language="python") == source
+
+
+def test_lost_escape_repair_is_idempotent() -> None:
+    once = normalize_code_content(_LOST_ESCAPE_HTML, language="html")
+    assert normalize_code_content(once, language="html") == once
+    once_py = normalize_code_content(_LOST_ESCAPE_PYTHON, language="python")
+    assert normalize_code_content(once_py, language="python") == once_py
+
+
+def test_code_block_validator_repairs_lost_escape() -> None:
+    block = CodeBlock(language="python", content=_LOST_ESCAPE_PYTHON)
+    ast.parse(block.content)
+    assert "):n" not in block.content
 
 
 def test_heading_before_code_gets_document_icon_not_chart() -> None:

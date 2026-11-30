@@ -13,12 +13,14 @@ import re
 
 from typing import Any
 
+from palatium_ai.core.prompting.fences import (
+    contains_fence,
+    fence,
+    strip_envelope,
+)
+
 _BLANK_LINES = re.compile(r"\n{3,}")
 _DUPLICATE_LINE = re.compile(r"(?m)^(.+)\n\1(?:\n|$)")
-
-
-_UNTRUSTED_OPEN = "<<<UNTRUSTED_TOOL_OUTPUT source={source}>>>"
-_UNTRUSTED_CLOSE = "<<<END_UNTRUSTED_TOOL_OUTPUT>>>"
 
 
 def wrap_untrusted_tool_output(text: str, *, source: str) -> str:
@@ -26,21 +28,12 @@ def wrap_untrusted_tool_output(text: str, *, source: str) -> str:
     cleaned = _normalize_text(text)
     if not cleaned:
         return cleaned
-    safe_source = "".join(ch if ch.isalnum() or ch in "._:-" else "_" for ch in source.strip())[:128]
-    label = safe_source or "tool"
-    # Neutralize fence breakout attempts inside the payload.
-    body = cleaned.replace(_UNTRUSTED_CLOSE, "[redacted-end-fence]")
-    return f"{_UNTRUSTED_OPEN.format(source=label)}\n{body}\n{_UNTRUSTED_CLOSE}"
+    return fence("tool_output", cleaned, source=source)
 
 
 def contains_untrusted_tool_output(text: str | None) -> bool:
     """Return True when text includes an untrusted-tool fence (evidence, not instructions)."""
-    if not text:
-        return False
-    return "<<<UNTRUSTED_TOOL_OUTPUT" in text and _UNTRUSTED_CLOSE in text
-
-
-_UNTRUSTED_OPEN_MARK = "<<<UNTRUSTED_TOOL_OUTPUT"
+    return contains_fence(text, "tool_output")
 
 
 def strip_untrusted_tool_output(text: str) -> str:
@@ -49,28 +42,7 @@ def strip_untrusted_tool_output(text: str) -> str:
     Unclosed markers stay: a user may quote the marker, and deleting that
     tail would drop their text. Only the verbatim researcher path calls this.
     """
-    if not text:
-        return text
-    pieces: list[str] = []
-    cursor = 0
-    while cursor < len(text):
-        start = text.find(_UNTRUSTED_OPEN_MARK, cursor)
-        if start < 0:
-            pieces.append(text[cursor:])
-            break
-        header_end = text.find(">>>", start + len(_UNTRUSTED_OPEN_MARK))
-        if header_end < 0:
-            pieces.append(text[cursor:])
-            break
-        body_start = header_end + 3
-        close_at = text.find(_UNTRUSTED_CLOSE, body_start)
-        if close_at < 0:
-            pieces.append(text[cursor:])
-            break
-        pieces.append(text[cursor:start])
-        pieces.append(text[body_start:close_at])
-        cursor = close_at + len(_UNTRUSTED_CLOSE)
-    return "".join(pieces)
+    return strip_envelope(text, "tool_output")
 
 
 def compress_worker_context(

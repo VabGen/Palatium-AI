@@ -9,17 +9,13 @@ the same chip label the UI shows.
 
 from __future__ import annotations
 
-import re
-
 from collections import defaultdict
 
+from palatium_ai.core.prompting.fences import block_pattern
 from palatium_ai.domain.attachments.context import AttachmentContextBlock
 from palatium_ai.domain.llm.models import DocumentPart
 
-_FENCE_BODY = re.compile(
-    r"<<<UNTRUSTED_TOOL_OUTPUT\s+source=[^\s>]+>>>\n(?P<body>.*?)\n<<<END_UNTRUSTED_TOOL_OUTPUT>>>",
-    re.DOTALL,
-)
+_FENCE_BODY = block_pattern("tool_output", body_group="body")
 _MAX_PARTS = 8
 _MAX_CHARS_PER_PART = 48_000
 

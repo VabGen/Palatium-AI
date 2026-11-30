@@ -1,0 +1,182 @@
+{
+  "meta": {
+    "source": "agent.turn.hops",
+    "date": "2026-11-18",
+    "unit": "successful_calls",
+    "unit_note": "legacy event: the pre-fix meter counted successful calls only (121 POST /chat/completions vs 107 cost_tracker.record in the same log)",
+    "scrubbed": true,
+    "baseline": "pre-fix",
+    "ceilings": {
+      "social_conversation": { "max_llm_calls": 1, "latency_budget_ms": 1500, "max_cost_usd": 0.03 },
+      "identity_question": { "max_llm_calls": 1, "latency_budget_ms": 800, "max_cost_usd": 0.03 },
+      "capability_discovery": { "max_llm_calls": 1, "latency_budget_ms": 2000, "max_cost_usd": 0.03 },
+      "clarification_needed": { "max_llm_calls": 1, "latency_budget_ms": 1200, "max_cost_usd": 0.03 },
+      "knowledge_request": { "max_llm_calls": 6, "latency_budget_ms": 25000, "max_cost_usd": 0.03 },
+      "document_analysis": { "max_llm_calls": 6, "latency_budget_ms": 25000, "max_cost_usd": 0.03 }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "social_01",
+      "observed_kind": "social_conversation",
+      "target_intent": "social_conversation",
+      "ms": 11368,
+      "calls": 2,
+      "usd": 0.001406,
+      "fail": ["calls", "latency"]
+    },
+    {
+      "case_id": "social_02",
+      "observed_kind": "social_conversation",
+      "target_intent": "social_conversation",
+      "ms": 4050,
+      "calls": 2,
+      "usd": 0.001139,
+      "fail": ["calls", "latency"]
+    },
+    {
+      "case_id": "social_03",
+      "observed_kind": "social_conversation",
+      "target_intent": "social_conversation",
+      "ms": 3296,
+      "calls": 2,
+      "usd": 0.0006,
+      "fail": ["calls", "latency"]
+    },
+    {
+      "case_id": "identity_01",
+      "observed_kind": "knowledge_request",
+      "target_intent": "identity_question",
+      "ms": 7317,
+      "calls": 7,
+      "usd": 0.00555,
+      "fail": ["calls", "latency"]
+    },
+    {
+      "case_id": "capability_01",
+      "observed_kind": "capability_discovery",
+      "target_intent": "capability_discovery",
+      "ms": 10160,
+      "calls": 3,
+      "usd": 0.001075,
+      "fail": ["calls", "latency"]
+    },
+    {
+      "case_id": "clarify_01",
+      "observed_kind": "clarification_needed",
+      "target_intent": "clarification_needed",
+      "ms": 7501,
+      "calls": 3,
+      "usd": 0.001181,
+      "fail": ["calls", "latency"]
+    },
+    {
+      "case_id": "doc_01",
+      "observed_kind": "knowledge_request",
+      "target_intent": "document_analysis",
+      "ms": 37100,
+      "calls": 7,
+      "usd": 0.026286,
+      "fail": ["calls", "latency"]
+    },
+    {
+      "case_id": "doc_02",
+      "observed_kind": "knowledge_request",
+      "target_intent": "document_analysis",
+      "ms": 25202,
+      "calls": 4,
+      "usd": 0.003851,
+      "fail": ["latency"]
+    },
+    {
+      "case_id": "doc_03",
+      "observed_kind": "knowledge_request",
+      "target_intent": "document_analysis",
+      "ms": 23994,
+      "calls": 6,
+      "usd": 0.0211,
+      "fail": []
+    },
+    {
+      "case_id": "doc_04",
+      "observed_kind": "knowledge_request",
+      "target_intent": "document_analysis",
+      "ms": 25102,
+      "calls": 5,
+      "usd": 0.024551,
+      "fail": ["latency"]
+    },
+    {
+      "case_id": "doc_05",
+      "observed_kind": "knowledge_request",
+      "target_intent": "document_analysis",
+      "ms": 18597,
+      "calls": 15,
+      "usd": 0.058883,
+      "fail": ["calls", "cost"]
+    },
+    {
+      "case_id": "doc_06",
+      "observed_kind": "knowledge_request",
+      "target_intent": "document_analysis",
+      "ms": 27036,
+      "calls": 8,
+      "usd": 0.035716,
+      "fail": ["calls", "latency", "cost"]
+    },
+    {
+      "case_id": "work_01",
+      "observed_kind": "knowledge_request",
+      "target_intent": "knowledge_request",
+      "ms": 8893,
+      "calls": 4,
+      "usd": 0.014104,
+      "fail": []
+    },
+    {
+      "case_id": "work_02",
+      "observed_kind": "knowledge_request",
+      "target_intent": "knowledge_request",
+      "ms": 6027,
+      "calls": 3,
+      "usd": 0.00125,
+      "fail": []
+    },
+    {
+      "case_id": "work_03",
+      "observed_kind": "knowledge_request",
+      "target_intent": "knowledge_request",
+      "ms": 8342,
+      "calls": 3,
+      "usd": 0.017172,
+      "fail": []
+    },
+    {
+      "case_id": "work_04",
+      "observed_kind": "knowledge_request",
+      "target_intent": "knowledge_request",
+      "ms": 7532,
+      "calls": 2,
+      "usd": 0.001033,
+      "fail": []
+    },
+    {
+      "case_id": "work_05",
+      "observed_kind": "knowledge_request",
+      "target_intent": "knowledge_request",
+      "ms": 27359,
+      "calls": 10,
+      "usd": 0.029094,
+      "fail": ["calls", "latency"]
+    },
+    {
+      "case_id": "work_06",
+      "observed_kind": "knowledge_request",
+      "target_intent": "knowledge_request",
+      "ms": 9109,
+      "calls": 7,
+      "usd": 0.018711,
+      "fail": ["calls"]
+    }
+  ]
+}

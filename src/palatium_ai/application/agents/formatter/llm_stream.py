@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING
 
 from palatium_ai.application.agents.formatter.icon_sanitizer import sanitize_markdown_buffer
 from palatium_ai.application.agents.formatter.stream_delta import FormatterMarkdownEmitter
+from palatium_ai.application.agents.formatter.turn_budget import count_llm_call
 from palatium_ai.core.logging import get_logger
 from palatium_ai.domain.llm.models import ChatMessage, LLMCompletion
+from palatium_ai.domain.policies.untrusted_envelope import UntrustedEnvelopePolicy
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
@@ -125,6 +127,8 @@ async def dispatch(
     on_delta: DeltaCallback | None,
     verbosity: TextVerbosity | None = None,
 ) -> LLMCompletion:
+    """The one place every Formatter text call goes through — charge the turn here (C23)."""
+    count_llm_call()
     if on_delta is None:
         return await harness.call_llm(
             config,
@@ -157,9 +161,16 @@ def first_token_fallback_watch(
     *,
     worker_summary: str,
 ) -> tuple[DeltaCallback, Callable[[], Awaitable[None]]]:
-    """Emit worker prose if Formatter first token exceeds 8s (Phase 2)."""
+    """Emit worker prose if Formatter first token exceeds 8s (Phase 2).
+
+    The preview is the worker draft, so it may carry a tool envelope the worker read.
+    It goes through ``UntrustedEnvelopePolicy.preview``: an envelope-only draft paints
+    nothing (a protocol header is not progress), and no ``<<`` run survives — the user
+    must never see the start of an envelope, even for the 8 seconds before the answer
+    (ADR 0025 / V3).
+    """
     first_token = asyncio.Event()
-    prose = (worker_summary or "").strip()[:FALLBACK_PROSE_CHARS]
+    prose = UntrustedEnvelopePolicy.preview(worker_summary, max_chars=FALLBACK_PROSE_CHARS)
 
     async def _watch() -> None:
         if not prose:

@@ -24,9 +24,9 @@ const WAVE_B =
  */
 export function BrandWordmark({ className }: BrandWordmarkProps) {
   const name = t('brand.name');
-  const uid = useId().replace(/:/g, '');
-  const fadeId = `brand-wave-fade-${uid}`;
-  const maskId = `brand-wave-mask-${uid}`;
+  const brandId = useId().replace(/:/g, '');
+  const fadeId = `brand-wave-fade-${brandId}`;
+  const maskId = `brand-wave-mask-${brandId}`;
 
   return (
     <h1
@@ -42,10 +42,10 @@ export function BrandWordmark({ className }: BrandWordmarkProps) {
       >
         <defs>
           <linearGradient id={fadeId} x1="40" y1="0" x2="370" y2="0" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stopColor="#fff" stopOpacity="0" />
-            <stop offset="0.1" stopColor="#fff" stopOpacity="1" />
-            <stop offset="0.9" stopColor="#fff" stopOpacity="1" />
-            <stop offset="1" stopColor="#fff" stopOpacity="0" />
+            <stop offset="0" stopColor="var(--kimi-white)" stopOpacity="0" />
+            <stop offset="0.1" stopColor="var(--kimi-white)" stopOpacity="1" />
+            <stop offset="0.9" stopColor="var(--kimi-white)" stopOpacity="1" />
+            <stop offset="1" stopColor="var(--kimi-white)" stopOpacity="0" />
           </linearGradient>
           <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="82">
             <rect x="40" y="56" width="330" height="22" fill={`url(#${fadeId})`} />

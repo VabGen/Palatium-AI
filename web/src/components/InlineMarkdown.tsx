@@ -74,6 +74,19 @@ const MarkdownBit = memo(function MarkdownBit({ text }: { text: string }) {
   );
 });
 
+/**
+ * Текст без чипов: `[n]`, которые стали бы чипом, в подписи-атрибуте не нужны.
+ *
+ * Использует тот же разбор, что и рендер, поэтому подпись не может разойтись с телом
+ * (второй regex дал бы второй ответ на вопрос «какие `[n]` резолвятся»).
+ */
+export function stripResolvableCites(text: string, sourceRefs: readonly string[]): string {
+  if (!text || sourceRefs.length === 0) return text;
+  return splitCites(text, sourceRefs)
+    .map(segment => (segment.kind === 'text' ? segment.value : ''))
+    .join('');
+}
+
 export const InlineMarkdown = memo(function InlineMarkdown({ text, sourceRefs = [] }: Props) {
   const segments = useMemo(() => splitCites(text, sourceRefs), [text, sourceRefs]);
   if (!text) return null;

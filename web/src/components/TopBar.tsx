@@ -11,6 +11,7 @@ import {
   IconTrash,
 } from '../icons/kimiStroke';
 import { KimiGlyph } from '../icons/kimiNavGlyphs';
+import { eventInsideNode } from '../lib/domPath';
 import { AttachmentFileIcon, attachmentFileKind } from '../icons/fileTypeIcons';
 import { t } from '../i18n';
 import { Button } from './ui/Button';
@@ -122,7 +123,7 @@ export function TopBar({
   useEffect(() => {
     if (!shelfOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!attachRef.current?.contains(event.target as Node)) setShelfOpen(false);
+      if (!eventInsideNode(event, attachRef.current)) setShelfOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setShelfOpen(false);

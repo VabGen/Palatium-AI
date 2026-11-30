@@ -49,7 +49,7 @@ Env: скопируйте блок **§10b** из [`env/.env.example`](../env/.e
 | `RETENTION_ATTACHMENT_PII_DAYS` | `90` | Политика PII для attachments (class `attachment_pii`) |
 | `RETENTION_KNOWLEDGE_ORPHAN_DAYS` | `7` | Grace для knowledge без parent-attachment |
 | `RETENTION_GRAPH_PII_DAYS` | `90` | Neo4j MemoryFact PII (W4; пока report/policy) |
-| `RETENTION_AUDIT_HOT_DAYS` | `90` | Hot audit rotate (W5; `report_only` в job) |
+| `RETENTION_AUDIT_HOT_DAYS` | `90` | Hot audit rotate: `scripts/rotate_audit_chain.py` (W5); класс `audit_chain` в job — `report_only` |
 | `RETENTION_CHECKPOINT_DAYS` | `30` | LangGraph `public.checkpoints*` (inactive + orphans) |
 | `RETENTION_LANGFUSE_DAYS` | `30` | Ops/docs TTL Langfuse (`report_only` в job) |
 | `RETENTION_MCP_ARCHIVE_DAYS` | `90` | Align с MCP archive schedule (W5 wire) |
@@ -75,13 +75,14 @@ Env: скопируйте блок **§10b** из [`env/.env.example`](../env/.e
 | Class | Действие job | Store | Статус |
 |-------|--------------|-------|--------|
 | `session_transcript` | delete turns → sessions | `palatium_ai.sessions` / `dialog_turns` | **W2 done** |
+| `sanitation_backup` | delete backup files by name timestamp | `$HOME/.palatium/sanitation-backup` (`--sanitation-backup-dir`) | окно `RETENTION_SESSION_DAYS`; файл без штампа не удаляется (`unparsed`) |
 | `memory_medium` / `memory_episode` / `memory_pii` | backfill `expires_at` → delete | `memory.entries` (SECURITY DEFINER) | **W1 done** |
 | `checkpointer` | delete LG rows | `public.checkpoints*` | **W2 done** |
 | `attachment_attach` / `attachment_index` / `attachment_pii` | blob + row + knowledge cascade | attachments + MinIO + knowledge | **W3 done** |
 | `knowledge_orphan` | delete orphan documents | `knowledge.documents` (+ chunks CASCADE) | **W3 done** |
 | `mcp_tool_call` | archive/purge | `mcp_tool_calls` | scripts §15; cron wire **W5** |
 | `neo4j_memory_fact` | anonymize/delete | Neo4j | **W4** |
-| `audit_chain` / `observability_*` / `backup_snapshots` / … | `report_only` или ops | вне app-таблиц | **W5–W6** |
+| `audit_chain` / `observability_*` / `backup_snapshots` / … | `report_only` или ops | вне app-таблиц | **W5–W6** (audit rotate: `scripts/rotate_audit_chain.py`) |
 | `report_only` | noop snapshot | — | всегда |
 
 Список имён в рантайме: `uv run python -m palatium_ai.jobs.retention --list-classes`.
@@ -99,6 +100,15 @@ Entrypoint: `uv run python -m palatium_ai.jobs.retention`.
 | `--execute` | Применить dispositions (или `RETENTION_EXECUTE=true`) |
 
 Exit codes: `0` ok · `2` config · `3` runtime.
+
+**Частичный отчёт (runtime-сбой).** Классы независимы, но прогон последовательный и
+fail-closed: он останавливается на первом упавшем классе, а не идёт дальше по базе, которая
+только что отказала в statement. Отчёты уже завершённых классов при этом **печатаются** с
+заголовком `retention job (…, partial)` и кодом `3`: при `--execute` это единственная запись о
+том, что уже было сделано. В выводе всегда ровно одна строка `verified-reconfirm` — при
+упавшем прогоне это `not measured (retention pass failed)`, а не число.
+В лог и в вывод идёт **тип** исключения, не текст: сообщения SQLAlchemy цитируют statement
+вместе с параметрами, а параметры ретенции содержат `user_id`.
 
 ### 5.1. Типовой прогон (local / staging)
 

@@ -42,12 +42,31 @@ def test_system_prompt_fences_recall_as_untrusted_data() -> None:
 
 
 def test_system_prompt_separates_scope_from_kind() -> None:
-    """Namespace tier is its own axis: a contact stays a ``fact`` shared with the org."""
+    """Namespace tier is its own axis; the extractor may only mint user/thread (S-06)."""
     prompt = MEMORY_KEEPER_SYSTEM_PROMPT
     assert "Scope mapping" in prompt
-    assert '"scope":"user"|"org"|"thread"' in prompt
+    assert '"scope":"user"|"thread"' in prompt
+    # Org sharing is a promote/HITL decision, not an extractor output.
+    assert 'never claim "org"' in prompt
     # A kind is never stretched to imply sharing (060: no ``entity`` pseudo-type).
     assert "never encoded in kind" in prompt
+
+
+def test_system_prompt_requires_verbatim_user_evidence() -> None:
+    """S-06: a fact without a quoted user turn is discarded after the answer."""
+    prompt = MEMORY_KEEPER_SYSTEM_PROMPT
+    assert "evidence_quote" in prompt
+    assert "verbatim" in prompt
+    assert '"source_role":"user"' in prompt
+    assert "Confidence never replaces the quote" in prompt
+
+
+def test_system_prompt_bans_sensitive_identifiers() -> None:
+    """S-06: contact/financial identifiers are not memories; the PII gate drops them."""
+    prompt = MEMORY_KEEPER_SYSTEM_PROMPT
+    assert "SENSITIVE DATA" in prompt
+    for marker in ("emails", "phone numbers", "IBAN", "card numbers", "passport"):
+        assert marker in prompt
 
 
 def _input(existing: tuple[str, ...], transcript: str = "user: hi") -> AgentInput:

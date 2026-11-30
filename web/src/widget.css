@@ -67,3 +67,12 @@
   height: auto;
   flex: 0 0 auto;
 }
+
+/*
+ * Слой поповеров и модалок: бокс не создаёт (`display: contents`), поэтому на
+ * раскладку панели не влияет. Слой живёт внутри shadow root намеренно — иначе
+ * портал в `document.body` остаётся без стилей виджета (см. `lib/overlayLayer.tsx`).
+ */
+#palatium-overlay {
+  display: contents;
+}

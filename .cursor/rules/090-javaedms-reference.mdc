@@ -2,7 +2,7 @@
 description: JavaEdms под mcp_servers/edms — read-only справочник СЭД для интеграции
 globs:
   - "mcp_servers/edms/JavaEdms/**"
-alwaysApply: true
+alwaysApply: false
 ---
 
 # JavaEdms — справочник СЭД (только чтение)

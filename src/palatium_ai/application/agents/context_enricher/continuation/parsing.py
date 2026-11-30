@@ -12,6 +12,7 @@ from palatium_ai.domain.llm.json_codec import loads_llm_json
 from palatium_ai.domain.memory.contextualizer import ContextualizerOutput, ContinuationKind
 from palatium_ai.domain.memory.turns import DialogTurnWindow
 from palatium_ai.domain.policies import ContinuityPolicy
+from palatium_ai.domain.policies.rewrite_voice import RewriteVoicePolicy
 
 _EXCERPT_MAX_CHARS = 1500
 _QUERY_MAX_CHARS = 32_000
@@ -72,6 +73,12 @@ def parse_contextualizer_output(
     rewritten = str(payload.get("rewritten_query", "")).strip()
     if not rewritten:
         raise ValueError("rewritten_query empty")
+    # D1/055: rewrite — речь пользователя. Извинение/самооценка/предложение помощи от
+    # лица ассистента означает подмену автора реплики; такой rewrite не принимается, а
+    # ход честно падает на слова пользователя (`partial` + причина в логе).
+    voice = RewriteVoicePolicy.detect(rewritten)
+    if voice is not None:
+        raise ValueError(f"rewritten_query is an assistant reply ({voice}), not a user request")
 
     refers_to_prior = coerce_bool(payload.get("refers_to_prior", False))
     excerpt_text = _resolve_excerpt(
@@ -91,6 +98,7 @@ def parse_contextualizer_output(
         refers_to_prior=refers_to_prior,
         prior_assistant_excerpt=excerpt_text,
         reasoning=coerce_reasoning(payload.get("reasoning")),
+        slot_filled_by_prior=slot_filled,
         choice_slot_filled=choice_slot_filled,
     )
 

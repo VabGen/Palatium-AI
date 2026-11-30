@@ -17,15 +17,24 @@ from palatium_ai.infrastructure.graph.neo4j_graph_write_port import Neo4jGraphWr
 class _FakeWriteTransport:
     """Records Cypher calls; FIND returns optional active row, MAX returns the version."""
 
-    def __init__(self, *, find_row: dict[str, object] | None = None, max_version: int = 0) -> None:
+    def __init__(
+        self,
+        *,
+        find_row: dict[str, object] | None = None,
+        max_version: int = 0,
+        list_rows: list[dict[str, object]] | None = None,
+    ) -> None:
         self.calls: list[tuple[str, dict[str, object]]] = []
         self._find_row = find_row
         self._max_version = max_version
+        self._list_rows = list_rows or []
 
     async def run_write(self, *, cypher: str, params: dict[str, object]) -> list[dict[str, object]]:
         self.calls.append((cypher, dict(params)))
         if "AS max_version" in cypher:
             return [{"max_version": self._max_version}]
+        if "RETURN f.node_id AS node_id, f.user_id AS user_id" in cypher:
+            return [dict(row) for row in self._list_rows]
         if "RETURN f.text AS text" in cypher and "MERGE" not in cypher:
             return [self._find_row] if self._find_row is not None else []
         if "RETURN count(f) AS n" in cypher:
@@ -293,6 +302,95 @@ def test_merge_keeps_the_lifecycle_of_an_existing_version() -> None:
         assert lifecycle not in on_match
     assert "MERGE (f)-[:SUPERSEDES]->(old)" in _SUPERSEDE_CYPHER
     assert "CREATE (f)-[:SUPERSEDES]" not in _SUPERSEDE_CYPHER
+
+
+# --- provenance (ADR 0008 / plan §16) --------------------------------------------------
+
+
+@pytest.mark.asyncio()
+async def test_create_writes_an_explicit_label() -> None:
+    transport = _FakeWriteTransport()
+    port = Neo4jGraphWritePort(transport)
+
+    await port.upsert_fact(GraphFactUpsert(user_id="u1", entry_key="k1", text="fact", kind="fact", trust="verified"))
+
+    create_cypher, params = transport.calls[-1]
+    assert "f.trust = $trust" in create_cypher
+    assert params["trust"] == "verified"
+
+
+@pytest.mark.asyncio()
+async def test_create_without_a_label_falls_back_to_inferred() -> None:
+    transport = _FakeWriteTransport()
+    port = Neo4jGraphWritePort(transport)
+
+    await port.upsert_fact(GraphFactUpsert(user_id="u1", entry_key="k1", text="fact", kind="fact"))
+
+    assert transport.calls[-1][1]["trust"] == "inferred"
+
+
+@pytest.mark.asyncio()
+async def test_supersede_inherits_trust_from_the_replaced_fact() -> None:
+    old_id = _stable_node_id("u1", "k1", 1)
+    transport = _FakeWriteTransport(
+        find_row={"text": "old truth", "node_id": old_id, "version": 1, "contains_pii": False, "trust": "verified"}
+    )
+    port = Neo4jGraphWritePort(transport)
+
+    await port.upsert_fact(GraphFactUpsert(user_id="u1", entry_key="k1", text="new truth", kind="fact"))
+
+    assert transport.calls[-1][1]["trust"] == "verified"
+
+
+@pytest.mark.asyncio()
+async def test_supersede_with_an_explicit_label_wins() -> None:
+    """The medium row's demotion (365-day ceiling) must reach the durable copy."""
+    old_id = _stable_node_id("u1", "k1", 1)
+    transport = _FakeWriteTransport(
+        find_row={"text": "old truth", "node_id": old_id, "version": 1, "contains_pii": False, "trust": "verified"}
+    )
+    port = Neo4jGraphWritePort(transport)
+
+    await port.upsert_fact(GraphFactUpsert(user_id="u1", entry_key="k1", text="new truth", kind="fact", trust="inferred"))
+
+    assert transport.calls[-1][1]["trust"] == "inferred"
+
+
+@pytest.mark.asyncio()
+async def test_refresh_passes_no_label_so_cypher_keeps_the_stored_trust() -> None:
+    old_id = _stable_node_id("u1", "k1", 1)
+    transport = _FakeWriteTransport(
+        find_row={"text": "same fact", "node_id": old_id, "version": 1, "contains_pii": False, "trust": "verified"}
+    )
+    port = Neo4jGraphWritePort(transport)
+
+    await port.upsert_fact(GraphFactUpsert(user_id="u1", entry_key="k1", text="same fact", kind="fact"))
+
+    refresh_cypher, params = transport.calls[-1]
+    assert params["trust"] is None
+    assert "f.trust = coalesce($trust, f.trust)" in refresh_cypher
+
+
+@pytest.mark.asyncio()
+async def test_list_active_facts_reads_trust_and_defaults_a_missing_field() -> None:
+    """A node written before the field existed is an explicit ``inferred``, not a guess."""
+    row = {
+        "node_id": "n1",
+        "user_id": "u1",
+        "entry_key": "k1",
+        "text": "fact",
+        "kind": "fact",
+        "importance": 0.9,
+        "confidence": 0.9,
+        "version": 1,
+    }
+    transport = _FakeWriteTransport(list_rows=[{**row, "trust": "verified"}, {**row, "node_id": "n2"}])
+    port = Neo4jGraphWritePort(transport)
+
+    facts = await port.list_active_facts(user_id="u1", limit=4)
+
+    assert [fact.trust for fact in facts] == ["verified", "inferred"]
+    assert "coalesce(f.trust, 'inferred') AS trust" in transport.calls[-1][0]
 
 
 def test_build_graph_write_port_defaults_to_in_memory() -> None:

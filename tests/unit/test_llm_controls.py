@@ -7,12 +7,19 @@ from __future__ import annotations
 import pytest
 
 from palatium_ai.application.agents.harness import Harness, _resolve_llm_controls
+from palatium_ai.core.observability.llm_negotiation import reset_process_negotiation_dedupe
 from palatium_ai.domain.agents.agent_config import AgentConfig
 from palatium_ai.domain.llm.models import ChatMessage
 from palatium_ai.domain.policies.reasoning_effort import ReasoningEffortPolicy
 from palatium_ai.domain.policies.verbosity import VerbosityPolicy
 from palatium_ai.infrastructure.llm.litellm_adapter import LiteLLMAdapter
 from tests.conftest import FakeLLMPort
+
+_NEGOTIATED_EVENT = "llm.params.negotiated"
+
+
+def _negotiated_events(events: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [event for event in events if event.get("event") == _NEGOTIATED_EVENT]
 
 
 @pytest.mark.parametrize(
@@ -90,18 +97,18 @@ async def test_litellm_openai_forwards_verbosity_drops_effort(
     from palatium_ai.core.config.llm.openai import OpenAILLMConfig
 
     captured: dict[str, object] = {}
-    dropped: list[dict[str, object]] = []
+    events: list[dict[str, object]] = []
 
     async def _fake_acompletion(**params: object) -> object:
         captured.update(params)
         return SimpleNamespace(choices=[], model="gpt-test", usage=None)
 
-    def _fake_debug(event: str, **kwargs: object) -> None:
-        if event == "llm.reasoning_effort.dropped":
-            dropped.append({"event": event, **kwargs})
+    def _fake_info(event: str, **kwargs: object) -> None:
+        events.append({"event": event, **kwargs})
 
+    reset_process_negotiation_dedupe()
     monkeypatch.setattr("palatium_ai.infrastructure.llm.litellm_adapter.acompletion", _fake_acompletion)
-    monkeypatch.setattr("palatium_ai.infrastructure.llm.litellm_adapter.logger.debug", _fake_debug)
+    monkeypatch.setattr("palatium_ai.core.observability.llm_negotiation.logger.info", _fake_info)
     adapter = LiteLLMAdapter(OpenAILLMConfig.model_validate({"OPENAI_API_KEY": "k", "OPENAI_TIMEOUT": "42"}))
     await adapter.generate(
         [ChatMessage(role="user", content="hi")],
@@ -113,14 +120,11 @@ async def test_litellm_openai_forwards_verbosity_drops_effort(
     assert "reasoning_effort" not in captured
     assert captured["verbosity"] == "low"
     assert captured["max_tokens"] == 128
-    assert dropped == [
-        {
-            "event": "llm.reasoning_effort.dropped",
-            "provider": "openai",
-            "reasoning_effort": "medium",
-            "reason": "unsupported_by_provider",
-        }
-    ]
+    negotiated = _negotiated_events(events)
+    assert len(negotiated) == 1
+    assert negotiated[0]["provider"] == "openai"
+    assert negotiated[0]["dropped"] == ["reasoning_effort"]
+    assert negotiated[0]["reason"] == "unsupported_by_provider"
 
 
 @pytest.mark.asyncio()
@@ -135,18 +139,18 @@ async def test_litellm_gateway_drops_reasoning_effort(
     from palatium_ai.core.config.llm.gateway import GatewayLLMConfig
 
     captured: dict[str, object] = {}
-    dropped: list[dict[str, object]] = []
+    events: list[dict[str, object]] = []
 
     async def _fake_acompletion(**params: object) -> object:
         captured.update(params)
         return SimpleNamespace(choices=[], model="tier-small", usage=None)
 
-    def _fake_debug(event: str, **kwargs: object) -> None:
-        if event == "llm.reasoning_effort.dropped":
-            dropped.append({"event": event, **kwargs})
+    def _fake_info(event: str, **kwargs: object) -> None:
+        events.append({"event": event, **kwargs})
 
+    reset_process_negotiation_dedupe()
     monkeypatch.setattr("palatium_ai.infrastructure.llm.litellm_adapter.acompletion", _fake_acompletion)
-    monkeypatch.setattr("palatium_ai.infrastructure.llm.litellm_adapter.logger.debug", _fake_debug)
+    monkeypatch.setattr("palatium_ai.core.observability.llm_negotiation.logger.info", _fake_info)
     adapter = LiteLLMAdapter(
         GatewayLLMConfig(
             api_key=SecretStr("k"),
@@ -162,15 +166,12 @@ async def test_litellm_gateway_drops_reasoning_effort(
         verbosity="medium",
     )
     assert "reasoning_effort" not in captured
-    assert "verbosity" not in captured  # gateway ∉ _VERBOSITY_CAPABLE
-    assert dropped == [
-        {
-            "event": "llm.reasoning_effort.dropped",
-            "provider": "gateway",
-            "reasoning_effort": "low",
-            "reason": "unsupported_by_provider",
-        }
-    ]
+    assert "verbosity" not in captured  # gateway ∉ _VERBOSITY_PROVIDERS
+    negotiated = _negotiated_events(events)
+    assert len(negotiated) == 1
+    assert negotiated[0]["provider"] == "gateway"
+    assert negotiated[0]["dropped"] == ["reasoning_effort", "verbosity"]
+    assert negotiated[0]["reason"] == "unsupported_by_provider"
 
 
 @pytest.mark.asyncio()
@@ -185,18 +186,18 @@ async def test_litellm_anthropic_omits_verbosity_keeps_effort(
     from palatium_ai.core.config.llm.anthropic import AnthropicLLMConfig
 
     captured: dict[str, object] = {}
-    dropped: list[dict[str, object]] = []
+    events: list[dict[str, object]] = []
 
     async def _fake_acompletion(**params: object) -> object:
         captured.update(params)
         return SimpleNamespace(choices=[], model="claude-opus-4-6", usage=None)
 
-    def _fake_debug(event: str, **kwargs: object) -> None:
-        if event == "llm.verbosity.dropped":
-            dropped.append({"event": event, **kwargs})
+    def _fake_info(event: str, **kwargs: object) -> None:
+        events.append({"event": event, **kwargs})
 
+    reset_process_negotiation_dedupe()
     monkeypatch.setattr("palatium_ai.infrastructure.llm.litellm_adapter.acompletion", _fake_acompletion)
-    monkeypatch.setattr("palatium_ai.infrastructure.llm.litellm_adapter.logger.debug", _fake_debug)
+    monkeypatch.setattr("palatium_ai.core.observability.llm_negotiation.logger.info", _fake_info)
     adapter = LiteLLMAdapter(
         AnthropicLLMConfig(api_key=SecretStr("k"), default_model="claude-opus-4-6"),
     )
@@ -209,11 +210,8 @@ async def test_litellm_anthropic_omits_verbosity_keeps_effort(
     )
     assert captured["reasoning_effort"] == "high"
     assert "verbosity" not in captured
-    assert dropped == [
-        {
-            "event": "llm.verbosity.dropped",
-            "provider": "anthropic",
-            "verbosity": "low",
-            "reason": "unsupported_by_provider",
-        }
-    ]
+    negotiated = _negotiated_events(events)
+    assert len(negotiated) == 1
+    assert negotiated[0]["provider"] == "anthropic"
+    assert negotiated[0]["dropped"] == ["verbosity"]
+    assert negotiated[0]["reason"] == "unsupported_by_provider"

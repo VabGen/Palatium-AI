@@ -14,6 +14,8 @@ from __future__ import annotations
 # so without these defaults test collection itself blows up.
 # ────────────────────────────────────────────────────────────────────────────
 import os
+import re
+import tempfile
 
 from pathlib import Path
 
@@ -47,6 +49,19 @@ if _env_example.exists():
 
 for _key, _value in _TEST_ENV_DEFAULTS.items():
     os.environ[_key] = _value
+
+# ────────────────────────────────────────────────────────────────────────────
+# Audit chain: tests must never append to the operational trail.
+#
+# The chain is append-only and tamper-evident: a fabricated `hitl_card_created` or
+# `attachment_init` written by a test cannot be removed without cutting the chain, so it
+# must not be written at all. Without this, `get_audit_logger()` resolved to
+# `.cursor/logs/audit-chain.log` and one unit run left hundreds of fake approvals in the
+# security log (040). A throwaway path per test process keeps tamper evidence honest;
+# the real format is covered by `tests/unit/test_audit_chain_hook_parity.py`.
+_TEST_AUDIT_LOG = Path(tempfile.gettempdir()) / "palatium-tests" / str(os.getpid()) / "audit-chain.log"
+os.environ["AUDIT_LOG_FILE"] = str(_TEST_AUDIT_LOG)
+# ────────────────────────────────────────────────────────────────────────────
 # ────────────────────────────────────────────────────────────────────────────
 
 from collections.abc import AsyncIterator
@@ -270,6 +285,11 @@ class FakeLLMPort:
         self.calls: list[list[ChatMessage]] = []
         self.last_kwargs: dict[str, object] = {}
 
+    @property
+    def resolved_model(self) -> str:
+        """Model this fake reports — harness logs it, tests assert on it."""
+        return self._model
+
     async def generate(
         self,
         messages: list[ChatMessage],
@@ -279,6 +299,7 @@ class FakeLLMPort:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: object = None,
+        response_schema: object = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
@@ -288,6 +309,7 @@ class FakeLLMPort:
             "max_tokens": max_tokens,
             "response_format": response_format,
             "response_model": response_model,
+            "response_schema": response_schema,
             "timeout_seconds": timeout_seconds,
             "reasoning_effort": reasoning_effort,
             "verbosity": verbosity,
@@ -304,6 +326,7 @@ class FakeLLMPort:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: object = None,
+        response_schema: object = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
@@ -315,6 +338,7 @@ class FakeLLMPort:
             max_tokens=max_tokens,
             response_format=response_format,
             response_model=response_model,
+            response_schema=response_schema,
             timeout_seconds=timeout_seconds,
             reasoning_effort=reasoning_effort,
             verbosity=verbosity,
@@ -340,11 +364,12 @@ class SequentialFakeLLMPort:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: object = None,
+        response_schema: object = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
     ) -> LLMCompletion:
-        _ = temperature, max_tokens, response_format, response_model, timeout_seconds
+        _ = temperature, max_tokens, response_format, response_model, response_schema, timeout_seconds
         _ = reasoning_effort, verbosity
         self.calls.append(messages)
         if self._index >= len(self._responses):
@@ -362,6 +387,7 @@ class SequentialFakeLLMPort:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: object = None,
+        response_schema: object = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
@@ -374,6 +400,7 @@ class SequentialFakeLLMPort:
             response_format=response_format,
             timeout_seconds=timeout_seconds,
             response_model=response_model,
+            response_schema=response_schema,
             reasoning_effort=reasoning_effort,
             verbosity=verbosity,
         )
@@ -767,21 +794,76 @@ def make_dual_agent_stack(
     )
 
 
+#: Маркеры живых прогонов, у которых есть **собственный** гейт (`live_formatter`,
+#: `llm_live`): общий гейт `live` их не трогает, иначе `-m live_formatter` перестал бы
+#: работать в документированной форме.
+_LIVE_FAMILY_WITH_OWN_GATE = frozenset({"live_formatter", "llm_live"})
+
+#: Токены `-m`-выражения, которыми оператор явно выбирает живые прогоны.
+_LIVE_SELECTOR_TOKENS = frozenset({"live", "live_formatter", "llm_live"})
+
+
+def selects_live_marker(markexpr: str) -> bool:
+    """Выбрал ли оператор живые прогоны через ``-m`` (``-m live``, ``-m "live or slow"``).
+
+    Разбор по токенам, а не подстрокой: ``live_formatter``/``llm_live`` — другие маркеры,
+    а ``not live`` — это как раз отказ от живых прогонов. Гейт нужен, чтобы дефолтный
+    ``pytest`` не уходил в сеть (маркер ``live`` обещает «opt-in», pyproject.toml).
+    """
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", markexpr or "")
+    for index, token in enumerate(tokens):
+        if token not in _LIVE_SELECTOR_TOKENS:
+            continue
+        if index > 0 and tokens[index - 1] == "not":
+            continue
+        return True
+    return False
+
+
+def _apply_live_eval_gate(items: list[pytest.Item], *, markexpr: str) -> None:
+    """Скипнуть `live`-тесты без opt-in (``PALATIUM_LIVE_EVAL=1`` или явный ``-m live``).
+
+    Маркер `live` документирован как opt-in. Раньше гейт жил только в отдельных файлах:
+    `tests/eval/test_vision_live.py` его не имел и в дефолтном прогоне шёл в сеть — без
+    локального шлюза это красный `pytest` при полностью зелёном коде. Гейт централизован,
+    чтобы новый live-тест нельзя было «забыть» закрыть.
+
+    Проверка по маркеру, а не по ``item.keywords``: в keywords попадают id параметров и
+    имена, поэтому тест с параметром ``"live"`` без маркера молча скипался бы.
+    """
+    from tests.eval.live_helpers import live_eval_enabled
+
+    if live_eval_enabled() or selects_live_marker(markexpr):
+        return
+    skip_live_eval = pytest.mark.skip(reason="[live-optin] live suites are opt-in: PALATIUM_LIVE_EVAL=1 or -m live")
+    for item in items:
+        if item.get_closest_marker("live") is None:
+            continue
+        if any(item.get_closest_marker(marker) is not None for marker in _LIVE_FAMILY_WITH_OWN_GATE):
+            continue
+        item.add_marker(skip_live_eval)
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Skip opt-in live suites unless the operator selected them."""
     import os
 
     markexpr = str(getattr(config.option, "markexpr", "") or "")
+
+    _apply_live_eval_gate(items, markexpr=markexpr)
+
     if "live_formatter" not in markexpr or "not live_formatter" in markexpr:
-        skip_formatter = pytest.mark.skip(reason="run explicitly: pytest -m live_formatter (needs QWEN_API_KEY)")
+        skip_formatter = pytest.mark.skip(
+            reason="[live-formatter-optin] run explicitly: pytest -m live_formatter (needs QWEN_API_KEY)"
+        )
         for item in items:
-            if "live_formatter" in item.keywords:
+            if item.get_closest_marker("live_formatter") is not None:
                 item.add_marker(skip_formatter)
 
     if os.environ.get("PALATIUM_EVAL_LIVE_JUDGE") != "1":
-        skip_live = pytest.mark.skip(reason="llm_live requires PALATIUM_EVAL_LIVE_JUDGE=1")
+        skip_live = pytest.mark.skip(reason="[llm-optin] llm_live requires PALATIUM_EVAL_LIVE_JUDGE=1")
         for item in items:
-            if "llm_live" in item.keywords:
+            if item.get_closest_marker("llm_live") is not None:
                 item.add_marker(skip_live)
 
     _assert_async_tests_are_marked(items)

@@ -19,7 +19,11 @@ from palatium_ai.domain.memory.contextualizer import ContextualizerTaskResult
 from palatium_ai.domain.memory.recall import MemoryRecallBundle
 from palatium_ai.domain.memory.turns import DialogTurnWindow
 from palatium_ai.domain.policies import EffectiveRoutingIntent
+from palatium_ai.domain.policies.file_reference import FileReferenceResolution
+from palatium_ai.domain.policies.phatic import PhaticOpeningKind
+from palatium_ai.domain.policies.turn_budget import BudgetAxis
 from palatium_ai.domain.policies.types import ComposerMode, PresentationOwner
+from palatium_ai.domain.turn.state import TurnState
 
 
 class AgentGraphState(TypedDict, total=False):
@@ -41,8 +45,22 @@ class AgentGraphState(TypedDict, total=False):
     plan: str
     revisions_count: int
     dialog_window: DialogTurnWindow
+    #: Does this turn open the thread or continue it? Computed pre-graph from the prior
+    #: dialog window: ``prior`` means the assistant has already answered in this thread.
+    #: It is a *fact about the thread*, not a wording decision — a greeting is licensed
+    #: only when this is ``opening``, so the checkers and the writer read one value
+    #: instead of each scanning the answer for greeting words.
+    phatic_opening: PhaticOpeningKind
     memory_recall: MemoryRecallBundle
     prompt_budget: MemoryPromptBudget
+    #: Состояние хода, прочитанное один раз в начале (SPEC-002 §5). Необязательный канал:
+    #: при отсутствии узлы не рисуют блок ``ACTIVE DOCUMENT``, а не угадывают файл.
+    turn_state: TurnState
+    #: Исход детерминированного резолвера вложений этого хода (SPEC-002 §5): один вызов
+    #: на входе, а не пересборка на каждом шаге. Канал нужен диагностике (debug bundle):
+    #: статус/причина/кандидаты без повторного чтения реестра. ``None`` — резолвер не
+    #: вызывался (нет реестра/владельца) или реестр недоступен: это не «файлов нет».
+    file_reference_resolution: FileReferenceResolution | None
     contextualization: ContextualizerTaskResult
     effective_user_text: str
     classification: IntentTaskResult
@@ -59,6 +77,19 @@ class AgentGraphState(TypedDict, total=False):
     revision_feedback: str
     requires_clarification: bool
     clarification_question: str
+    #: Machine reason for the question this turn asks, when the worker named the gap but
+    #: wrote no question of its own (S1). A message key, exactly like ``refusal_reason``: the
+    #: copy lives in the formatter's two-locale map, so the node never authors a sentence and
+    #: the answer follows the turn's locale instead of a language baked into a literal.
+    clarification_reason: str
+    #: Machine code for a deterministic honest refusal (SPEC-001 §4). Separate from
+    #: ``clarification_question``: "I could not confirm this" is a statement, not a question,
+    #: and rendering it as one would ask the user for data we already had.
+    refusal_reason: str
+    #: Set pre-graph when this user turn is the *value* of the slot the previous assistant
+    #: answer asked for («Как к тебе обращаться?» → «гена»). ``{"slot": ..., "value": ...}``.
+    #: The value is already stored by the runner; the node only confirms it from the fact.
+    profile_slot_answer: dict[str, str]
     # Fenced attachment text for this turn (already wrapped by AttachmentService).
     # Never raw file text: the fence is the contract for the prompt (020, 065).
     untrusted_context: str
@@ -84,6 +115,11 @@ class AgentGraphState(TypedDict, total=False):
     # Single writer for this turn (PresentationOwnershipPolicy); formatter = safe default.
     presentation_owner: PresentationOwner
     presentation_owner_reason: str
+    #: Set by ``node_runtime`` when a node's model request was refused by the turn budget
+    #: (SPEC-007). The axis is a fact, not a route: routers read it to skip the remaining
+    #: pipeline and the Formatter renders the terminal answer owed by
+    #: ``budget_exhausted_writer``. Absent = the turn stayed inside its allowance.
+    budget_exhausted: BudgetAxis
     #: Explicit composer mode pills (Track P); applied in Continuity before routing.
     composer_mode: ComposerMode
     #: W11: client personalization toggle (default True). False → no durable recall/extract.

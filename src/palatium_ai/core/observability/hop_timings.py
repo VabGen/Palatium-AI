@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
+from time import monotonic
 from typing import Protocol
 
 
@@ -54,6 +55,11 @@ class HopTimingCollector:
     external_io: list[ExternalIoSpan] = field(default_factory=list)
     budget_ms: int = 0
     base_budget_ms: int = 0
+    #: The turn's clock origin (SPEC-007 §3 п.2). ``hop_total_ms`` is summed from here, and
+    #: the pre-send guard measures "time left" from the *same* instant: a guard with its own
+    #: ``monotonic()`` would answer a different question than the SLO it is supposed to
+    #: protect, and the two would drift apart at every turn boundary (050).
+    started_at_monotonic: float = field(default_factory=monotonic)
 
     def apply_strategy_budget(self, strategy: str | None, *, scaler: BudgetScaler) -> None:
         """Recompute ``budget_ms`` as base × strategy scale, using the injected policy."""

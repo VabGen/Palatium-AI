@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from palatium_ai.application.agents.formatter.config import FORMATTER_ATTACHMENT_MAX_CHARS
 from palatium_ai.application.agents.formatter.parsing import (
+    build_formatter_dialog_messages,
     build_formatter_user_message,
     build_formatter_user_payload,
     formatter_attachment_stats,
@@ -54,6 +55,8 @@ def test_minimal_payload_with_source_omits_dialog_dumps_and_attachment() -> None
     # Single structure-free paragraph → shape-preserving hint (never icon sections).
     assert payload["style_hint"] == "plain_text"
     assert "dialog_history" not in payload
+    # Worker draft is SoT: the turn carries no dialog messages either (SPEC-003 §5).
+    assert build_formatter_dialog_messages(task) == ()
     assert "attached_files" not in payload
     assert "critic_summary" not in payload
     assert "context_summary" not in payload
@@ -69,7 +72,7 @@ def test_minimal_payload_with_source_omits_dialog_dumps_and_attachment() -> None
     assert "prior_context" not in payload
 
 
-def test_no_source_keeps_dialog_and_clipped_attachment() -> None:
+def test_no_source_keeps_clipped_attachment_and_message_history() -> None:
     turns = tuple(
         DialogTurn(
             thread_id="th1",
@@ -99,12 +102,19 @@ def test_no_source_keeps_dialog_and_clipped_attachment() -> None:
     # Social without worker: empty final_text (compose reply), stimulus in user_text.
     assert payload["final_text"] == ""
     assert payload["style_hint"] == "social_reply"
-    assert "dialog_history" in payload
+    # История больше не поле пейлоада — она приходит живыми репликами.
+    assert "dialog_history" not in payload
     assert payload["user_text"] == "summarize"
     assert "attached_files" in payload
     assert len(str(payload["attached_files"])) <= FORMATTER_ATTACHMENT_MAX_CHARS + 40
-    dialog = str(payload["dialog_history"])
-    assert len(dialog) <= 2_100
+
+    messages = build_formatter_dialog_messages(task)
+    assert messages, "social turn without a worker draft needs the prior turns"
+    assert {message.role for message in messages} == {"user"}  # assistant turns stripped
+    assert all("…" not in message.content for message in messages), "I5: no mid-message cut"
+    # Раньше реплика резалась до 600 символов; теперь ход входит целиком или не входит.
+    assert max(len(message.content) for message in messages) > 600
+    assert sum(len(message.content) for message in messages) <= 2_100
 
 
 def test_social_greeting_does_not_echo_user_as_final_text() -> None:
@@ -163,7 +173,53 @@ def test_social_with_worker_draft_presents_worker() -> None:
     payload = build_formatter_user_payload(task)
     assert payload["final_text"] == "Здравствуйте! Чем могу помочь?"
     assert payload["style_hint"] == "plain_text"
-    assert "user_text" not in payload
+    # The ask travels with the draft: the writer must know what it is answering even
+    # when the worker already provided the body (live 2026-11-25: follow-ups were
+    # answered as if the thread had just started).
+    assert payload["user_text"] == "привет"
+
+
+def test_a_worker_draft_turn_still_sees_the_thread_it_answers() -> None:
+    """A source turn keeps the ask and the prior turns — content, not just the draft."""
+    turns = (
+        DialogTurn(thread_id="th1", role="user", content="Сравни два договора по срокам.", seq=0),
+        DialogTurn(thread_id="th1", role="assistant", content="Сроки: 30 и 45 дней.", seq=1),
+        DialogTurn(thread_id="th1", role="user", content="А что со штрафами?", seq=2),
+    )
+    task = FormatterInput(
+        task_id="t1",
+        context_packet=_packet(user_text="А что со штрафами?"),
+        worker_summary="Штраф за просрочку — 0,1% за день, но не более 10% суммы.",
+        dialog_window=DialogTurnWindow(thread_id="th1", turns=turns),
+    )
+    payload = build_formatter_user_payload(task)
+    assert payload["final_text"].startswith("Штраф за просрочку")
+    assert payload["user_text"] == "А что со штрафами?"
+
+    messages = build_formatter_dialog_messages(task)
+    assert messages, "a source turn must still see what the thread was about"
+    assert {"user", "assistant"} <= {message.role for message in messages}
+    assert any("Сравни два договора" in message.content for message in messages)
+
+
+def test_a_long_prior_answer_does_not_erase_the_thread() -> None:
+    """One oversized answer must not leave the writer with an empty history (I5)."""
+    turns = (
+        DialogTurn(thread_id="th1", role="user", content="Разбери договор поставки.", seq=0),
+        DialogTurn(thread_id="th1", role="assistant", content="X" * 5_000, seq=1),
+        DialogTurn(thread_id="th1", role="user", content="Теперь про штрафы.", seq=2),
+    )
+    task = FormatterInput(
+        task_id="t1",
+        context_packet=_packet(user_text="Теперь про штрафы."),
+        worker_summary="Штраф — 0,1% за день.",
+        dialog_window=DialogTurnWindow(thread_id="th1", turns=turns),
+    )
+    messages = build_formatter_dialog_messages(task)
+    assert messages
+    assert all(message.role == "user" for message in messages)
+    assert any("Разбери договор поставки" in message.content for message in messages)
+    assert all("…" not in message.content for message in messages), "I5: no mid-message cut"
 
 
 def test_content_transform_uses_prior_answer_as_target_and_drops_hints() -> None:
@@ -297,9 +353,28 @@ def test_social_synthesis_strips_assistant_clarification_agendas() -> None:
     )
     payload = build_formatter_user_payload(task)
     assert payload["style_hint"] == "social_reply"
-    dialog = str(payload.get("dialog_history", ""))
-    assert "нет информации о вашем имени" not in dialog
-    assert "обращайся ко мне мой хозяин" in dialog
+    messages = build_formatter_dialog_messages(task)
+    # Прежний ответ-уточнение ассистента не становится задачей этого хода (055).
+    assert messages
+    assert {message.role for message in messages} == {"user"}
+    assert all("нет информации о вашем имени" not in message.content for message in messages)
+    assert any("обращайся ко мне мой хозяин" in message.content for message in messages)
     facts = str(payload.get("user_facts", ""))
     assert "мой хозяин" in facts
     assert "законодательству" not in facts
+
+
+def test_phatic_opening_reaches_the_payload_only_for_a_phatic_turn() -> None:
+    """The thread fact is a server value: present for small talk, absent elsewhere."""
+    social = FormatterInput(
+        task_id="t1",
+        context_packet=_packet(task_kind="social_conversation"),
+        phatic_opening="prior",
+    )
+    assert build_formatter_user_payload(social)["phatic_opening"] == "prior"
+
+    knowledge = FormatterInput(task_id="t1", context_packet=_packet(), phatic_opening="prior")
+    assert "phatic_opening" not in build_formatter_user_payload(knowledge)
+
+    unknown = FormatterInput(task_id="t1", context_packet=_packet(task_kind="social_conversation"))
+    assert "phatic_opening" not in build_formatter_user_payload(unknown)

@@ -7,10 +7,16 @@ from __future__ import annotations
 import json
 import re
 
+from typing import Literal
+
+from pydantic import ValidationError
+
 from palatium_ai.application.agents.researcher.config import SUMMARY_MAX_CHARS
 from palatium_ai.application.tools.mcp import MCPToolCallOutcome
+from palatium_ai.core.logging import get_logger
 from palatium_ai.core.logging.redact import redact_text
-from palatium_ai.domain.agents.researcher import ResearcherInput, ResearcherOutput
+from palatium_ai.core.prompting.fences import close_marker, header_prefix
+from palatium_ai.domain.agents.researcher import ResearcherFinding, ResearcherInput, ResearcherOutput
 from palatium_ai.domain.llm.json_codec import LLMJSONError, loads_llm_json
 from palatium_ai.domain.mcp.platform_schemas import (
     PlatformReadAttachmentOutput,
@@ -20,6 +26,8 @@ from palatium_ai.domain.memory.tool_output import (
     compress_worker_context,
     wrap_untrusted_tool_output,
 )
+
+logger = get_logger(__name__)
 
 FAILURE_PLACEHOLDER_SUMMARY = "(no output)"
 
@@ -62,8 +70,8 @@ def decode_researcher_input(input_context: dict[str, str]) -> ResearcherInput:
 def parse_researcher_output(raw_content: str) -> ResearcherOutput:
     """Parse LLM JSON into ResearcherOutput with hardening against malformed values.
 
-    Freeform / non-object payloads (reason_only text tasks that ignore
-    ``response_format=json_object``) degrade to a summary envelope instead of
+    Freeform / non-object payloads (a reason_only text task whose model answers prose
+    even under a strict schema) degrade to a summary envelope instead of
     killing the turn with ``Researcher JSON must be an object`` (030.8).
 
     When the codec fails but the text is still a worker envelope, lift
@@ -111,7 +119,38 @@ def parse_researcher_output(raw_content: str) -> ResearcherOutput:
         summary=summary,
         confidence=confidence,
         sources_used=sources,
+        findings=_parse_findings(payload.get("findings")),
     )
+
+
+#: One answer cannot propose more claims than this; the cap is a budget, not a judgement.
+_MAX_PARSED_FINDINGS = 40
+
+
+def _parse_findings(raw: object) -> tuple[ResearcherFinding, ...]:
+    """Salvage well-formed claims from the model payload, drop the rest (030.8).
+
+    A malformed entry is *skipped*, not repaired: inventing a quote on the model's behalf is the
+    hallucination this whole path exists to catch. Verification against the source text happens
+    later (``evidence_measure``) — the parser has no text and must not pretend to check.
+    """
+    if not isinstance(raw, list):
+        return ()
+    findings: list[ResearcherFinding] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        claim = item.get("claim")
+        quote = item.get("quote")
+        if not isinstance(claim, str) or not isinstance(quote, str):
+            continue
+        try:
+            findings.append(ResearcherFinding(claim=claim.strip(), quote=quote.strip()))
+        except ValueError:
+            continue
+        if len(findings) >= _MAX_PARSED_FINDINGS:
+            break
+    return tuple(findings)
 
 
 _ENVELOPE_RECOVERED_CONFIDENCE = 0.7
@@ -248,6 +287,19 @@ def parse_read_attachment_output(raw: str) -> PlatformReadAttachmentOutput | Non
         return None
     try:
         return PlatformReadAttachmentOutput.model_validate(payload)
+    except ValidationError as exc:
+        # A payload that announces the frozen envelope but no longer validates is contract drift.
+        # Degrading quietly here is how I1 measurement vanished for a whole release: every live
+        # read carried ``"ocr_engine": null``, validation failed, no attachment id was lifted and
+        # 155/155 successes were logged "unmeasured" (H0 audit T7). Field locations only — values
+        # may hold document text (040/060).
+        invalid_fields = sorted({str(error["loc"][0]) for error in exc.errors() if error["loc"]})
+        logger.warning(
+            "read_attachment.envelope_invalid",
+            fields=invalid_fields,
+            error_count=exc.error_count(),
+        )
+        return None
     except Exception:  # noqa: BLE001  # malformed tool JSON degrades to raw fence path
         return None
 
@@ -266,8 +318,8 @@ def unwrap_read_attachment_text(raw: str) -> str:
     return strip_untrusted_tool_output(_strip_attachment_markers(fence)).strip()
 
 
-_ATTACHMENT_OPEN = re.compile(r"<<<ATTACHMENT:[^\n>]*>>>\s*", re.MULTILINE)
-_ATTACHMENT_CLOSE = re.compile(r"\s*<<<END_ATTACHMENT>>>", re.MULTILINE)
+_ATTACHMENT_OPEN = re.compile(re.escape(header_prefix("attachment")) + r"[^\n>]*>>>\s*", re.MULTILINE)
+_ATTACHMENT_CLOSE = re.compile(r"\s*" + re.escape(close_marker("attachment")), re.MULTILINE)
 
 
 def _strip_attachment_markers(text: str) -> str:
@@ -304,6 +356,24 @@ def mcp_payload_is_empty(raw: str) -> bool:
     except Exception:  # noqa: BLE001  # malformed search envelope is not evidence
         return False
     return typed.hit_count == 0
+
+
+def mcp_payload_empty_kind(raw: str) -> Literal["no_hits", "empty_corpus"] | None:
+    """Classify an empty search envelope: nothing matched, or nothing is loaded.
+
+    ``None`` when the payload is not empty (and therefore not a question about the corpus).
+    The two empty states need different words to the user: a miss is "rephrase / attach a
+    file", an empty corpus is "there is nothing here yet". The flag is a boolean by
+    construction — the handler never sends a count of the scope, so this classifier cannot
+    accidentally learn one.
+    """
+    if not mcp_payload_is_empty(raw):
+        return None
+    try:
+        typed = PlatformSearchKnowledgeOutput.model_validate_json(raw.strip())
+    except Exception:  # noqa: BLE001  # unparseable envelope degrades to the plain miss
+        return "no_hits"
+    return "empty_corpus" if typed.corpus_documents is False else "no_hits"
 
 
 def summarize_mcp_content(

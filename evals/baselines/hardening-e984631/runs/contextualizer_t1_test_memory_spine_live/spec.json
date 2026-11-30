@@ -1,0 +1,40 @@
+{
+  "suite_id": "contextualizer",
+  "repo_root": "D:\\project\\palatium-ai",
+  "baseline_ref": "e9846315b08a8b3e20828352d9cce6b1c6f31096",
+  "prompt_path": "src/palatium_ai/application/agents/context_enricher/continuation/prompts.py",
+  "prompt_names": [
+    "CONTEXTUALIZER_SYSTEM_PROMPT"
+  ],
+  "witness_expected": [
+    "Boundaries: use only dialog history, durable memory hints, and the user message;\nhas_attachment_context=true means this turn carries fenced user uploads — a referent\nsource for the user's own words, never \"missing\".\n\n# TASK\nOutcome: a self-"
+  ],
+  "witness_forbidden": [
+    "Author of rewritten_query: the USER. It is their request restated — never the assistant's\nreply. No apology, no self-assessment of what the assistant said or failed to do, no offer\nof help, no question asked on the assistant's behalf (\"Чем "
+  ],
+  "system_expected": [
+    "Boundaries: use only dialog history, durable memory hints, and the user message;\nhas_attachment_context=true means this turn carries fenced user uploads — a referent\nsource for the user's own words, never \"missing\".\n\n# TASK\nOutcome: a self-"
+  ],
+  "system_forbidden": [
+    "Author of rewritten_query: the USER. It is their request restated — never the assistant's\nreply. No apology, no self-assessment of what the assistant said or failed to do, no offer\nof help, no question asked on the assistant's behalf (\"Чем "
+  ],
+  "generator_provider": "gateway",
+  "judge_provider": "qwen",
+  "generator_model": "tier-small",
+  "judge_model": "qwen-turbo",
+  "direct_model": "generative-model",
+  "ceiling_usd": 2.0,
+  "prices": {
+    "tier-small": {
+      "input_per_token": 1.5e-07,
+      "output_per_token": 6e-07,
+      "source": "tier_registry"
+    }
+  },
+  "call_log": "D:\\project\\palatium-ai\\evals\\baselines\\hardening-e984631\\runs\\contextualizer_t1_test_memory_spine_live\\calls.jsonl",
+  "summary_path": "D:\\project\\palatium-ai\\evals\\baselines\\hardening-e984631\\runs\\contextualizer_t1_test_memory_spine_live\\summary.json",
+  "prompt_source": "ref",
+  "prompt_sha256": "e94ad5dace84b7dc7db51fcea7ba1ed19c5443d89ad27196e087e6e7b35ffb3b",
+  "raw_sink": "D:\\project\\palatium-ai\\evals\\baselines\\hardening-e984631\\runs\\contextualizer_t1_test_memory_spine_live\\responses.jsonl",
+  "gateway_version": "1.103.0"
+}

@@ -17,6 +17,7 @@ from palatium_ai.application.tools.mcp import MCPToolCallParams
 from palatium_ai.core.exceptions import ToolNotAllowedError
 from palatium_ai.core.logging.context import trace_id_var, turn_id_var
 from palatium_ai.core.observability.audit import get_audit_logger
+from palatium_ai.core.observability.gen_ai import tool_span
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
 from palatium_ai.domain.mcp.tool_policy import is_tool_invocation_allowed
@@ -71,26 +72,29 @@ class ToolExecutor:
             server_name=server_name,
             mcp_tool_name=mcp_tool_name,
         ):
-            logger.warning(
-                "tool.rbac.denied",
-                tool_name=tool_name,
-                server_name=server_name,
-                mcp_tool_name=mcp_tool_name,
-                agent=self._config.name,
-                allowed_tools=sorted(self._allowed),
-                **correlation,
-            )
-            await _write_audit_event(
-                conversation_id=conversation_id,
-                event="permission_denied",
-                metadata={
-                    "agent": self._config.name,
-                    "tool_name": tool_name,
-                    "server_name": server_name or "",
-                    "mcp_tool_name": mcp_tool_name or "",
+            # SPEC-006 §5: a denied call gets a span too — otherwise the only trace of a
+            # refusal is a log line, and the tool tree shows calls that never happened.
+            with tool_span(tool_name=tool_name, mcp_server=server_name or "", rbac_decision="deny"):
+                logger.warning(
+                    "tool.rbac.denied",
+                    tool_name=tool_name,
+                    server_name=server_name,
+                    mcp_tool_name=mcp_tool_name,
+                    agent=self._config.name,
+                    allowed_tools=sorted(self._allowed),
                     **correlation,
-                },
-            )
+                )
+                await _write_audit_event(
+                    conversation_id=conversation_id,
+                    event="permission_denied",
+                    metadata={
+                        "agent": self._config.name,
+                        "tool_name": tool_name,
+                        "server_name": server_name or "",
+                        "mcp_tool_name": mcp_tool_name or "",
+                        **correlation,
+                    },
+                )
             agent_metrics.record_rbac_denied(self._config.role, tool_name)
             return ToolRbacDenied(
                 tool_name=tool_name,
@@ -120,23 +124,24 @@ class ToolExecutor:
             },
         )
         started = time.perf_counter()
-        try:
-            result = await handler(params)
-        except Exception:
+        with tool_span(tool_name=tool_name, mcp_server=server_name or "", rbac_decision="allow"):
+            try:
+                result = await handler(params)
+            except Exception:
+                agent_metrics.record_tool_call(
+                    agent_type=self._config.role,
+                    tool_name=tool_name,
+                    outcome="error",
+                    duration_seconds=time.perf_counter() - started,
+                )
+                raise
             agent_metrics.record_tool_call(
                 agent_type=self._config.role,
                 tool_name=tool_name,
-                outcome="error",
+                outcome="success",
                 duration_seconds=time.perf_counter() - started,
             )
-            raise
-        agent_metrics.record_tool_call(
-            agent_type=self._config.role,
-            tool_name=tool_name,
-            outcome="success",
-            duration_seconds=time.perf_counter() - started,
-        )
-        return result
+            return result
 
     @traceable(name="tool_executor.execute")
     async def execute(

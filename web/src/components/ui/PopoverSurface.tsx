@@ -8,6 +8,8 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { eventInsideNode } from '../../lib/domPath';
+import { useOverlayLayer } from '../../lib/overlayLayer';
 import { useAnchoredPanel, type PopoverAlign, type PopoverSide } from './useAnchoredPopover';
 
 export type PopoverSurfaceProps = {
@@ -77,6 +79,9 @@ export function PopoverSurface({
   children,
 }: PopoverSurfaceProps) {
   const nodeRef = useRef<HTMLElement | null>(null);
+  // Слой виджета (shadow root) или `document.body` в light-DOM приложении:
+  // панель обязана иметь те же стили, что и интерфейс, из которого её открыли.
+  const overlay = useOverlayLayer();
   const panelRef = useAnchoredPanel({
     open,
     rootRef,
@@ -108,13 +113,17 @@ export function PopoverSurface({
 
   useEffect(() => {
     if (!open) return;
-    const isInside = (node: Node) => {
-      if (nodeRef.current?.contains(node)) return true;
-      if (rootRef.current?.contains(node)) return true;
-      return (keepOpenRefs ?? []).some(ref => ref.current?.contains(node));
-    };
+    /*
+     * `composedPath`, а не `event.target`: для узлов внутри shadow root браузер
+     * ретаргетит target на хост, и `contains(host)` отвечал «снаружи» — меню
+     * закрывалось от клика по самому себе.
+     */
     const onPointerDown = (event: MouseEvent) => {
-      if (!isInside(event.target as Node)) onDismiss();
+      const inside =
+        eventInsideNode(event, nodeRef.current) ||
+        eventInsideNode(event, rootRef.current) ||
+        (keepOpenRefs ?? []).some(ref => eventInsideNode(event, ref.current));
+      if (!inside) onDismiss();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
@@ -145,6 +154,6 @@ export function PopoverSurface({
     >
       {children}
     </Surface>,
-    document.body
+    overlay
   );
 }

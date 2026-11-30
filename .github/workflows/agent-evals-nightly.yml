@@ -114,6 +114,19 @@ jobs:
             uv run python scripts/run_w9_product_evals.py --mode live_full --suite all --live-judge --skip-baseline-assert
           fi
 
+      - name: Voice liveness (ADR 0020)
+        if: steps.mode.outputs.value == 'live_smoke' || steps.mode.outputs.value == 'live_full'
+        env:
+          PALATIUM_LIVE_EVAL: "1"
+          PALATIUM_EVAL_LIVE_JUDGE: "1"
+          PALATIUM_EVAL_JUDGE_PROVIDER: ${{ secrets.PALATIUM_EVAL_JUDGE_PROVIDER }}
+          PALATIUM_EVAL_JUDGE_MODEL: ${{ secrets.PALATIUM_EVAL_JUDGE_MODEL }}
+          PALATIUM_EVAL_AGENT_PROVIDER: ${{ secrets.PALATIUM_EVAL_AGENT_PROVIDER }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        # Judge must differ from the generator; the eval itself fails fast when it does not.
+        run: uv run pytest tests/eval/test_voice_liveness.py tests/eval/test_voice_addressing_live.py -q -m llm_live
+
       - name: Upload nightly eval report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

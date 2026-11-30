@@ -93,4 +93,31 @@ describe('ThinkingIndicator', () => {
     expect(container.querySelector('.fade-in')).toBeNull();
     expect(container.querySelector('.thinking-indicator')).not.toBeNull();
   });
+
+  it('shows the lead caption instead of the generic phase caption', () => {
+    // A5: сервер уже знает, что понял; подпись «ищу» здесь менее информативна.
+    render(
+      <ThinkingIndicator
+        phase={{ state: 'searching', label: 'msg.pending.searching' }}
+        lead="Прочитаю вложение и соберу выводы"
+      />
+    );
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Прочитаю вложение и соберу выводы');
+    expect(status).not.toHaveTextContent(t('msg.pending.searching'));
+    // Орб по-прежнему следует за hop: меняется подпись, а не прогресс.
+    expect(document.querySelector('canvas')).not.toBeNull();
+  });
+
+  it('falls back to the phase caption when the lead is blank', () => {
+    render(
+      <ThinkingIndicator
+        phase={{ state: 'composing', label: 'msg.pending.composing' }}
+        lead="   "
+      />
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent(t('msg.pending.composing'));
+  });
 });

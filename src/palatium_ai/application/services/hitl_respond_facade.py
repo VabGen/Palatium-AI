@@ -54,23 +54,57 @@ def _is_off_graph_tool_task(task_id: str) -> bool:
 
 
 _OFF_GRAPH_DEFAULT_SUMMARY: tuple[tuple[str, str], ...] = (
-    ("att-analyze-", "Анализ вложения завершён (пустой summary)."),
-    ("att-index-", "Вложение проиндексировано в базу знаний."),
-    ("att-restore-", "Вложение восстановлено из карантина."),
-    ("mem-save-", "Запись сохранена в память."),
-    ("mem-forget-", "Запись удалена из памяти."),
-    ("mem-clear-", "Память очищена."),
-    ("mem-verify-", "Верификация записи памяти завершена."),
-    ("skill-manage-", "Управление навыком завершено."),
-    ("mem-extract-", "Извлечение из диалога поставлено в очередь."),
+    ("att-analyze-", "off_graph_attachment_analysis_empty"),
+    ("att-index-", "off_graph_attachment_indexed"),
+    ("att-restore-", "off_graph_attachment_restored"),
+    ("mem-save-", "off_graph_memory_saved"),
+    ("mem-forget-", "off_graph_memory_forgotten"),
+    ("mem-clear-", "off_graph_memory_cleared"),
+    ("mem-verify-", "off_graph_memory_verified"),
+    ("skill-manage-", "off_graph_skill_managed"),
+    ("mem-extract-", "off_graph_memory_extraction_queued"),
 )
 
 
-def _default_off_graph_summary(task_id: str) -> str | None:
-    for prefix, text in _OFF_GRAPH_DEFAULT_SUMMARY:
+def _off_graph_summary_code(task_id: str) -> str | None:
+    for prefix, code in _OFF_GRAPH_DEFAULT_SUMMARY:
         if task_id.startswith(prefix):
-            return text
+            return code
     return None
+
+
+def _render_summary_code(
+    code: str,
+    *,
+    locale: str,
+    params: dict[str, object] | None = None,
+    prose_hint: str = "",
+) -> str:
+    """Localize a summary code, formatting it with data the payload already carries.
+
+    ``prose_hint`` is the card's own text: when the sticky locale is ``und`` (no session
+    record) the script of the question the user just answered is still a real signal, and it
+    is the same rule ``HitlCopyPolicy`` applies to card chrome — never a hardcoded language.
+
+    A placeholder the payload does not supply returns ``""``: the caller then falls back to
+    the code for the task prefix. Substituting a guessed value would be worse than a shorter,
+    truthful sentence — the same fail-closed rule the copy registry follows everywhere.
+    """
+    from palatium_ai.application.agents.formatter.messages import localized_message
+
+    template = localized_message(locale, code, user_text=prose_hint)
+    if not template:
+        return ""
+    if "{" not in template:
+        return template
+    if not params:
+        # A template with a slot and no data for it: printing ``{skill}`` is worse than the
+        # shorter prefix default, and guessing a value is worse than both.
+        return ""
+    try:
+        return template.format_map(params)
+    except KeyError, IndexError, ValueError:
+        return ""
 
 
 def _formatter_from_off_graph_payload(
@@ -78,11 +112,35 @@ def _formatter_from_off_graph_payload(
     task_id: str,
     payload: dict[str, object] | None,
     locale: str = "und",
+    prose_hint: str = "",
 ) -> FormatterTaskResult | None:
-    """Map off-graph mutation payload into a chat document (analyze summary, etc.)."""
+    """Map off-graph mutation payload into a chat document (analyze summary, etc.).
+
+    Three sources, in strict order, because a side effect that already happened owes an
+    answer and the *kind* of text decides who may write it:
+
+    1. ``summary`` — data the service measured (an analysis, a document excerpt). Rendered
+       verbatim; replacing measured content with chrome would hide the result.
+    2. ``summary_code`` (+ optional ``summary_params``) — chrome for a closed outcome. The
+       service names the fact, the registry owns the sentence, so a Russian turn gets Russian.
+    3. the task-prefix default — the card was approved but the service said nothing.
+    """
     if not payload:
         return None
-    summary = str(payload.get("summary", "")).strip() or (_default_off_graph_summary(task_id) or "")
+    summary = str(payload.get("summary", "")).strip()
+    if not summary:
+        code = str(payload.get("summary_code", "")).strip()
+        params = payload.get("summary_params")
+        if code:
+            summary = _render_summary_code(
+                code,
+                locale=locale,
+                params=params if isinstance(params, dict) else None,
+                prose_hint=prose_hint,
+            )
+    if not summary:
+        default_code = _off_graph_summary_code(task_id)
+        summary = _render_summary_code(default_code, locale=locale, prose_hint=prose_hint) if default_code else ""
     if not summary:
         return None
 
@@ -107,6 +165,23 @@ def _formatter_from_off_graph_payload(
     )
 
 
+class HitlPendingMutationUnavailableError(RuntimeError):
+    """An approved off-graph mutation has no configured service to execute it.
+
+    Raised *before* ``resolve``, so the card stays pending: resolving consumes the one-time
+    nonce and flips the status, and a card that reads "approved" while nothing was written is
+    a silent failure. The operator sees a 503 with this message and the user can retry the
+    same button once the service is wired.
+    """
+
+    def __init__(self, task_id: str) -> None:
+        super().__init__(
+            f"pending mutation for task {task_id!r} has no configured service; "
+            "the approval was not applied and the card is still pending"
+        )
+        self.task_id = task_id
+
+
 class HitlRespondOutcome(BaseModel):
     """Resolve result plus optional resumed formatter output and its diff.
 
@@ -114,6 +189,10 @@ class HitlRespondOutcome(BaseModel):
     ``result`` frame: the diff is a turn fact, not part of the agent contract (030). A
     client that swaps the document on resume can therefore paint the marks immediately
     instead of waiting for a hydrate.
+
+    ``response_shape`` rides here for the same reason (C2b): the resumed answer is a new
+    answer body, and the artifact affordance must judge it by the form the server declared
+    rather than by block mass alone.
     """
 
     model_config = {"frozen": True}
@@ -121,6 +200,7 @@ class HitlRespondOutcome(BaseModel):
     resolve: HITLResolveResult
     resumed: FormatterTaskResult | None = None
     revision: DocumentRevision | None = None
+    response_shape: str | None = None
 
 
 class HitlRespondFacade:
@@ -165,6 +245,9 @@ class HitlRespondFacade:
         acting_manager: bool = False,
     ) -> HitlRespondOutcome:
         """Resolve card and optionally resume the graph."""
+        # Fail closed *before* resolve: resolving consumes the nonce and closes the card, so a
+        # missing mutation service after that point is indistinguishable from success.
+        await self._assert_pending_mutation_available(card_id=card_id, body=body)
         if escalated:
             resolve = await self._hitl.resolve_escalated(card_id, body, actor_subject=actor_subject)
         else:
@@ -185,7 +268,40 @@ class HitlRespondFacade:
         )
         if resumed is None:
             return HitlRespondOutcome(resolve=resolve)
-        return HitlRespondOutcome(resolve=resolve, resumed=resumed.result, revision=resumed.revision)
+        return HitlRespondOutcome(
+            resolve=resolve,
+            resumed=resumed.result,
+            revision=resumed.revision,
+            response_shape=resumed.response_shape,
+        )
+
+    async def _assert_pending_mutation_available(
+        self,
+        *,
+        card_id: str,
+        body: HITLResolveRequest,
+    ) -> None:
+        """Refuse an approve whose off-graph mutation has no service wired.
+
+        Called before ``resolve`` on purpose: that call consumes the one-time nonce and
+        marks the card resolved, so checking afterwards would produce a card that reads
+        "approved" while no side effect ran (the silent success this guards against).
+        Only approve is gated — reject writes nothing, and its missing ``discard_pending``
+        merely leaves a payload to expire on its TTL.
+        """
+        if body.action_id != "approve":
+            return
+        card = await self._hitl.get_card(card_id)
+        if card is None or card.purpose != "mcp_tool_approval":
+            return  # resolve() raises its own not-found / purpose contract
+        if card.status not in {"pending", "escalated"}:
+            return  # replay or conflict: resolve() already has the final answer
+        if not _is_off_graph_tool_task(card.task_id):
+            return  # graph resume path owns its failure handling
+        service = self._pending_mutation_service(card.task_id)
+        if service is None or getattr(service, "execute_after_approval", None) is None:
+            agent_metrics.record_hitl_deny("pending_mutation_unavailable")
+            raise HitlPendingMutationUnavailableError(card.task_id)
 
     async def _resume_after_resolve(
         self,
@@ -305,12 +421,13 @@ class HitlRespondFacade:
                     locale = await resolve_thread_response_locale(
                         self._session_service,
                         thread_id=card.thread_id,
-                        fallback_text=str((payload or {}).get("summary", "")),
+                        fallback_text=str((payload or {}).get("summary", "")) or card.title,
                     )
                     formatted = _formatter_from_off_graph_payload(
                         task_id=card.task_id,
                         payload=payload,
                         locale=locale,
+                        prose_hint=card.title,
                     )
                     return FinalizedTurn(result=formatted) if formatted is not None else None
                 return None
@@ -360,6 +477,7 @@ class HitlRespondFacade:
                 user_id=resume_user_id,
                 org_id=resume_org_id,
                 is_admin=is_admin,
+                feedback=body.feedback,
             )
         if body.action_id == "approve":
             await self._intent.acknowledge_quality_approve(
@@ -393,6 +511,7 @@ __all__ = [
     "HitlCardGoneError",
     "HitlCardNotFoundError",
     "HitlInvalidActionError",
+    "HitlPendingMutationUnavailableError",
     "HitlRespondFacade",
     "HitlRespondOutcome",
     "KillSwitchEngagedError",

@@ -13,7 +13,27 @@ from __future__ import annotations
 
 import json
 
+from typing import ClassVar, Final
+
 from pydantic import BaseModel, Field
+
+#: Machine reason (closed vocabulary) for a client scope that contradicts the caller's
+#: identity. It is safe as an API ``detail`` and as a metric/audit value: the user-facing
+#: sentence lives in the client catalog (F28, same rule as ``empty_turn_text``).
+MEMORY_SCOPE_DENIED: Final = "memory_scope_denied"
+
+
+class MemoryScopeDeniedError(ValueError):
+    """A client-supplied ``scope_id`` does not match the authenticated principal (020).
+
+    Subclasses ``ValueError`` so every existing caller keeps catching the same type, but
+    the *kind* is typed: the API layer derives ``403`` from this class instead of matching
+    English prose in the message (F28). ``str(exc)`` remains the operator's reason — it is
+    logged and never becomes the person's sentence; the client maps ``code`` to catalog
+    copy.
+    """
+
+    code: ClassVar[str] = MEMORY_SCOPE_DENIED
 
 
 class MemoryNamespaceBinding(BaseModel):
@@ -52,7 +72,11 @@ class MemoryNamespacePolicy:
         org_id: str | None,
         thread_id: str,
     ) -> MemoryNamespaceBinding:
-        """Return bound scope or raise ValueError on ownership mismatch."""
+        """Return bound scope or raise on an ownership mismatch.
+
+        Denials raise :class:`MemoryScopeDeniedError` (``403`` at the API boundary);
+        malformed requests stay plain ``ValueError`` (``400``).
+        """
         kind = namespace_kind.strip().lower()
         if kind not in MemoryNamespacePolicy._VALID_KINDS:
             msg = "namespace_kind must be thread|user|org"
@@ -68,7 +92,7 @@ class MemoryNamespacePolicy:
         if kind == "user":
             if requested and requested != owner:
                 msg = "scope_id must match authenticated user"
-                raise ValueError(msg)
+                raise MemoryScopeDeniedError(msg)
             return MemoryNamespaceBinding(namespace_kind=kind, scope_id=owner)
 
         if kind == "thread":
@@ -77,17 +101,17 @@ class MemoryNamespacePolicy:
                 raise ValueError(msg)
             if requested and requested != thread:
                 msg = "scope_id must match thread_id"
-                raise ValueError(msg)
+                raise MemoryScopeDeniedError(msg)
             return MemoryNamespaceBinding(namespace_kind=kind, scope_id=thread)
 
         # org
         tenant = (org_id or "").strip()
         if not tenant:
             msg = "org namespace requires authenticated org_id"
-            raise ValueError(msg)
+            raise MemoryScopeDeniedError(msg)
         if requested and requested != tenant:
             msg = "scope_id must match authenticated org"
-            raise ValueError(msg)
+            raise MemoryScopeDeniedError(msg)
         return MemoryNamespaceBinding(namespace_kind=kind, scope_id=tenant)
 
     @staticmethod

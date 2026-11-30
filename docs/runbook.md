@@ -795,6 +795,18 @@ worker + critic + formatter) — 2.0, `reason_only` — 1.6. Без масшта
 completion у провайдера (tier/сеть), ретраев не было. Без этого сигнала оба
 случая в логе выглядят одинаково: успешный ход пишет только финальный `200`.
 
+Строка пишется и **последней** попыткой (`retrying=False`, `attempt=max_retries`),
+поэтому агент с одной попыткой больше не оставляет пустого следа: красный ход
+всегда имеет `error_type`. Сообщение об ошибке тоже называет тип
+(`LLM call failed after 1 attempts: TimeoutError: <no message>`) — таймаут
+провайдера сериализуется пустой строкой, и без типа в логе виден только голый
+суффикс после двоеточия и `duration_ms`. Холодный гейтвей на первом реальном ходе
+20.11.2026 занял ровно 10 s и уперся в прежний потолок классификатора; теперь
+классификатору отдан весь бюджет хода (20 s), см. `intent_classifier/config.py`.
+Прогрев до первого пользовательского хода — `make test-tier` (одна реальная
+completion через гейтвей): ход больше не деградирует, но холодный вызов
+всё равно кто-то оплатит временем, и лучше это сделать до пользователя.
+
 ### 3.17c. ClamAV `freshclam` → HTTP 403 / 429 от CDN
 
 **Симптом:** `403`/`429`, cool-down до timestamp в `/var/log/clamav/freshclam.log`,
@@ -1296,6 +1308,125 @@ Get-Content scripts\.dev\logs\mcp-gateway-edms.stderr.log -Tail 50
 > Имена файлов — `scripts/.dev/logs/<service>.{stdout,stderr}.log`
 > (см. `scripts/dev-up.ps1`). Готовые обёртки: `palatium-logs-api`,
 > `palatium-logs-all`.
+
+### 7.1. Audit chain (`audit-chain.log`)
+
+```powershell
+# Проверка целостности: 0 = цепочка валидна, 1 = есть повреждения, 2 = IO/конфиг
+uv run python scripts/verify_audit_chain.py
+uv run python scripts/verify_audit_chain.py --file .cursor/logs/audit-chain.log
+```
+
+Один файл — **один формат**. Формула живёт в продукте (`core/observability/audit.py`), хук
+(`.cursor/hooks/lib/audit_chain.py`) её повторяет, потому что запускается
+`uv run --no-project` и не должен зависеть от окружения проекта. Совпадение проверяется
+`uv run python scripts/check_hooks_health.py` (строка
+`parity hook audit chain_hash == core/observability/audit.py`) и
+`tests/unit/test_audit_chain_hook_parity.py`: продуктовый верификатор обязан принимать
+цепочку, которую целиком записал хук.
+
+Если цепочка «красная» с `chain break` / `hash mismatch`:
+
+- ошибки только в старой части файла — это последствия прежней расходящейся формулы (до
+  2026-11-19 хук считал `sha256(prev + sha256(sorted_json))`). Новые записи ошибок не
+  добавляют; лечится **отсечением** цепочки, а не правкой истории;
+- отсечение: переименовать горячий файл (`audit-chain.log` →
+  `audit-chain.log.pre-canonical-<YYYYMMDD>`), новый файл начнётся с `genesis`. Переименование,
+  а не удаление: старые записи остаются на диске как есть. Середину цепочки удалять нельзя
+  (ADR 0002: `rotate hot → cold + verify`, hard-delete mid-chain запрещён);
+- `CHAIN-CORRUPTED-…` в `previous_hash` означает, что хвост не разобрался (краш посреди
+  записи или подмена). Genesis при этом **не** сбрасывается намеренно — иначе повреждение
+  стало бы невидимым.
+
+Путь берётся из `AUDIT_LOG_FILE` (как в продукте); без переменной — `.cursor/logs/audit-chain.log`.
+
+### 7.2. Ротация hot → cold (`RETENTION_AUDIT_HOT_DAYS`)
+
+Горячий файл растёт монотонно, поэтому записи старше окна уезжают в холодный файл
+(`artifacts` не нужен: по умолчанию `<каталог горячего>/archive/`). Ротация ничего не удаляет
+и не переписывает: префикс переносится байт-в-байт, суффикс остаётся байт-в-байт.
+
+```powershell
+# 1. План: файлы не трогаются, печатаются rotate_records / keep_records / anchor_hash
+uv run python scripts/rotate_audit_chain.py --dry-run
+
+# 2. Применение (холодный файл пишется и fsync-ится ДО замены горячего)
+uv run python scripts/rotate_audit_chain.py --apply
+
+# 3. Проверка стыка: холодный — от genesis, горячий — от последней холодной записи
+uv run python scripts/verify_audit_chain.py --file <cold> --anchor-file <cold>
+uv run python scripts/verify_audit_chain.py --file <hot>  --anchor-file <cold>
+
+# 4. Инвентарь холодных файлов (report_only; флаг past_retention — для ops, не для удаления)
+uv run python scripts/rotate_audit_chain.py --list-cold
+```
+
+Правила, которые скрипт не нарушает:
+
+- **повреждённую цепочку не ротируют**: сначала `verify_audit_chain.py`, потом ротация —
+  иначе повреждение «уедет» в холодный файл и исчезнет из ежедневной проверки;
+- **горячий файл никогда не становится пустым**: последняя запись остаётся, иначе следующая
+  запись началась бы с `genesis` и стык потерялся бы. Поэтому ротация требует ≥ 2 записей;
+- **граница проверяется якорем**, а не перепиской хэшей: первая запись горячего файла уже
+  ссылается на последнюю холодную. Без `--anchor-file` верификатор покажет `chain break` на
+  первой строке — это ожидаемо, а не подделка;
+- **имя холодного файла фиксирует момент** (`audit-chain.<YYYYMMDDTHHMMSSZ>.cold.log`),
+  поэтому два прогона не перезапишут один файл; если имя уже занято — скрипт откажется;
+- **удаление холодных файлов — операция ops** по сроку хранения (7 лет, 040), не автоматика:
+  retention-класс `audit_chain` — `report_only`.
+
+Если `--apply` упал между записью холодного и заменой горячего, на диске остаются оба файла
+(надмножество записей): горячий ещё целый, холодный уже содержит префикс. Повторный прогон
+откажется из-за существующего холодного файла — сверьте `verify_audit_chain.py` по обоим
+файлам и удалите/переименуйте лишний холодный файл вручную, не трогая записи.
+
+### 7.3. Санация истории диалогов (выкатка SPEC-003)
+
+Одноразовая операция над продовыми тредами; реестр — `scripts/history_sanitation_registry.json`
+(точные строки, пустой реестр — валидное состояние, структурные `<<<…>>>` удаляются всегда).
+
+```powershell
+# 1. План по конкретному треду (ничего не пишет). Из отчёта скопируйте registry_sha256.
+uv run python scripts/clean_thread_history.py --dry-run --thread-id <ID>
+
+# 2. Бэкап текста + адресное удаление (audit-событие dialog_history.sanitized — только числа).
+#    --thread-id обязателен: канарейка — один тред. --expected-registry-sha256 — отпечаток
+#    из шага 1 для того же скоупа; без него --apply отказывается (код 2).
+uv run python scripts/clean_thread_history.py --apply --thread-id <ID> --expected-registry-sha256 <sha из шага 1>
+
+# 3. Гейт выкатки: код 0 только если просмотрены ВСЕ треды и удалять нечего
+uv run python scripts/clean_thread_history.py --verify-clean --all-threads
+```
+
+Перед первым обращением к базе скрипт печатает цель в `stderr`:
+`clean_thread_history: цель — <user>@<host>:<port>/<db> (schema=<schema>)`. Пароль в эту строку
+не попадает. Сверить цель обязательно **до** `--apply`: отчёт и audit-событие по SPEC-003 несут
+только числа, поэтому прогон на одноразовой базе и на проде выглядят одинаково.
+
+Массовый прогон без `--thread-id` возможен только с явным `--allow-mass-apply`. Шаги
+повторяются по каждому треду канарейки; `--verify-clean` без `--all-threads` упирается в
+`--limit-threads` и возвращает код 3, а не «чисто».
+
+Порядок обязателен: **санация → `--verify-clean` → включение строгого чтения истории**
+(SPEC-003 §11 Q2). `--verify-clean` при упёршемся `--limit-threads` возвращает ошибку и печатает
+причину: «не нашли» при неполном скане ничего не доказывает. Текст реплик не попадает ни в
+отчёт, ни в audit: отчёт описывает реплики `seq`/`role`/`reason`/`chars`.
+
+Коды возврата — часть контракта автоматики (не смешивайте их в скриптах выкатки):
+
+| Код | Значение | Что делать |
+| --- | --- | --- |
+| 0 | операция выполнена; для `--verify-clean` — полный скан и удалять нечего | включить строгое чтение истории |
+| 2 | невалидный конфиг: реестр не парсится/не найден, неполный план, битый аргумент | править реестр/аргументы; повтор не поможет |
+| 3 | операция не выполнена: база недоступна, запрос/бэкап/audit упал, скан урезан, `--verify-clean` нашёл план | разбирать окружение и данные; смотреть `stderr` |
+
+Пустой реестр — не ошибка: тогда удаляются только структурные `<<<…>>>`, а два других
+основания честно печатают нули. Если прод ожидает удаления «факт как реплика» и «тестовый
+промпт», строки вносит владелец (точные совпадения, с `why_not_pattern`) — эвристика запрещена.
+
+Лимит применяется к тредам, у которых есть реплики (по умолчанию 500). Если на проде тредов
+больше, передайте запас (`--limit-threads 100000`) в **обеих** командах `--dry-run`/`--verify-clean`:
+гейт с урезанным сканом намеренно возвращает 3 — доказать чистоту по части тредов нельзя.
 
 ---
 
@@ -2287,6 +2418,15 @@ ADR: [`adr/0002-global-retention-scheduler.md`](adr/0002-global-retention-schedu
 
 - Entrypoint: `uv run python -m palatium_ai.jobs.retention`
 - Default — **dry-run**. Destructive: `--execute` или `RETENTION_EXECUTE=true`.
+- Код возврата описывает **только ретенцию**. Счётчик подтверждения (`verified-reconfirm`)
+  печатается одним из трёх состояний: `due=N` (измерено), `suppressed (cohort<5)` (скрыто
+  из-за k-анонимности), `not measured (<причина>)` — прогон без БД, сбой запроса или упавший
+  прогон ретенции.
+  Сбой счётчика **не** делает прогон неуспешным: отчёт уже выполненного `--execute` — единственная
+  запись о том, что было сделано (лог `retention.reconfirm_not_measured`).
+- **Сбой класса**: прогон останавливается на нём (fail-closed), но отчёты завершённых классов
+  печатаются с заголовком `retention job (…, partial)` и exit `3`; в лог идёт тип исключения,
+  не текст (SQLAlchemy цитирует statement вместе с `user_id`).
 - Окна: `RETENTION_*` в `env/.env.example` §10b (и `env/.env`); SoT —
   `RetentionConfig` / `RetentionWindows` / `RetentionPolicy`.
 - Миграции: `d4e5f6a7b8c9` (memory RPCs) · `e5f6a7b8c9d0` (attachments/knowledge/checkpoint grants).
@@ -2360,6 +2500,205 @@ uv run python scripts/smoke_w11_memory_scope.py --base-url http://127.0.0.1:8000
 ```
 
 Related: [`adr/0013-memory-scope-and-curation.md`](adr/0013-memory-scope-and-curation.md).
+
+---
+
+## 18. Раскатка A2: `writer=worker` (canary)
+
+Ось одиночного писателя (ADR-0014, `docs/slo.md` → SLO-B11). Серверная часть A2
+готова: политика решает, **кто** пишет ответ, и это решение фиксируется в состоянии
+хода до запуска воркера (`application/orchestration/writer.py`). Остаётся включить
+cohort.
+
+> **Главное, что нельзя забыть.** `writer=worker` **не** делает воркера писателем
+> каждого хода. Он лишь снимает запрет: дальше `policy.yaml` (потолок строки) и
+> `PresentationOwnershipPolicy` (тип задачи + блокеры) решают по каждому ходу. Поэтому
+> доля `owner="worker"` всегда **ниже** `PCT` — это норма, а не недораскатка.
+
+### 18.1. Что означает каждая пара значений
+
+Ключи: `ANSWER_WRITER_MODE` ∈ `{worker, formatter}`, `ANSWER_WRITER_ROLLOUT_PCT` ∈ `[0, 100]`
+(`src/palatium_ai/core/config/answer.py:24-44`). Читаются из окружения на старте
+(`get_settings()`), поэтому **любое изменение = рестарт api**.
+
+| MODE | PCT | Что происходит | `reason` в метрике |
+|---|---|---|---|
+| `formatter` | любой | Formatter — единственный писатель (безопасный дефолт и рычаг отката) | `mode_formatter` |
+| `worker` | `0` | никто не попадает в cohort: одиночный `MODE=worker` не переключает всех | `rollout_excluded` |
+| `worker` | `1..99` | ход попадает в canary, если бакет thread'а `< PCT` | `eligible` (worker) либо причина блокера |
+| `worker` | `100` | все подходящие ходы | `eligible` / блокер |
+
+Порядок решения (`writer.py:57-72`), важен для чтения метрик:
+
+1. `MODE != worker` → `mode_formatter`;
+2. строка `policy.yaml` без writer'а (детерминированный ответ) → `policy_deterministic`;
+3. строка `writer: formatter` → `policy_formatter`;
+4. поток вне cohort → `rollout_excluded`;
+5. `PresentationOwnershipPolicy.decide` → `eligible` (worker) или один из блокеров:
+   `task_kind`, `restructure_requested`, `requires_user_choice`, `underspecified`,
+   `revision_requested`, `shape_requested`, `verbatim_requested`
+   (`domain/policies/presentation.py:76-99`).
+
+Бакетирование: `int(hash8(thread_id), 16) % 100 < PCT` — детерминированно и стабильно
+между процессами (`core/observability/rollout.py:23-37`). Единица раскатки — **thread**,
+а не `task_id`: иначе формат ответа мигал бы каждый ход.
+
+### 18.2. Diff окружения
+
+Шаблоны в репозитории **остаются безопасными** (`formatter` / `0`): свежий стенд не
+должен включать canary сам. Раскатка — правка деплойментного `env/.env`
+(не коммитится). Строки, которые меняются (нумерация в шаблонах):
+
+| Файл | `ANSWER_WRITER_MODE` | `ANSWER_WRITER_ROLLOUT_PCT` |
+|---|---|---|
+| `env/.env.example` | 272 | 274 |
+| `env/.env.local.example` | 188 | 189 |
+| `env/.env.cloud.example` | 186 | 187 |
+| `env/.env.staging.example` | 190 | 191 |
+| `env/.env.prod.example` | 187 | 188 |
+
+```diff
+ # Answer writer: worker = deterministic Formatter render of the worker draft;
+ # formatter = Formatter is the only writer. Rollback = ANSWER_WRITER_ROLLOUT_PCT=0.
+-ANSWER_WRITER_MODE=formatter
+-ANSWER_WRITER_ROLLOUT_PCT=0
++ANSWER_WRITER_MODE=worker
++ANSWER_WRITER_ROLLOUT_PCT=5
+```
+
+Шаги: staging → `5` → выдержать окно наблюдения (18.4) → prod → `5` → `10`.
+Не прыгать сразу на `100`: canary существует, чтобы отличить дефект политики от
+дефекта рендера на малой выборке.
+
+### 18.3. Проверка, что cohort реально включён
+
+```powershell
+# 1. Контракт (локально, до выкатки): откат и потолок строки доказаны тестами.
+uv run pytest tests/contract/test_writer_ceiling.py -q
+
+# 2. После рестарта — что инстанс видит (значения не секретные).
+docker compose exec api printenv ANSWER_WRITER_MODE ANSWER_WRITER_ROLLOUT_PCT
+
+# 3. Ось живая: каждая решённая раскатка пишет одну серию + строку лога.
+#    /metrics: публичен только при APP_ENVIRONMENT=development (security.metrics_public),
+#    в staging/prod — через Prometheus с настроенной авторизацией.
+curl -s http://127.0.0.1:8000/metrics | Select-String "palatium_answer_writer_total"
+```
+
+Лог решения (поле `answer.writer`) содержит `writer`, `reason`, `thread_id`
+(`writer.py:82-87`) — по нему видно, что один и тот же thread не мигает между писателями.
+
+### 18.4. Что мерить
+
+Метрики (обе уже существуют, новых не вводим):
+
+* `palatium_answer_writer_total{owner, reason}` — одна серия на каждый решённый ход;
+  это же знаменатель для второй метрики;
+* `palatium_hitl_choice_cards_total{promoted_from}` — выданные choice-карточки;
+  `promoted_from="list"` изолирует именно `ListBlock` → меню, то есть риск, который
+  вносит детерминированный рендер (`metrics.py:461-476`).
+
+Запросы (PromQL):
+
+```promql
+# доля worker среди всех решённых ходов (ожидаемо ниже PCT, см. врезку в 18)
+sum(rate(palatium_answer_writer_total{owner="worker"}[1h]))
+  / sum(rate(palatium_answer_writer_total[1h]))
+
+# почему ходы ушли к formatter — рост task_kind/shape_requested означает, что
+# раскатка упирается в политику, а не в дефект
+sum by (reason) (increase(palatium_answer_writer_total{owner="formatter"}[1h]))
+
+# доля cohort: сколько подходящих ходов отсечено бакетом
+sum(rate(palatium_answer_writer_total{reason="rollout_excluded"}[1h]))
+  / sum(rate(palatium_answer_writer_total[1h]))
+
+# гейт A2: карточек на ход, изолированно от промоушена списка
+sum(rate(palatium_hitl_choice_cards_total{promoted_from="list"}[1h]))
+  / sum(rate(palatium_answer_writer_total[1h]))
+```
+
+Базлайн для последнего отношения: **2.94 %** (19 menu-shaped карточек на 646 ходов),
+и **10.3 %** среди ходов со списком (`.cursor/plans/latency-single-writer.md:480-484`).
+
+### 18.5. Критерии go/no-go
+
+Критерии ниже — **операционные пороги раскатки**, не SLO-числа: SLO-B11 «документные
+ходы с writer≠worker = 0» держится таблицей политики и тестами, а не наблюдением.
+
+**Продолжать (перейти на следующую ступень), если всё верно:**
+
+1. нет `owner="formatter"` с `reason="mode_formatter"` — иначе env не доехал до процесса;
+2. среди ходов, где `reason` не `rollout_excluded`, доля `eligible` не упала против
+   предыдущей ступени больше чем на шум выборки (иначе сработал новый блокер);
+3. карточек `promoted_from="list"` на ход — **не выше 2.94 %**;
+4. доля `rollout_excluded` ≈ `(100 − PCT) %` от подходящих ходов — бакеты стабильны;
+5. документные ходы не отданы formatter'у (SLO-B11) — проверяется контрактом, но
+   в наблюдении не должно появиться новых причин у документных интентов.
+
+**Стоп и откат, если:**
+
+1. карточек на ход устойчиво выше 2.94 %;
+2. появился `reason`, которого нет в списке 18.1 (значит, политика и таблица
+   разошлись — это дефект, а не раскатка);
+3. жалобы на форму ответа при `owner="worker"`, которых не было на formatter-маршруте.
+
+**Про размер выборки.** Сравнивать 2.94 % на десятках ходов бессмысленно: у базлайна
+знаменатель 646 ходов. Не принимать решение по HITL-гейту, пока на worker-owned
+маршруте не накоплен сопоставимый порядок величины; промежуточные значения — только
+для «стоп»-сигналов.
+
+### 18.6. Откат — одна переменная
+
+```diff
+-ANSWER_WRITER_ROLLOUT_PCT=5
++ANSWER_WRITER_ROLLOUT_PCT=0
+```
+
+и рестарт api. Деплой кода не нужен. `MODE=formatter` — более сильный рычаг: он
+перекрывает **любую** строку `policy.yaml` (доказано
+`tests/contract/test_writer_ceiling.py:150-160`), но `PCT=0` достаточно и он не меняет
+целевую конфигурацию.
+
+Откат безопасен для идущих диалогов: решение фиксируется в состоянии хода один раз,
+поэтому начатый ответ не сменит писателя на середине; следующий ход того же thread'а
+просто снова попадёт в `rollout_excluded`.
+
+### 18.7. Серия повторов: как её посчитать после выкатки (S2/S4)
+
+Предохранитель повторов (`domain/policies/repeat.py`) — это **измеряемое** поведение, а не
+договорённость. Каждый отвеченный ход пишет `answer.writer stage=final` с `answer_hash`,
+`identical_streak` и `same_ask_repeats`; каждое решение предохранителя — `answer.repeat_check`
+с `blocked` и `reason`. Считать по ним можно без текста реплик (I4/020), одним чтением окна:
+
+```powershell
+# JSONL-лог приложения (или stdin: docker logs palatium-api 2>&1 | ... --input -)
+uv run python scripts/repeat_series_report.py --input logs/app.jsonl
+```
+
+Колонки:
+
+* `answers` — отвеченные ходы треда, попавшие в окно (только `stage=final`);
+* `repeated` / `longest` — `identical_streak > 1` и самая длинная verbatim-серия: это
+  X3-метрика «ответ повторился»;
+* `stuck` — `same_ask_repeats > 0`: ответ уже был дан на этот же вопрос в этом треде.
+  Именно эта колонка видит S2-случай «карточка → признание → карточка» — он **не**
+  вырастает в `longest`, потому что признание не повторяется verbatim;
+* `admissions` — сколько ходов предохранитель заменил признанием сбоя (`repeat_suppressed`).
+
+Окно до S2 (нет `same_ask_repeats`) инструмент **отказывается** читать: там другой
+измеритель, и среднее по двум окнам было бы выдуманным числом. Порог «сколько повторов
+допустимо» здесь намеренно не зафиксирован — он ставится владельцем после первого живого
+окна, а не до него.
+
+### 18.8. Чего здесь нет
+
+Live-артефакт DoD A2–A4 (`WorkerResult.findings` → `ContentDocument`, 0 LLM-вызовов,
+первый кадр ≤ 500 мс) требует прогона на живой модели и снимается отдельно; этот
+раздел описывает только включение оси и её наблюдение.
+
+См. также: [`adr/0014-evidence-is-projected-not-generated.md`](adr/0014-evidence-is-projected-not-generated.md),
+[`slo.md`](slo.md) (SLO-B11), `.cursor/plans/grounded-answer-projection.md`.
 
 ---
 

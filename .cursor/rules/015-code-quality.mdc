@@ -19,7 +19,7 @@ alwaysApply: false
 - Активный набор правил: `E,F,W,C90,I,UP,B,SIM,S,D,N,TC` (+ ratchet-наборы из таблицы ниже:
   `DTZ,T20,BLE,ASYNC,PERF,PT,RUF,RET,PIE,FURB,ERA,PTH,TID`).
   Расширять набор — правкой `pyproject.toml`; менять состав молча — запрещено.
-- Гейты: `.cursor/hooks/python-quality-gate.sh` (после правки файла),
+- Гейты: `.cursor/hooks/python_quality_gate.py` (после правки файла),
   `scripts/ci_quality.py` (`ruff check .` + `ruff format --check .`), pre-commit.
 - `ruff check --fix` — черновик, а не истина: после автофикса перечитать diff.
 

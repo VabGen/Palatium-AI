@@ -121,8 +121,17 @@ class HitlService:
     ) -> HITLCardView:
         """Mint a clickable multi-option card (user picks one alternative)."""
         from palatium_ai.domain.hitl.copy import HitlCopyPolicy
+        from palatium_ai.domain.hitl.option_synthesis import DiscreteChoiceSynthesisPolicy
+        from palatium_ai.domain.policies.hitl_markup import strip_hitl_markup
 
-        options_src = tuple(actions)
+        # A choice card is the only card whose labels come from the model (the option
+        # synthesizer) and whose title is the answer document's own. Both are user-facing
+        # chrome, so our protocol markup must not survive into a button: strip it here, at
+        # the mint, because the card is stored and then served by three carriers (result
+        # frame, persisted turn, capability GET) that must not disagree (050 / V1 / S4).
+        # An option whose whole label was the tag has no name to click, so it is dropped —
+        # the same rule the document boundary applies to ``actions[]``.
+        options_src = DiscreteChoiceSynthesisPolicy.usable_actions(actions)
         if len(options_src) < 1:
             raise ValueError("create_choice_card requires at least one action")
         now = datetime.now(UTC)
@@ -144,7 +153,7 @@ class HitlService:
             for action in options_src
         )
         subject = HitlRiskPolicy.binding_subject(owner_user_id=owner, escalated=False)
-        resolved_title = (title or "").strip() or HitlCopyPolicy.choice_fallback_title(
+        resolved_title = strip_hitl_markup((title or "").strip()) or HitlCopyPolicy.choice_fallback_title(
             locale=locale,
             prose_hint=prose_hint or body,
         )
@@ -154,7 +163,7 @@ class HitlService:
             task_id=task_id,
             purpose="user_choice",
             title=resolved_title[:300],
-            body=body,
+            body=strip_hitl_markup(body) if body else body,
             options=self._stamp_options(
                 hitl_options,
                 card_id=card_id,

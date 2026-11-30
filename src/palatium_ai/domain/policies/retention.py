@@ -5,16 +5,24 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.memory.types import MemoryType
+from palatium_ai.domain.memory.types import (
+    MEMORY_EXPLICIT_WRITE_KEY,
+    MEMORY_VERIFIED_ANCHOR_KEY,
+    MemoryType,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 RetentionAction = Literal["delete", "archive", "anonymize", "report_only"]
 
 RetentionClass = Literal[
     "session_transcript",
+    "sanitation_backup",
     "memory_medium",
     "memory_episode",
     "memory_pii",
@@ -43,6 +51,7 @@ MEMORY_RETENTION_CLASSES: tuple[RetentionClass, ...] = (
 
 ALL_RETENTION_CLASSES: tuple[RetentionClass, ...] = (
     "session_transcript",
+    "sanitation_backup",
     *MEMORY_RETENTION_CLASSES,
     "attachment_attach",
     "attachment_index",
@@ -70,6 +79,16 @@ class RetentionWindows(BaseModel, frozen=True):
     memory_pii_days: int = Field(default=90, ge=1, le=3650)
     #: ADR 0008 / ASI-06 O3: extract/compact ``inferred`` facts expire sooner than HITL-verified.
     memory_inferred_days: int = Field(default=7, ge=1, le=3650)
+    #: Absolute ceiling on one verification period of a ``verified`` fact. Activity and
+    #: plain re-saves may slide ``expires_at`` inside it; only a human confirmation starts
+    #: a new period. 365 keeps a long-lived preference across a year of re-saves while
+    #: forcing one deliberate "yes" per year (data minimisation, DSGVO Art. 5(1)(e)).
+    memory_verified_max_days: int = Field(default=365, ge=1, le=3650)
+    #: Report lead window, not a retention rule: the nightly job counts verified facts
+    #: whose verification period ends within this many days (0 = already past the ceiling).
+    #: It neither extends a deadline nor deletes anything — a measurement, so the
+    #: re-confirmation UX can be sized before it is built (memory-max-pro §16).
+    memory_verified_lead_days: int = Field(default=30, ge=0, le=365)
     attachment_pii_days: int = Field(default=90, ge=1, le=3650)
     knowledge_orphan_days: int = Field(default=7, ge=1, le=3650)
     graph_pii_days: int = Field(default=90, ge=1, le=3650)
@@ -84,6 +103,12 @@ class RetentionWindows(BaseModel, frozen=True):
 
 
 DEFAULT_RETENTION_WINDOWS = RetentionWindows()
+
+#: k-anonymity floor for the re-confirmation report. The count is cross-tenant and carries no
+#: user, key or text — but a cohort of 1..4 verified facts can still single out one person to
+#: whoever reads the dashboard. Below this floor the RPC returns ``NULL`` instead of a number,
+#: and the job publishes "suppressed", never a small value (memory-max-pro §18).
+VERIFIED_RECONFIRM_MIN_COHORT = 5
 
 
 class RetentionDecision(BaseModel, frozen=True):
@@ -164,6 +189,68 @@ class RetentionPolicy:
             trust=trust,
         )
         return created_at + timedelta(days=days)
+
+    @staticmethod
+    def verified_ceiling(
+        *,
+        anchor: datetime,
+        windows: RetentionWindows = DEFAULT_RETENTION_WINDOWS,
+    ) -> datetime:
+        """Last instant one verification period may reach (``anchor + ceiling``).
+
+        This is a *hard* bound on how far a re-save can slide ``expires_at``, not a TTL:
+        the row still expires by its class/PII clock first when that is earlier.
+        """
+        _require_aware(anchor)
+        return anchor + timedelta(days=windows.memory_verified_max_days)
+
+    @staticmethod
+    def verified_anchor(
+        *,
+        created_at: datetime,
+        stored: Mapping[str, object] | None = None,
+        incoming: Mapping[str, object] | None = None,
+        now: datetime,
+    ) -> datetime:
+        """Start of the current verification period, in precedence order.
+
+        1. An **explicit human confirmation** in this write (``explicit_write`` truthy)
+           starts a new period at ``now``: the cap binds automatic extension, not a person.
+        2. An anchor already stored on the row survives a plain re-save — otherwise every
+           extract retry would silently grant a fresh year and the cap would be decorative.
+        3. An anchor carried *in* the incoming value (migration / explicit backfill) wins
+           over the stored one.
+        4. A row written before the field existed falls back to ``created_at``.
+        """
+        _require_aware(created_at)
+        _require_aware(now)
+        if _is_truthy_axis((incoming or {}).get(MEMORY_EXPLICIT_WRITE_KEY)):
+            return now
+        for candidate in (
+            _coerce_aware((incoming or {}).get(MEMORY_VERIFIED_ANCHOR_KEY)),
+            _coerce_aware((stored or {}).get(MEMORY_VERIFIED_ANCHOR_KEY)),
+        ):
+            if candidate is not None:
+                return candidate
+        return created_at
+
+    @staticmethod
+    def past_verified_ceiling(
+        *,
+        anchor: datetime,
+        now: datetime,
+        windows: RetentionWindows = DEFAULT_RETENTION_WINDOWS,
+    ) -> bool:
+        """True when this verification period is over: the fact must be re-confirmed.
+
+        Reaching the ceiling **demotes** the row to ``inferred`` instead of deleting it:
+        the fact stays visible for a short re-confirmation window (``memory_inferred_days``)
+        and immediately stops rewriting the user's ask (I22), which is the part that must
+        not happen on a guess. Deletion is the outcome only if nobody re-confirms and the
+        short clock runs out — the same sweep that already reclaims inferred rows.
+        """
+        _require_aware(now)
+        return now >= RetentionPolicy.verified_ceiling(anchor=anchor, windows=windows)
 
     @staticmethod
     def is_due(*, expires_at: datetime | None, now: datetime, held: bool = False) -> bool:
@@ -268,3 +355,31 @@ def _require_aware(value: datetime) -> None:
     if value.tzinfo is None or value.utcoffset() is None:
         msg = "retention datetime must be timezone-aware (UTC)"
         raise ValueError(msg)
+
+
+def _coerce_aware(raw: object) -> datetime | None:
+    """Parse a stored anchor (ISO-8601 str or datetime); garbage is ignored, not raised.
+
+    Fail-closed by construction: an unreadable anchor falls through to ``created_at``,
+    which can only make the ceiling *earlier*, never later.
+    """
+    if isinstance(raw, datetime):
+        parsed = raw
+    elif isinstance(raw, str) and raw.strip():
+        try:
+            parsed = datetime.fromisoformat(raw.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _is_truthy_axis(raw: object) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        return raw.strip().lower() in {"1", "true", "yes"}
+    return raw == 1

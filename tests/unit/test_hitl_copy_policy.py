@@ -90,3 +90,21 @@ def test_tool_paused_save_memory_russian() -> None:
     assert paused.heading == "Сохранить в память?"
     assert "MCP" not in paused.body
     assert "побочный эффект" not in paused.body
+
+
+def test_approval_unavailable_speaks_the_turn_locale() -> None:
+    """055: a Russian turn must not get English chrome on a failure branch either."""
+    ru = HitlCopyPolicy.tool_approval_unavailable(locale="ru-RU")
+    en = HitlCopyPolicy.tool_approval_unavailable(locale="en-US")
+
+    assert ru.heading == "Подтверждение недоступно"
+    assert "не выполнен" in ru.body
+    assert en.heading == "Approval unavailable"
+    assert "did not run" in en.body
+    assert "org_id" not in ru.body + en.body, "wire fields stay out of user-facing copy"
+
+
+def test_approval_unavailable_falls_back_to_the_prose_script() -> None:
+    """``und`` locale with a Russian answer keeps Cyrillic chrome (same rule as the cards)."""
+    ru = HitlCopyPolicy.tool_approval_unavailable(locale="", prose_hint="Готово.")
+    assert ru.title == "Нужно подтверждение"

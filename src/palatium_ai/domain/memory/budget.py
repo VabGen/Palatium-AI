@@ -13,9 +13,9 @@ class MemoryPromptBudget(BaseModel):
     model_config = {"frozen": True}
 
     dialog_max_chars: int = Field(default=12_000, ge=500, le=32_000)
-    per_turn_max_chars: int = Field(default=1200, ge=200, le=8000)
-    # User turns carry task payloads (pasted docs); assistant stays tight.
-    user_turn_max_chars: int = Field(default=8_000, ge=500, le=32_000)
+    #: Реплика входит в контекст целиком или не входит (I5): посимвольных кэпов на ход
+    #: больше нет — они резали мысль посреди предложения и выдавали половину фразы
+    #: за утверждение (Wave 21, SPEC-003).
     memory_max_items: int = Field(default=4, ge=1, le=8)
     memory_max_chars: int = Field(default=800, ge=100, le=4000)
     prior_excerpt_max_chars: int = Field(default=1500, ge=100, le=16_000)

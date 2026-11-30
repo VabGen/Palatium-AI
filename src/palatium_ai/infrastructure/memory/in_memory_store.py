@@ -10,10 +10,20 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.types.coerce import coerce_float
 from palatium_ai.domain.memory.pii import mask_memory_value, memory_contains_pii
 from palatium_ai.domain.memory.promotion import DEFAULT_PROMOTE_CLAIM_SECONDS, PromotionCandidate
-from palatium_ai.domain.memory.types import resolve_memory_trust
+from palatium_ai.domain.memory.types import (
+    MEMORY_TRUST_KEY,
+    MEMORY_VERIFIED_ANCHOR_KEY,
+    resolve_memory_trust,
+)
+from palatium_ai.domain.policies.retention import (
+    DEFAULT_RETENTION_WINDOWS,
+    RetentionPolicy,
+    RetentionWindows,
+)
 from palatium_ai.infrastructure.memory.user_scope import resolve_user_id
 
 
@@ -29,27 +39,61 @@ class _AccessMeta:
 class InMemoryMemoryPort:
     """Cross-thread memory keyed by namespace tuple + key."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, retention_windows: RetentionWindows | None = None) -> None:
         self._lock = asyncio.Lock()
         self._items: dict[tuple[tuple[str, ...], str], dict[str, object]] = {}
         self._meta: dict[tuple[tuple[str, ...], str], _AccessMeta] = {}
+        self._windows = retention_windows or DEFAULT_RETENTION_WINDOWS
 
     async def put(self, *, namespace: tuple[str, ...], key: str, value: dict[str, object]) -> None:
         """Upsert a memory item under namespace/key.
 
         Mirrors the Postgres conflict branch: new content (text/kind) is no longer
-        "promoted", so the next batch can carry it to the graph (M5 audit F5).
+        "promoted", so the next batch can carry it to the graph (M5 audit F5), and
+        ``trust`` is sticky in the safe direction — a ``verified`` row is not demoted by a
+        plain re-save or an ``inferred`` one (ADR 0008). Promotion still needs the explicit
+        axis; an incoming ``quarantined`` is never washed off by a verified re-write.
+
+        Mirrors the ceiling too: one verification period lasts at most
+        ``memory_verified_max_days`` from its anchor (started by an explicit human
+        confirmation). Past it a verified fact is stored as ``inferred`` — the fact
+        survives the re-confirmation window, it just stops shaping the user's ask (I22).
         """
         async with self._lock:
             slot = (namespace, key)
             previous = self._items.get(slot)
+            now = datetime.now(UTC)
             meta = self._meta.setdefault(slot, _AccessMeta())
             if meta.created_at is None:
-                meta.created_at = datetime.now(UTC)
+                meta.created_at = now
             if previous is not None and _promoted_content(previous) != _promoted_content(value):
                 meta.promoted_at = None
                 meta.promote_claimed_at = None
-            self._items[slot] = dict(value)
+            stored = dict(value)
+            previous_trust = resolve_memory_trust(previous) if previous is not None else None
+            if previous_trust == "verified" and resolve_memory_trust(value) in {"inferred", "verified"}:
+                anchor = RetentionPolicy.verified_anchor(
+                    created_at=meta.created_at,
+                    stored=previous,
+                    incoming=value,
+                    now=now,
+                )
+                expired = RetentionPolicy.past_verified_ceiling(anchor=anchor, now=now, windows=self._windows)
+                stored[MEMORY_VERIFIED_ANCHOR_KEY] = anchor.isoformat()
+                if expired:
+                    stored[MEMORY_TRUST_KEY] = "inferred"
+                    agent_metrics.record_memory_verified_ceiling()
+                elif resolve_memory_trust(value) == "inferred":
+                    stored[MEMORY_TRUST_KEY] = "verified"
+                    agent_metrics.record_memory_trust_downgrade_blocked()
+            elif resolve_memory_trust(value) == "verified":
+                stored[MEMORY_VERIFIED_ANCHOR_KEY] = RetentionPolicy.verified_anchor(
+                    created_at=meta.created_at,
+                    stored=previous,
+                    incoming=value,
+                    now=now,
+                ).isoformat()
+            self._items[slot] = stored
 
     async def get(self, *, namespace: tuple[str, ...], key: str) -> dict[str, object] | None:
         """Fetch one item or None."""

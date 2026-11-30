@@ -123,6 +123,9 @@ async def test_ensure_session_for_principal_materialises_fresh_thread(monkeypatc
     assert kwargs["thread_id"] == "thread-fresh"
     assert kwargs["user_id"] == "user-1"
     assert kwargs["context_patch"]["last_operation"] == "attachment_index_requested"
+    # The tenant is stamped from the JWT so a later manager compliance export can
+    # compare it; a client-minted thread would otherwise have an unknown tenant.
+    assert kwargs["context_patch"]["org_id"] == "org-1"
     assert kwargs["status"] == "active"
 
 

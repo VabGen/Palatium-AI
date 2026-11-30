@@ -23,6 +23,7 @@ describe('DialogueNav', () => {
     const scrollRootRef = createRef<HTMLDivElement>();
     const onJump = vi.fn();
     const scrollIntoView = vi.fn();
+    const scrollTo = vi.fn();
 
     const { container } = render(
       <div>
@@ -69,10 +70,20 @@ describe('DialogueNav', () => {
         configurable: true,
       });
     }
+    // jsdom не реализует `Element.scrollTo` — ставим собственный шпион на ленту.
+    const root = scrollRootRef.current;
+    expect(root).not.toBeNull();
+    Object.defineProperty(root as HTMLDivElement, 'scrollTo', {
+      value: scrollTo,
+      configurable: true,
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'дай анализ скан1' }));
     expect(onJump).toHaveBeenCalledWith('u2');
-    expect(scrollIntoView).toHaveBeenCalled();
+    // Прокручивается ТОЛЬКО лента: `scrollIntoView` утащил бы и страницу хоста (СЭД).
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ top: expect.any(Number), behavior: 'smooth' });
+    expect(scrollIntoView).not.toHaveBeenCalled();
     expect(screen.getByRole('navigation', { name: t('a11y.dialogueNav') })).toBeInTheDocument();
   });
 });

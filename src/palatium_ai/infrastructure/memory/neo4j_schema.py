@@ -20,6 +20,9 @@ _BATCH = 5000
 _INDEX_STATEMENTS: tuple[LiteralString, ...] = (
     "CREATE INDEX memory_fact_expiry IF NOT EXISTS FOR (f:MemoryFact) ON (f.expired_at)",
     "CREATE INDEX memory_fact_user_thread IF NOT EXISTS FOR (f:MemoryFact) ON (f.user_id, f.thread_id, f.valid_at, f.invalid_at)",
+    # Retention (``neo4j_memory_fact``) selects PII facts by creation age; without this the
+    # pass scans every node in the graph on each run.
+    "CREATE INDEX memory_fact_pii_created IF NOT EXISTS FOR (f:MemoryFact) ON (f.contains_pii, f.created_at)",
 )
 
 # One node per (identity, version). ``node_id`` is deterministic, so identical ids mean

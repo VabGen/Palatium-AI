@@ -25,6 +25,7 @@ from palatium_ai.application.agents.researcher.outcomes import failure_output, s
 from palatium_ai.application.agents.researcher.parsing import (
     approval_granted,
     mcp_joined_text,
+    mcp_payload_empty_kind,
     mcp_payload_is_empty,
     merge_attachment_read_outcomes,
     parse_researcher_output,
@@ -35,6 +36,12 @@ from palatium_ai.application.agents.researcher.parsing import (
 from palatium_ai.application.agents.researcher.prompts import (
     RESEARCHER_CHUNK_MAP_PROMPT,
     RESEARCHER_SYSTEM_PROMPT,
+)
+from palatium_ai.application.agents.researcher.schema import ResearcherSynthesisWire
+from palatium_ai.application.services.evidence_measure import (
+    EVIDENCE_MAX_FINDINGS,
+    findings_from_answer,
+    worker_result_from_sources,
 )
 from palatium_ai.application.services.tool_argument_builder import (
     ToolArgumentBuilder,
@@ -50,10 +57,12 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.hop_timings import get_hop_collector
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.contracts import AgentContext
+from palatium_ai.domain.agents.evidence import Finding
 from palatium_ai.domain.agents.messages import AgentOutput
 from palatium_ai.domain.agents.researcher import (
     ATTACHMENT_REFERENCE_UNRESOLVED,
     EVIDENCE_EXCERPT_MAX_CHARS,
+    MCP_EMPTY_CORPUS_RESULT,
     MCP_EMPTY_RESULT,
     MCP_SERVER_UNAVAILABLE,
     MCP_TOOL_ERROR,
@@ -61,6 +70,7 @@ from palatium_ai.domain.agents.researcher import (
     ResearcherInput,
     ResearcherOutput,
 )
+from palatium_ai.domain.dialog.history import history_messages, limit_history_messages
 from palatium_ai.domain.llm.models import ChatMessage, DocumentPart, ImagePart
 from palatium_ai.domain.mcp.models import MCPToolDescriptor
 from palatium_ai.domain.mcp.tool_policy import (
@@ -76,6 +86,7 @@ from palatium_ai.domain.policies.hop_budget import HopBudgetPolicy
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
 from palatium_ai.domain.policies.researcher_observation import ResearcherObservationPolicy
 from palatium_ai.domain.policies.retrieval import RetrievalPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.application.services.attachment_reference_resolver import (
@@ -140,6 +151,7 @@ async def _plural_read_ids(
         thread_id=context.thread_id,
         hint_text=_file_reference_hint(task_input),
         all_requested=True,
+        turn_id=task_input.task_id,
     )
     ids = resolution.attachment_ids[:_MAX_PLURAL_READ_FILES]
     if len(ids) < 2:
@@ -355,6 +367,7 @@ async def _build_file_reread_arguments(
         user_id=user_id,
         thread_id=context.thread_id,
         hint_text=_file_reference_hint(task_input),
+        turn_id=task_input.task_id,
     )
     if resolution.attachment_id is None:
         logger.info(
@@ -745,6 +758,36 @@ async def invoke_mcp_tool(
     return outcome
 
 
+def _read_attachment_id(
+    outcome: MCPToolCallOutcome,
+    *,
+    server_name: str,
+    tool_name: str,
+) -> UUID | None:
+    """Attachment id from a singular ``read_attachment`` envelope, else ``None``.
+
+    Reader metadata, not model output: the id is read from the frozen tool envelope (070) so
+    an ``Evidence`` can point at the file the body actually came from. Plural reads return
+    ``None`` — there is no single attachment to cite, and picking the first would misattribute.
+    """
+    if server_name != _PLATFORM_SERVER or tool_name != _READ_ATTACHMENT_TOOL:
+        return None
+    from palatium_ai.application.agents.researcher.parsing import parse_read_attachment_output
+
+    for item in outcome.content:
+        text = item.get("text")
+        if not isinstance(text, str) or not text:
+            continue
+        parsed = parse_read_attachment_output(text)
+        if parsed is None:
+            continue
+        try:
+            return UUID(parsed.attachment_id)
+        except ValueError:
+            return None
+    return None
+
+
 async def mcp_outcome_to_output(
     deps: McpPathDeps,
     task_input: object,
@@ -763,6 +806,9 @@ async def mcp_outcome_to_output(
     )
 
     task_input = _require_researcher_input(task_input)
+    # The envelope carrying ``attachment_id`` is replaced by the merged fence below, so the
+    # reader metadata has to be lifted *before* the merge (I1 needs a real id, not a guess).
+    read_attachment_id = _read_attachment_id(outcome, server_name=server_name, tool_name=tool_name)
     # Singular read_attachment must unwrap the JSON envelope the same way plural
     # reads do — otherwise verbatim/Formatter passthrough leaks the tool JSON.
     if server_name == _PLATFORM_SERVER and tool_name == _READ_ATTACHMENT_TOOL:
@@ -778,12 +824,17 @@ async def mcp_outcome_to_output(
     if outcome.is_error:
         return failure_output(task_uuid, summary=None, error=MCP_TOOL_ERROR)
     if mcp_payload_is_empty(raw):
+        empty_kind = mcp_payload_empty_kind(raw)
         logger.warning(
             "researcher.mcp_empty_result",
             tool=f"{server_name}.{tool_name}",
             task_id=str(task_uuid),
+            empty_kind=empty_kind,
         )
-        return soft_empty_output(task_uuid, error=MCP_EMPTY_RESULT)
+        return soft_empty_output(
+            task_uuid,
+            error=MCP_EMPTY_CORPUS_RESULT if empty_kind == "empty_corpus" else MCP_EMPTY_RESULT,
+        )
     source = f"mcp:{server_name}.{tool_name}"
     # Singular ``read_attachment``: seal only when the plan/capability says the body
     # *is* the answer (verbatim_extraction → direct_tool_call). Analysis asks use
@@ -798,6 +849,7 @@ async def mcp_outcome_to_output(
                 source=source,
                 task_uuid=task_uuid,
                 confidence_threshold=deps.config.confidence_threshold,
+                attachment_id=read_attachment_id,
             )
         outcome = MCPToolCallOutcome(content=[{"type": "text", "text": body}])
     if _verbatim_requested(task_input):
@@ -818,6 +870,7 @@ async def mcp_outcome_to_output(
         image_parts=image_parts,
         document_parts=document_parts,
         clear_attached_files=clear_attached_files,
+        attachment_id=read_attachment_id,
     )
 
 
@@ -833,8 +886,14 @@ async def synthesize_mcp_output(
     image_parts: tuple[ImagePart, ...] = (),
     document_parts: tuple[DocumentPart, ...] = (),
     clear_attached_files: bool = False,
+    attachment_id: UUID | None = None,
 ) -> AgentOutput:
-    """Second agent-loop step: the tool body stays in the prompt, the model writes summary."""
+    """Second agent-loop step: the tool body stays in the prompt, the model writes summary.
+
+    ``attachment_id`` is reader metadata lifted from the ``read_attachment`` envelope before it was
+    merged into a fence. Without it the answer's ``findings`` could not be checked against the file
+    (I1/I3) — and with it the check is arithmetic, not trust.
+    """
     body = mcp_joined_text(outcome)
     budget_chars = researcher_tool_output_budget(
         server_name=server_name,
@@ -849,14 +908,16 @@ async def synthesize_mcp_output(
     )
     # A document longer than one prompt is read part by part, never from its first
     # 12k chars only — otherwise recommendations describe the wrong section (065).
-    notes = await _map_evidence_notes(
+    map_evidence = await _map_evidence_notes(
         deps,
         task_input,
         body,
         budget_chars=budget_chars,
         source=source,
         task_uuid=task_uuid,
+        attachment_id=attachment_id,
     )
+    notes = map_evidence.notes if map_evidence is not None else None
     evidence_excerpt = (notes or fenced)[:EVIDENCE_EXCERPT_MAX_CHARS]
     tool_result = wrap_untrusted_tool_output(notes, source=f"{source}:notes") if notes else fenced
     llm_config = researcher_llm_config(
@@ -875,10 +936,13 @@ async def synthesize_mcp_output(
                 document_parts=document_parts,
                 clear_attached_files=clear_attached_files,
             ),
-            response_format="json_object",
+            response_format="json_schema",
+            response_model=ResearcherSynthesisWire,
             max_tokens=researcher_completion_budget(task_input.context_packet.candidate_capabilities),
         )
         output = parse_researcher_output(completion.content)
+    except BudgetExhaustedError:
+        raise
     except Exception:
         logger.exception("researcher MCP synthesis failed", task_id=str(task_uuid))
         agent_metrics.record_error(deps.agent_role, "llm_stage_failure")
@@ -888,10 +952,26 @@ async def synthesize_mcp_output(
         summary=output.summary,
         confidence=output.confidence,
         sources_used=sources,
+        findings=output.findings,
         grounding_satisfied=True,
         grounding_degraded=False,
         cannot_answer_without_source=False,
         evidence_excerpt=evidence_excerpt,
+        evidence_attachment_id=attachment_id,
+        # Measured here and not in the bridge: ``body`` is the whole attachment text, while the
+        # excerpt handed downstream is bounded (or, when chunked, replaced by notes). Checking a
+        # quote against a paraphrase of the document would make I3 decorative.
+        measured=(
+            worker_result_from_sources(
+                answer=output.summary,
+                attachment_id=attachment_id,
+                source_text=body,
+                verified=(map_evidence.findings if map_evidence is not None else ()),
+                claims=((finding.claim, finding.quote) for finding in output.findings),
+            )
+            if attachment_id is not None and body.strip()
+            else None
+        ),
     )
     agent_metrics.record_grounding_satisfied()
     status: Literal["success", "failure", "partial"] = (
@@ -921,6 +1001,7 @@ def _verbatim_mcp_output(
     source: str,
     task_uuid: UUID,
     confidence_threshold: float,
+    attachment_id: UUID | None = None,
 ) -> AgentOutput:
     """Keep the tool body. The envelope stays out of the user-visible summary."""
     body = strip_untrusted_tool_output(raw).strip()
@@ -943,6 +1024,7 @@ def _verbatim_mcp_output(
         sources_used=(source,),
         grounding_satisfied=True,
         evidence_excerpt=body,
+        evidence_attachment_id=attachment_id,
     )
     agent_metrics.record_grounding_satisfied()
     status: Literal["success", "failure", "partial"] = "partial" if confidence < confidence_threshold else "success"
@@ -954,6 +1036,20 @@ def _verbatim_mcp_output(
     )
 
 
+@dataclass(frozen=True)
+class MapEvidence:
+    """Map-step output: notes for the reduce call plus the quotes that survived verification.
+
+    A chunked read hands the reduce step *notes*, never the document. If the reduce step were the
+    only source of findings, a quote would be checked against those notes — i.e. against a
+    paraphrase — and a fabricated citation would pass. So evidence is minted here, where the model
+    saw ``body[chunk.start:chunk.end]``, and checked against exactly that slice (I3).
+    """
+
+    notes: str
+    findings: tuple[Finding, ...] = ()
+
+
 async def _map_evidence_notes(
     deps: McpPathDeps,
     task_input: ResearcherInput,
@@ -962,7 +1058,8 @@ async def _map_evidence_notes(
     budget_chars: int,
     source: str,
     task_uuid: UUID,
-) -> str | None:
+    attachment_id: UUID | None = None,
+) -> MapEvidence | None:
     """Read a document longer than one prompt in bounded slices (map step).
 
     ``None`` means "not sharded": the caller keeps the single-pass prompt, so a map
@@ -981,6 +1078,7 @@ async def _map_evidence_notes(
         composer_mode=task_input.context_packet.composer_mode,
     )
     notes: list[str] = []
+    findings: list[Finding] = []
     for chunk in chunks:
         payload = json.dumps(
             {
@@ -1001,6 +1099,10 @@ async def _map_evidence_notes(
                 messages,
                 max_tokens=CHUNK_NOTE_MAX_TOKENS,
             )
+        except BudgetExhaustedError:
+            # SPEC-007: a chunk note is optional, but the budget is not — swallowing the stop
+            # here would let the remaining chunks keep spending a spent allowance.
+            raise
         except Exception:
             logger.exception(
                 "researcher.chunk_map_failed",
@@ -1012,6 +1114,17 @@ async def _map_evidence_notes(
         note = completion.content.strip()
         if note:
             notes.append(f"[part {chunk.index + 1}/{len(chunks)}]\n{note}")
+            if attachment_id is not None and len(findings) < EVIDENCE_MAX_FINDINGS:
+                # The map model read this slice and nothing else, so this slice is the text its
+                # quotes must be found in — checking against the whole body would accept a quote
+                # from a part the model never saw.
+                findings.extend(
+                    findings_from_answer(
+                        note,
+                        attachment_id=attachment_id,
+                        source_text=body[chunk.start : chunk.end],
+                    )
+                )
     if not notes:
         return None
     agent_metrics.record_transform(kind="chunked_synthesis")
@@ -1021,8 +1134,12 @@ async def _map_evidence_notes(
         parts=len(chunks),
         body_chars=len(body),
         source=source,
+        findings=min(len(findings), EVIDENCE_MAX_FINDINGS),
     )
-    return "\n\n".join(notes)
+    return MapEvidence(
+        notes="\n\n".join(notes),
+        findings=tuple(findings[:EVIDENCE_MAX_FINDINGS]),
+    )
 
 
 def _synthesis_messages(
@@ -1036,11 +1153,12 @@ def _synthesis_messages(
 ) -> list[ChatMessage]:
     """Same researcher JSON contract as the dialog path; evidence is the MCP payload."""
     memory_hints = list(task_input.memory_hints[:4])
-    dialog_block = ""
-    if task_input.dialog_window is not None:
-        dialog_block = task_input.dialog_window.as_prompt_block(max_chars=6_000)
-        if dialog_block == "(no prior turns)":
-            dialog_block = ""
+    # История — живыми репликами (SPEC-003 §5); бюджет по целым репликам (I5).
+    dialog_messages = (
+        limit_history_messages(history_messages(task_input.dialog_window), max_chars=6_000)
+        if task_input.dialog_window is not None
+        else ()
+    )
     attached = "" if clear_attached_files else task_input.context_packet.untrusted_context
     payload = {
         "user_text": task_input.context_packet.user_text,
@@ -1061,7 +1179,7 @@ def _synthesis_messages(
         PromptAssemblyParts(
             system_identity=RESEARCHER_SYSTEM_PROMPT,
             memory_block=memory_block,
-            dialog_block=dialog_block,
+            dialog_messages=dialog_messages,
             user_content=json.dumps(payload, ensure_ascii=False),
             image_parts=image_parts,
             document_parts=() if clear_attached_files else document_parts,

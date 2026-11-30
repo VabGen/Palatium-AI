@@ -606,3 +606,219 @@ pgvector, гоняет миграции и `PALATIUM_REQUIRE_DB=1`, чтобы �
 | F4 — upsert продлевает PII-retention и снимает `contains_pii` | M5-bug | **fixed** — conflict-ветка `put()`: липкий `contains_pii` (`existing OR incoming`) + `expires_at = LEAST(existing, incoming)` для PII; regression на реальном Postgres (`tests/integration/test_memory_postgres_retention.py`); non-PII слайд окна сохранён |
 | E5 — `existing_memory_texts` без инструкции дедупа | M9-candidate | **fixed** — контракт `Deduplication (mandatory)` + fence recall-блока; метрика `duplicate_rate`/`near_duplicate_rate` + baseline 0.25/0.375 (`tests/eval/test_memory_extract_dedup.py`) |
 | E7 — глобальный `max_queue` без tenant-квоты | M9-candidate | **fixed** — `ExtractQueueCapacity` (fair share `max_queue // MIN_TENANT_SLOTS`; конфиг `MEMORY_EXTRACT_MAX_QUEUE[_PER_TENANT]`), обе проверки в самом INSERT под тем же advisory lock (E6); контракт `ExtractEnqueueResult` (`queued`/`queue_full`/`tenant_full`) + `palatium_memory_extract_enqueue_refused_total{reason}`; regression — unit + реальный Postgres |
+
+## 16. Доверие памяти: запись и перефразирование (ADR 0008)
+
+**Сделано 2026-11-26.**
+
+| Шов | Правило | Где |
+|---|---|---|
+| `put()` conflict-ветка | `trust` липкий в безопасную сторону: `verified` не понижается перезаписью без метки или с `inferred`; повышение `inferred → verified` — только явной меткой; входящий `quarantined` не смывается. Понижение **игнорируется с метрикой**, а не ошибкой: retry extract не имеет права ронять ход | `infrastructure/memory/postgres_memory_port.py`, `in_memory_store.py` (паритет) |
+| Окно хранения | `verified` — `GREATEST(old, new)`; `inferred` — `LEAST(old, new)`; PII — `LEAST` и старше trust | там же + `domain/policies/retention.py` |
+| Хит recall | `MemoryHit.trust` / `MemoryHint.trust`, default `inferred` (fail-closed) | `domain/memory/recall.py` |
+| Перефразирование | `rewrite_hint_texts` = пины треда + `verified`; Contextualizer читает только его, `hint_texts` (Formatter/Researcher) не меняется | `domain/memory/recall.py`, `orchestration/nodes.py` |
+| Прибор | `palatium_memory_trust_downgrade_blocked_total`; доступ к счётчику — `memory_trust_downgrade_blocked_count()` | `core/observability/metrics.py` |
+
+Тесты: `tests/unit/test_memory_trust_stickiness.py` (4 комбинации + карантин + legacy
+`explicit_write`), `tests/unit/test_memory_recall_trust.py`, `tests/contract/test_memory_trust_wire.py`,
+`tests/golden/test_rewrite_uses_only_trusted_memory.py`,
+`tests/integration/test_memory_postgres_retention.py` (SQL-семантика на реальном Postgres).
+
+**Закрыто 2026-11-27 — «провенанс в графе».** Ниже сохранено исходное решение (история не
+переписывается), затем — что реализовано и что осталось.
+
+Исходная постановка: `GraphFactRecord` не нёс `trust`, поэтому факт из графа приходил в
+recall как `inferred` и в перефразировании не участвовал (выбрано fail-closed, чтобы догадка
+не заполняла слот запроса). Чтобы подтверждённый факт из L4 мог участвовать:
+
+1. поле `trust` в `GraphFactRecord` и в узле `:MemoryFact` (промоут уже знает его —
+   `PromotionCandidate.trust`);
+2. propagate при promote (`_persist`/upsert в графе) и при supersede — новый факт наследует
+   trust от того, что заменил, только если метка не задана явно;
+3. чтение: узел без поля — **явный** `inferred` (не «не verified»), чтобы fail-closed не
+   зависел от формы ответа Neo4j;
+4. тест: graph-факт с `trust="verified"` попадает в `rewrite_hint_texts`, без поля — нет
+   (текущий `test_a_graph_fact_without_provenance_drops_out_of_the_rewrite` становится
+   положительным контролем).
+
+Реализация (2026-11-27):
+
+| Шов | Решение |
+|---|---|
+| Модель | `GraphFactUpsert.trust: MemoryTrust \| None = None` — «метки нет» (не то же, что `inferred`); `GraphFactRecord.trust: MemoryTrust = "inferred"` — узел без поля читается явным `inferred` |
+| Правило | `GraphFactPolicy.resolve_trust(explicit, inherited)`: явная метка побеждает (явный `inferred` — законное понижение от 365-дневного потолка), иначе наследование от заменяемого факта, иначе `inferred`; неизвестная строка повысить не может (сначала падает в inherited, затем в `inferred`) |
+| Promote | передаёт trust медиум-строки **явно** (`coerce_memory_trust(candidate.trust) or "inferred"`): нечитаемое значение не наследует чужой `verified` |
+| In-memory / Neo4j | паритет: create → explicit∨`inferred`; supersede → explicit∨inherited; refresh → explicit только если метка дана (`coalesce($trust, f.trust)`), повторная запись того же текста доверие не меняет |
+| Чтение | `coalesce(f.trust, 'inferred')` в FIND и в `list_active_facts`; recall берёт `GraphFactRecord.trust`, `quarantined` исключается из hits по `OriginCeilingPolicy` (ADR 0008 §3), остальные несут trust в `MemoryHit` |
+| Тесты | `tests/unit/test_graph_fact_trust.py`, 6 новых в `tests/unit/test_neo4j_graph_write_port.py`, promote verified/inferred в `tests/unit/test_memory_promotion.py`, bundle-тесты в `tests/unit/test_memory_recall_trust.py`, позитивный контроль в `tests/invariants/test_i22_rewrite_uses_only_trusted_memory.py` |
+
+**Прежнее ограничение (2026-11-26 → 2026-11-27).** До провенанса graph-факты не участвовали
+в перефразировании вообще: `MemoryHit.source="graph"` без подтверждённого `trust`
+отбрасывался `rewrite_hint_texts`. Это остаётся нормой для **немаркированного** узла (I22);
+изменение в том, что адаптер теперь может принести `verified`, и тогда факт участвует.
+
+**Остаётся открытым (новый шов, не дыра I22).** Ранжирование graph-хитов не демотирует
+`inferred` относительно `verified`: `_graph_hit` считает importance без
+`OriginCeilingPolicy.adjust_score`, тогда как medium-путь демотирует. Перефразирование это не
+открывает, но inferred-факт из L4 может обогнать verified-медиум в порядке подсказок.
+Изменение ранжирования — отдельный шаг: ADR 0008 требует eval для демоушена, поэтому здесь
+не сделано.
+
+**Метрика долга — доля графовых хитов, отброшенных перефразированием.**
+`palatium_memory_rewrite_hints_dropped_total{source}` (`core/observability/metrics.py`;
+закрытый набор `scratchpad|medium|graph|other`, значение вне набора сворачивается в `other`).
+Считается в Contextualizer (`orchestration/nodes.py::_record_rewrite_hint_drops`) из
+`MemoryRecallBundle.rewrite_dropped_hint_sources` — domain остаётся без I/O. Доля:
+
+```
+sum(rate(palatium_memory_rewrite_hints_dropped_total{source="graph"}[5m]))
+  / sum(rate(palatium_memory_recall_source_total{source="graph"}[5m]))
+```
+
+Знаменатель — существующий `palatium_memory_recall_source_total{source="graph"}`, поэтому
+отношение не требует новой метрики «сколько graph-хитов было». До 2026-11-27 ожидаемое
+значение было **1.0** (все графовые хиты отбрасывались); после провенанса доля равна доле
+graph-хитов, у которых `trust != "verified"`. SLO не вводится: это измеритель долга, а не
+гейт (порог без владельца был бы догадкой).
+
+**Абсолютный потолок жизни `verified`-факта — 365 дней, реализован 2026-11-26.**
+`GREATEST(old, new)` продлевал окно на каждом касании, а `expires_at` считается от `now`
+(`put()`), поэтому подтверждённый факт, который перезаписывают регулярно, жил бесконечно.
+
+| Что | Решение |
+|---|---|
+| Ключ | `RETENTION_MEMORY_VERIFIED_MAX_DAYS` (default **365**, ge=1, le=3650) — во всех 9 `env/.env*`; `RetentionWindows.memory_verified_max_days` |
+| Якорь периода | `value->>'verified_at'` (ISO-8601, `MEMORY_VERIFIED_ANCHOR_KEY`), fallback `created_at`. Ставится при первом verified-писании; сохраняется при обычной перезаписи; **перезапускается только явным подтверждением человека** (`explicit_write` — «запомни …» / HITL «подтвердить») |
+| Потолок | `anchor + memory_verified_max_days`; `expires_at = LEAST(GREATEST(old, incoming), ceiling)`; PII по-прежнему побеждает (`LEAST`, без потолка) |
+| Достижение потолка | **Понижение в `inferred`**, а не удаление: факт остаётся видимым короткое окно `memory_inferred_days` (его хватает на повторное подтверждение) и сразу перестаёт участвовать в перефразировании (I22). Делается в conflict-ветке при следующем писании — а потолок по построению касается только тех строк, которые переписывают; незаписываемая строка умирает по своему обычному TTL задолго до 365 дней |
+| Прибор | `palatium_memory_verified_ceiling_total` (+ `memory_verified_ceiling_count()`); лог `memory.verified_ceiling_demoted` без текста факта |
+| `created_at` | upsert его не трогает (тест на реальном Postgres) — иначе fallback-якорь уезжал бы вперёд |
+
+**Почему понижение, а не удаление.** Удаление по достижении потолка — необратимая потеря
+данных на основании *технической* настройки: человек не подтвердил не потому, что факт
+неверен, а потому что его не спросили. Понижение в `inferred` делает ровно то, что
+требует I22 (догадка не заполняет слот запроса), сохраняет факт для формулировок
+Formatter/Researcher и оставляет один дешёвый выход: подтвердить ещё раз. Потолок при
+этом связывает **машину**, а не человека: перезапись/активность период не продлевает,
+явное подтверждение — продлевает. Альтернатива «потолок = удаление» отвергнута ещё и
+потому, что sweep по `expires_at` уже удаляет строки без всякого потолка; второй механизм
+удаления добавил бы необратимость, не добавив безопасности.
+
+**Остаётся вопросом к владельцу (политика компании, не техника).** 365 — верхняя граница
+«рабочего знания», выбранная по умолчанию. Это срок хранения персональных данных, поэтому
+число должно подтвердить владелец: нужны ли 180 (жёстче, чаще спрашиваем), 365 (текущее)
+или 730 (дольше живут долгосрочные предпочтения). Меняется одной env-переменной; код,
+тесты и семантика якоря от числа не зависят. Отдельно владельцу: нужно ли **проактивное**
+напоминание («факт X скоро потребует подтверждения») за N дней до потолка. Канал доставки
+и текст такого уведомления — по-прежнему открытый продуктовый вопрос (I21/ADR 0022–0023:
+второй владелец гарантии без ADR не появляется), но **измеритель уже есть** — см. §18:
+`memory.verified_reconfirm_due_count` + `palatium_memory_verified_reconfirm_due` отвечают
+«сколько подтверждённых фактов подходят к потолку за `RETENTION_MEMORY_VERIFIED_LEAD_DAYS`
+дней», поэтому решение о карточке принимается по числу, а не по догадке.
+
+
+
+## 17. Guard базы и хук Cursor — реализовано (2026-11-26)
+
+Инцидент `alembic upgrade` на рабочей БД (2026-11-26) закрыт тремя барьерами: pre-flight
+guard, скрипт-хук и health-гейт, который проверяет, что хук живой и решает правильно.
+
+**Guard (реализовано).** `scripts/db_target_guard.py` требует обе половины:
+`POSTGRES_HOST=127.0.0.1` + `POSTGRES_PORT=55432` **и** имя базы с суффиксом `_disposable`
+(`POSTGRES_DB=palatium_disposable`). Env-обхода нет. Имя — дешёвая половина (защита в
+глубину, не граница безопасности: DNS/port-forward врут так же легко). Настоящая метка —
+комментарий самой базы `COMMENT ON DATABASE … IS 'palatium-disposable'`
+(`is_disposable_server_label()`), читается через `shobj_description(oid, 'pg_database')`;
+её нельзя поставить без DDL на том кластере, который защищаем. Глубокую проверку не
+подключили намеренно: guard обязан работать *до* миграций и не открывать соединений.
+
+**Хук (реализовано, `.cursor/hooks/db-write-guard.py`).** Запись в `.cursor/hooks.json` →
+`beforeShellExecution`, `failClosed: true`, matcher по именам инструментов
+(`(?i)\b(alembic|psql|createdb|dropdb|pg_restore)\b`), а не по слову `DROP`: matcher —
+только предфильтр, решение принимает скрипт по *голове* сегмента команды
+(`git log -- alembic/`, `grep alembic`, `Get-Content alembic.ini` ничего не запускают).
+Хук — вторая линия после guard, не замена ему. Правила:
+
+1. нет DB-инструмента в голове сегмента → `allow` (упоминание ≠ вызов);
+2. есть `DROP TABLE/DATABASE/SCHEMA` или `TRUNCATE` → `deny` **даже за guard’ом**:
+   `deny-dangerous-shell.py` уже отказывает `DROP`, и второй слой его не ослабляет, а
+   повторяет — миграция под guard’ом нормальна, `DROP` агент не выполняет ни на какой базе
+   (`truncate(` как числовая функция не считается DDL);
+3. `alembic`/`psql`/… без `… uv run python scripts/db_target_guard.py &&` **в той же строке
+   и раньше инструмента** → `deny` (порядок важен: `tool && guard` уже поздно);
+4. объявленная в самой строке цель (`POSTGRES_PORT=…`, `POSTGRES_DB=…`, в т.ч.
+   `$env:`-форма) сверяется с одноразовыми маркерами → `deny` при расхождении.
+
+**Что хук распознаёт как вызов (обновлено).** Голова считается после префиксов
+`sudo -u …`, `env K=V`, `time`, `timeout 5`, `nohup`, `command`, `exec`, `KEY=value`,
+`uv run [флаги]`, `python [флаги]`. Обёртки разворачиваются рекурсивно (глубина 4):
+`bash/sh/zsh -c`, `cmd /c`, `powershell -Command`, `pwsh -c`, `wsl -e`; контейнеры:
+`docker exec`, `docker compose exec`, `docker run`, `podman` — внутренняя команда тоже
+проверяется. Поэтому `bash -c "alembic upgrade head"` и `docker compose exec pg psql`
+блокируются, а guard внутри обёртки (`bash -c "guard && psql …"`) — принимается.
+
+**Чего хук не видит (осознанно).** Вызов через скрипт/Makefile/alias (`make migrate`,
+`./migrate.sh`, `bash migrate.sh`), через `ssh`/`kubectl exec`, через подстановку
+`` `…` ``, через Python-код (`python -c "…alembic…"`) и через `if`/блоки PowerShell —
+файлы и код хук не читает, видит только строку команды. Read-only `psql` тоже требует
+guard: SQL-намерение не разбирается. Поэтому канон — `db_target_guard.py`; хук закрывает
+«забыл guard», guard — «не та база».
+
+**Чего в хуке сознательно нет.** `os.environ` не читается: процесс хука живёт в окружении
+IDE, а не целевого shell’а, поэтому проверка порта по env давала бы и ложные отказы
+(команда сама выставила порт), и ложные разрешения. Настоящую цель видит guard — он читает
+то же окружение, что и следующая команда.
+
+**Проверка:** `scripts/check_hooks_health.py` реплеит команды из `hooks.json` и пинит
+двенадцать канареек хука (guarded alembic → allow, bare alembic → deny, guarded psql → allow,
+`DROP` за guard’ом → deny, guard после инструмента → deny, объявленный рабочий порт → deny,
+`git log -- alembic/` и `grep alembic` → allow, `powershell -Command "alembic …"` → deny,
+`bash -c "psql …"` → deny, `docker compose exec … psql` → deny, guard внутри `bash -c` →
+allow); `tests/unit/test_db_write_guard_hook.py` держит матрицу решений, обёртки/контейнеры
+и контракт «одно JSON-объект, snake_case, текст команды не уезжает в решение».
+
+**Ограничение стоимости бэкфилла `insert_seq`.** Миграция `p6q7r8s9t0u1` держит
+`ACCESS EXCLUSIVE` на `attachments` всю транзакцию и блокирует чтения; безопасна до ~1M
+строк / ~1 GiB. Выше — батчевый путь с pre-check, `VALIDATE CONSTRAINT` и ручным `setval`:
+`docs/hardening/attachment-insert-seq-migration.md`.
+
+## 18. Прибор проактивного подтверждения и порядок вставки (2026-11-26)
+
+**Зачем.** Потолок 365 дней (§16) делает пробел видимым: подтверждённый факт тихо
+понижается при следующем писании, и никто об этом не узнаёт. Карточку «подтвердите факт X»
+без ADR не строим (это UX-поверхность доверия, I21), но без числа нельзя решить, нужна ли
+она — поэтому сначала **измеритель**.
+
+| Что | Решение |
+|---|---|
+| RPC | `memory.verified_reconfirm_due_count(p_max_days, p_lead_days, p_min_cohort DEFAULT 5) RETURNS bigint` (миграция `q7r8s9t0u1v2`), `SECURITY DEFINER`, `SET search_path = memory, pg_temp`, `EXECUTE` только `palatium_app` + владелец (PUBLIC отозван), агрегат |
+| k-анонимность | ненулевой счёт ниже порога возвращается как `NULL`, а не числом: на инсталляции с 1–4 пользователями «1 факт подходит к потолку» указывает на человека. Порог — `VERIFIED_RECONFIRM_MIN_COHORT = 5` (домен), не env-ключ; `0` («измерено, нечего») и `NULL` («скрыто») — разные состояния |
+| Правило | `anchor + p_max_days <= now() + p_lead_days`, где `anchor` = `value->>'verified_at'` (ISO-префикс, иначе `created_at`); считаются только `trust='verified'`, только живые строки, без `thread:*`/`org:*`/`system` |
+| Ключ | `RETENTION_MEMORY_VERIFIED_LEAD_DAYS` (default **30**, `0` = «уже за потолком»), во всех 9 `env/.env*`; `RetentionWindows.memory_verified_lead_days` |
+| Где | `jobs.retention` (dry-run тоже): `VerifiedReconfirmReporter` → `palatium_memory_verified_reconfirm_due` + `palatium_memory_verified_reconfirm_suppressed` (gauge 0/1) + лог `memory.verified_reconfirm_due` / `memory.verified_reconfirm_suppressed` (только числа и флаги) |
+| Не гейт | сбой измерения (нет функции `q7r8s9t0u1v2`, ошибка запроса) печатается как `verified-reconfirm: not measured (<тип исключения>)`, лог `retention.reconfirm_not_measured`, и **не меняет** код возврата job'а: отчёт уже прошедшего (в т.ч. `--execute`) прогона — единственная запись о том, что было сделано. Три состояния в выводе различимы: `due=N` / `suppressed` / `not measured (…)`; `0` для неизмеренного не печатается никогда (`_measure_reconfirm`, тесты `tests/unit/test_retention_job_reconfirm_is_not_a_gate.py`) |
+| Порт | `domain/ports/memory_reconfirm.py` — `count_due(..., min_cohort) -> int \| None`; агрегатность — контракт порта, поэтому ни ключ, ни текст факта не могут выйти из запроса |
+| Нет UI | карточка/строка уведомления не добавлена: это второй владелец гарантии без ADR 0022/0023 |
+
+**Стоимость миграции `insert_seq`.** Бэкфилл идёт одной транзакцией под `ACCESS
+EXCLUSIVE` (блокирует и чтения) и переписывает все строки: путь миграции рассчитан на
+таблицу до ~1M строк / ~1 GiB. Для большей — pre-check `count(*)` + `pg_total_relation_size`,
+батчи по 10k вне Alembic, `CHECK … NOT VALID` → `VALIDATE CONSTRAINT` → `SET NOT NULL`:
+`docs/hardening/attachment-insert-seq-migration.md`.
+
+**Порядок вставки (SPEC-002 §12 п.3).** `ORDER BY (created_at DESC, id)` давал *полный*, но
+произвольный порядок: UUIDv4 мог поставить более старый файл первым. Миграция
+`p6q7r8s9t0u1` добавляет `attachments.insert_seq bigint NOT NULL DEFAULT nextval(...)`:
+бэкфилл `row_number() OVER (ORDER BY created_at, id)` воспроизводит прежний порядок
+(развёртывание не переставляет существующую карточку), дальше значение назначает база —
+две реплики не могут разойтись в том, какой файл «новее». FORCE RLS на время бэкфилла
+снимается внутри транзакции (иначе владелец таблицы «не видит» строк и UPDATE тихо
+обновляет ноль), затем возвращается; `USAGE` на последовательность выдаётся `palatium_app`
+явно, иначе insert падал бы с 42501.
+
+**Остаётся открытым:** само напоминание человеку (канал доставки и текст) — продуктовое
+решение; число теперь есть, порог без владельца не вводится. Провенанс в графе
+(`GraphFactRecord.trust`, §16) — закрыт: явная метка побеждает, немаркированная запись
+наследует доверие заменяемого факта, чтение без метки = `inferred`; в rewrite идут только
+`verified` (I22).
+

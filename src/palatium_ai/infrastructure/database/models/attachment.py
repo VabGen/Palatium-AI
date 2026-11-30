@@ -36,6 +36,15 @@ class AttachmentORM(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     user_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    #: Database-assigned insertion order. ``created_at`` is not enough for a total order:
+    #: a second file uploaded in the same second shares the timestamp, and a UUIDv4 ``id``
+    #: tie-break would order the pair arbitrarily (SPEC-002 §12 п.3). ``server_default`` is
+    #: required — without it SQLAlchemy would send NULL and the NOT NULL constraint would fire.
+    insert_seq: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        server_default=sa.text(f"nextval('{DEFAULT_DB_SCHEMA}.attachments_insert_seq_seq')"),
+    )
     thread_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(128), nullable=False)

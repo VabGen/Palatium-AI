@@ -262,7 +262,10 @@ async def test_extract_worker_does_not_call_promote() -> None:
             {
                 "text": "User prefers tables",
                 "kind": "preference",
+                "scope": "user",
                 "confidence": 0.9,
+                "evidence_quote": "Запомни предпочтение таблиц",
+                "source_role": "user",
                 "key_hint": "pref-tables",
             }
         ],
@@ -487,7 +490,10 @@ _FACT_PAYLOAD = {
         {
             "text": "User prefers tables",
             "kind": "preference",
+            "scope": "user",
             "confidence": 0.9,
+            "evidence_quote": "Запомни предпочтение таблиц",
+            "source_role": "user",
             "key_hint": "pref-tables",
         }
     ],

@@ -12,6 +12,8 @@ local compose Postgres on host port 5434.
 
 from __future__ import annotations
 
+import os
+
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -42,8 +44,10 @@ from palatium_ai.domain.policies.structure_divergence import (
     measure_structure_divergence,
 )
 
-#: Local compose Postgres (host port 5434), read-only.
-CHECKPOINT_DSN = "postgresql://postgres:1234@localhost:5434/postgres"
+#: Local compose Postgres (host port 5434), read-only. The target comes from
+#: ``AUDIT_PG_DSN`` (S-01): even a local-dev credential must not be committed, and an
+#: unset variable fails closed in ``_load_checkpoints`` instead of guessing a host.
+CHECKPOINT_DSN = os.environ.get("AUDIT_PG_DSN", "")
 
 ARTIFACTS_DIR = Path("artifacts")
 VERBATIM_REPORT_PATH = ARTIFACTS_DIR / "verbatim_parse_report.json"
@@ -179,6 +183,9 @@ class _Checkpoint:
 
 
 def _load_checkpoints(limit: int) -> list[_Checkpoint]:
+    if not CHECKPOINT_DSN:
+        msg = "AUDIT_PG_DSN is not set; the diagnostics need the local checkpoint DB"
+        raise RuntimeError(msg)
     rows: list[_Checkpoint] = []
     with PostgresSaver.from_conn_string(CHECKPOINT_DSN) as saver:
         for item in saver.list(None, limit=limit):

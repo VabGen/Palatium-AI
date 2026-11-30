@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from palatium_ai.application.services.hitl_respond_facade import HitlRespondFacade
+from palatium_ai.application.services.hitl_respond_facade import (
+    HitlPendingMutationUnavailableError,
+    HitlRespondFacade,
+)
 from palatium_ai.application.services.intent_turn_helpers import FinalizedTurn
 from palatium_ai.domain.agents.formatter import FormatterTaskResult
 from palatium_ai.domain.content import ContentDocument, DocumentMeta, DocumentRevision, HeadingBlock
@@ -187,7 +190,9 @@ async def test_respond_mem_save_skips_graph_resume() -> None:
 
     assert outcome.resumed is not None
     assert outcome.resumed.output is not None
-    assert "память" in outcome.resumed.output.preview_text().lower()
+    # The card was English, so the confirmation is English: one locale for the whole exchange
+    # (the old table answered «Запись сохранена в память.» on an English card).
+    assert outcome.resumed.output.preview_text() == "The entry is saved to memory."
     intent.resume_after_tool_approval.assert_not_awaited()
     memory_save.execute_after_approval.assert_awaited_once_with(task_id="mem-save-abc123")
 
@@ -220,7 +225,7 @@ async def test_respond_mem_forget_skips_graph_resume() -> None:
 
     assert outcome.resumed is not None
     assert outcome.resumed.output is not None
-    assert "удалена" in outcome.resumed.output.preview_text().lower()
+    assert outcome.resumed.output.preview_text() == "The entry is removed from memory."
     intent.resume_after_tool_approval.assert_not_awaited()
     memory_forget.execute_after_approval.assert_awaited_once_with(task_id="mem-forget-abc123")
 
@@ -253,7 +258,7 @@ async def test_respond_mem_extract_skips_graph_resume() -> None:
 
     assert outcome.resumed is not None
     assert outcome.resumed.output is not None
-    assert "очередь" in outcome.resumed.output.preview_text().lower()
+    assert outcome.resumed.output.preview_text() == "Fact extraction from this conversation is queued."
     intent.resume_after_tool_approval.assert_not_awaited()
     memory_consolidate.execute_after_approval.assert_awaited_once_with(task_id="mem-extract-abc123")
 
@@ -390,3 +395,98 @@ async def test_respond_resumes_mcp_tool_approval() -> None:
         org_id="org-1",
         is_admin=False,
     )
+
+
+# --- Off-graph approve preflight (plan 2(a)) -------------------------------------------
+
+
+def _off_graph_card(*, status: str = "pending") -> HITLCardView:
+    return _card().model_copy(update={"task_id": "att-index-abc123", "status": status})
+
+
+@pytest.mark.asyncio()
+async def test_off_graph_approve_without_service_fails_before_resolve() -> None:
+    """A missing mutation service must not close the card: resolve is never called."""
+    card = _off_graph_card()
+    hitl = AsyncMock()
+    hitl.get_card = AsyncMock(return_value=card)
+    intent = AsyncMock()
+    facade = HitlRespondFacade(hitl_service=hitl, intent_service=intent)
+
+    with pytest.raises(HitlPendingMutationUnavailableError, match="att-index-abc123"):
+        await facade.respond(
+            "card-1",
+            HITLResolveRequest(action_id="approve", action_token="t" * 32, idempotency_key="idem-off-graph"),
+            actor_subject="user-1",
+            actor_org_id="org-1",
+            is_admin=False,
+        )
+
+    hitl.resolve.assert_not_awaited()
+    hitl.resolve_escalated.assert_not_awaited()
+    intent.resume_after_tool_approval.assert_not_awaited()
+
+
+@pytest.mark.asyncio()
+async def test_off_graph_approve_with_service_missing_executor_fails() -> None:
+    """A service object without ``execute_after_approval`` is as good as no service."""
+    card = _off_graph_card()
+    hitl = AsyncMock()
+    hitl.get_card = AsyncMock(return_value=card)
+    facade = HitlRespondFacade(
+        hitl_service=hitl,
+        intent_service=AsyncMock(),
+        attachment_index_service=Mock(spec_set=[]),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(HitlPendingMutationUnavailableError):
+        await facade.respond(
+            "card-1",
+            HITLResolveRequest(action_id="approve", action_token="t" * 32, idempotency_key="idem-no-exec"),
+            actor_subject="user-1",
+            actor_org_id="org-1",
+            is_admin=False,
+        )
+    hitl.resolve.assert_not_awaited()
+
+
+@pytest.mark.asyncio()
+async def test_off_graph_reject_without_service_still_resolves() -> None:
+    """Reject writes nothing: it stays available even when the service is not wired."""
+    card = _off_graph_card()
+    resolved = card.model_copy(update={"status": "resolved", "resolved_action_id": "reject"})
+    hitl = AsyncMock()
+    hitl.get_card = AsyncMock(return_value=card)
+    hitl.resolve = AsyncMock(return_value=_resolve_result(resolved))
+    facade = HitlRespondFacade(hitl_service=hitl, intent_service=AsyncMock())
+
+    outcome = await facade.respond(
+        "card-1",
+        HITLResolveRequest(action_id="reject", action_token="t" * 32, idempotency_key="idem-off-graph-rej"),
+        actor_subject="user-1",
+        actor_org_id="org-1",
+        is_admin=False,
+    )
+
+    assert outcome.resolve.card.status == "resolved"
+    hitl.resolve.assert_awaited_once()
+
+
+@pytest.mark.asyncio()
+async def test_replayed_off_graph_approve_is_not_blocked_by_preflight() -> None:
+    """An already resolved card is a replay: resolve() owns the idempotent answer."""
+    card = _off_graph_card(status="resolved")
+    hitl = AsyncMock()
+    hitl.get_card = AsyncMock(return_value=card)
+    hitl.resolve = AsyncMock(return_value=_resolve_result(card, replayed=True))
+    facade = HitlRespondFacade(hitl_service=hitl, intent_service=AsyncMock())
+
+    outcome = await facade.respond(
+        "card-1",
+        HITLResolveRequest(action_id="approve", action_token="t" * 32, idempotency_key="idem-replayed"),
+        actor_subject="user-1",
+        actor_org_id="org-1",
+        is_admin=False,
+    )
+
+    assert outcome.resolve.replayed is True

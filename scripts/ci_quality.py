@@ -9,6 +9,10 @@ Gates (in order):
   5. layers      — hexagonal import contract from rule 000 (``scripts/check_import_layers.py``).
   6. mypy        — ``--strict`` on the platform package.
   7. pytest      — ``tests/`` suite (``slow`` / live deselected — 080/075) + coverage.
+                 ``tests/invariants`` is excluded here and gated by the ratchet job
+                 (``scripts/check_invariant_ratchet.py``, ``.github/workflows/invariants.yml``):
+                 those modules are contract-first, so an invariant that is not ratified yet is
+                 red by design and must not fail unrelated PRs (077).
                  Prompt-audit closures + LLM dials unit/smoke ride this selection
                  (pin: ``tests/unit/test_ci_prompt_controls_gates.py``).
   8. coverage    — ``domain/policies`` >= 90% (docs/max-pro-level-tz.md §13/§15).
@@ -150,6 +154,8 @@ def main() -> int:
     # Rule 000: application/ must not import infrastructure/, core/ imports nothing, etc.
     # Standalone checker instead of import-linter — see scripts/check_import_layers.py.
     _run("import layers (000)", ["uv", "run", "python", "scripts/check_import_layers.py"])
+    # S1: the untrusted-envelope grammar is spelled only in core/prompting.
+    _run("fence literals (S1)", ["uv", "run", "python", "scripts/check_fence_literals.py"])
     _run(
         "mypy --strict (src/palatium_ai)",
         [
@@ -170,6 +176,10 @@ def main() -> int:
             "run",
             "pytest",
             "tests",
+            # Invariant modules are contract-first: an unratified invariant is red by design,
+            # so it cannot run in the general suite. The ratchet job runs exactly the ratified
+            # set (scripts/check_invariant_ratchet.py --run, .github/workflows/invariants.yml).
+            "--ignore=tests/invariants",
             "-q",
             "-m",
             _PYTEST_MARKER_EXPR,

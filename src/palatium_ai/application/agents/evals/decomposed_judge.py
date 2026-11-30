@@ -39,6 +39,7 @@ from palatium_ai.application.agents.evals.judge_prompts import (
     DECOMPOSED_JUDGE_SYSTEM_PROMPT,
     DIMENSION_RUBRICS,
 )
+from palatium_ai.application.agents.evals.schema import DimensionScoreWire
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.evals import (
@@ -225,7 +226,8 @@ class DecomposedJudgeGrader:
                 messages,
                 model=model,
                 temperature=0.0,
-                response_format="json_object",
+                response_format="json_schema",
+                response_model=DimensionScoreWire,
             )
             return parse_dimension_payload(completion.content, dimension=dimension)
 

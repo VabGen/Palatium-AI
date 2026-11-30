@@ -1,0 +1,21 @@
+{
+  "label": "d10-capability-nc",
+  "cache_bypass": "extra_body={'cache': {'no-cache': True}} (scenario_experiments.install_cache_bypass)",
+  "gateway_cache": "bypassed per request; RESPONSE_CACHE_ENABLED=false in the runner",
+  "experiments": [
+    "cache-bypass"
+  ],
+  "judged_turn": null,
+  "categories": [
+    "capability"
+  ],
+  "repeat": 40,
+  "warmup": true,
+  "run_window": {
+    "started_at_utc": "2026-11-26T18:25:20.277103+00:00",
+    "finished_at_utc": "2026-11-26T18:28:28.696022+00:00",
+    "duration_seconds": 188.4
+  },
+  "artifact_source": "artifacts\\scenarios\\d10-capability-nc",
+  "note": "Copied from the local capture; the number comes from scripts/measure_intent_latency.py over agent.turn.hops. Whitelisted fields only: no prompt or answer text."
+}

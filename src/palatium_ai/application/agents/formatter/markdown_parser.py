@@ -8,24 +8,27 @@ JSON ContentDocument remains a fallback for cache/regression compatibility.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
-
-from uuid import uuid4
 
 from pydantic import ValidationError
 
 from palatium_ai.application.agents.formatter.icon_sanitizer import (
+    HITL_ACTION_TAG_RE,
+    HITL_CHOICE_TAG_RE,
     coerce_icon_name,
     count_icon_tokens,
     normalize_icon_markup,
     strip_emoji,
+    strip_hitl_markup,
     strip_icon_tokens,
 )
-from palatium_ai.application.agents.formatter.parsing import parse_formatter_document
+from palatium_ai.application.agents.formatter.parsing import gate_document_actions, parse_formatter_document
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.logging.context import turn_id_var
-from palatium_ai.domain.agents.formatter import FormatterInput
+from palatium_ai.core.observability.metrics import agent_metrics
+from palatium_ai.domain.agents.formatter import FormatterInput, expected_action_kinds
 from palatium_ai.domain.content.content_document import (
     ActionKind,
     ActionSpec,
@@ -51,14 +54,6 @@ from palatium_ai.domain.content.content_document import (
 from palatium_ai.domain.content.markdown_blocks import prose_to_blocks
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
 
-_HITL_ACTION = re.compile(
-    r"<hitl-action\b([^>]*)/?>",
-    re.IGNORECASE,
-)
-_HITL_CHOICE = re.compile(
-    r"<hitl-choice\b([^>]*)/?>",
-    re.IGNORECASE,
-)
 _ATTR = re.compile(r"""(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _CITE = re.compile(r"\[(\d+)\]")
 _CALLOUT_START = re.compile(
@@ -119,14 +114,21 @@ def markdown_to_content_document(markdown: str, task_input: FormatterInput) -> C
     json_doc = _try_json_document(raw)
     if json_doc is not None:
         # Legacy JSON path: still strip emoji / orphan icon tokens from text fields.
-        return json_doc.model_copy(
-            update={
-                "title": _clean_text_field(json_doc.title),
-                "blocks": _normalize_blocks(_apply_icons_and_strip_emoji(json_doc.blocks)),
-            }
+        return gate_document_actions(
+            json_doc.model_copy(
+                update={
+                    "title": _clean_text_field(json_doc.title),
+                    "blocks": _normalize_blocks(_apply_icons_and_strip_emoji(json_doc.blocks)),
+                }
+            ),
+            task_input,
         )
 
-    cleaned, actions, interaction = _extract_hitl(raw)
+    cleaned, actions, interaction = _extract_hitl(
+        raw,
+        allowed=expected_action_kinds(task_input),
+        action_seed=str(task_input.task_id),
+    )
     cite_nums = {int(m.group(1)) for m in _CITE.finditer(cleaned)}
     title, blocks = _parse_gfm_blocks(cleaned)
     if not blocks:
@@ -156,6 +158,25 @@ def markdown_to_content_document(markdown: str, task_input: FormatterInput) -> C
     )
 
 
+def gfm_source_blocks(
+    text: str,
+    *,
+    max_paragraph_chars: int | None = None,
+) -> tuple[str | None, tuple[ContentBlock, ...]]:
+    """Title + typed blocks from ready GFM source — one parser for every emit path.
+
+    The deterministic emit path (``formatter/deterministic.py``) used to blockify prose only,
+    so a worker draft that already carried a GFM table reached the screen as paragraphs of
+    raw ``|`` pipes (live defect 2026-11-23, screenshot 5). Tables, callouts, key-value rows
+    and steps are the same vocabulary the Formatter writes, so the text-only path reads them
+    with this parser instead of a second, narrower one (050).
+
+    ``max_paragraph_chars`` is the caller's paragraph cap (the fast path splits a long draft
+    at ``FORMATTER_SOURCE_MAX_CHARS``); ``None`` keeps the domain default.
+    """
+    return _parse_gfm_blocks(text, max_paragraph_chars=max_paragraph_chars)
+
+
 def _try_json_document(raw: str) -> ContentDocument | None:
     """Legacy JSON path — only when the whole response is valid JSON with schema_version=1."""
     stripped = raw.strip()
@@ -175,15 +196,75 @@ def _try_json_document(raw: str) -> ContentDocument | None:
 
 def _extract_hitl(
     text: str,
+    *,
+    allowed: frozenset[ActionKind],
+    action_seed: str,
 ) -> tuple[str, list[ActionSpec], DocumentInteraction]:
-    actions: list[ActionSpec] = []
-    interaction: DocumentInteraction = "none"
+    """Pull HITL tags out of model text, minting only server-allowed actions (S-03).
 
-    def _action_repl(match: re.Match[str]) -> str:
-        nonlocal interaction
-        attrs = _parse_attrs(match.group(1))
+    A tag whose kind the turn did not ask for is removed like any other tag: the text
+    must not keep a control the UI will not render, and the attempt is counted. Action
+    ids are derived from the turn and the action's position, so a replay of the same
+    turn produces the same id (no ``uuid4`` that defeats idempotency).
+    """
+    actions: list[ActionSpec] = []
+    dropped: list[str] = []
+    cleaned, interaction = _strip_hitl_actions(
+        text,
+        allowed=allowed,
+        action_seed=action_seed,
+        actions=actions,
+        dropped=dropped,
+    )
+    cleaned, choice_interaction = _strip_hitl_choices(
+        cleaned,
+        allowed=allowed,
+        action_seed=action_seed,
+        actions=actions,
+        dropped=dropped,
+    )
+    # Stray closing tags and a truncated tag (stream cut mid-attribute) are the same
+    # notation as a complete one and can never be content; the preview is not allowed
+    # to paint them either, so removing them here keeps preview and document identical
+    # (V1: one rule, both boundaries — no quiet swap at ``result``).
+    cleaned = strip_hitl_markup(cleaned)
+    # The choice pass runs last, so its interaction wins — same precedence as when both
+    # passes shared one ``nonlocal``: a confirmed action plus an options card is a choice.
+    if choice_interaction != "none":
+        interaction = choice_interaction
+    for kind in dropped:
+        agent_metrics.record_hitl_tag_dropped(kind=kind)
+    if dropped:
+        logger.warning("formatter.hitl.tag_dropped", kinds=sorted(set(dropped)), task_id=action_seed)
+    return cleaned.strip(), actions, interaction
+
+
+def _hitl_action_id(action_seed: str, kind: ActionKind, ordinal: int) -> str:
+    digest = hashlib.sha256(f"{action_seed}|{kind}|{ordinal}".encode()).hexdigest()
+    return f"md-{digest[:12]}"
+
+
+def _strip_hitl_actions(
+    text: str,
+    *,
+    allowed: frozenset[ActionKind],
+    action_seed: str,
+    actions: list[ActionSpec],
+    dropped: list[str],
+) -> tuple[str, DocumentInteraction]:
+    """Remove ``<hitl-action>`` tags, appending only allowlisted actions to ``actions``."""
+    interaction: DocumentInteraction = "none"
+    parts: list[str] = []
+    cursor = 0
+    for match in HITL_ACTION_TAG_RE.finditer(text):
+        parts.append(text[cursor : match.start()])
+        cursor = match.end()
+        attrs = _parse_attrs(match.group("attrs"))
         kind_raw = (attrs.get("kind") or "custom").strip().lower()
         action_kind = _ACTION_KIND_MAP.get(kind_raw, "custom")
+        if action_kind not in allowed:
+            dropped.append(action_kind)
+            continue
         if kind_raw == "choice":
             action_kind = "custom"
             interaction = "choice"
@@ -194,35 +275,50 @@ def _extract_hitl(
             interaction = "choice"
         actions.append(
             ActionSpec(
-                action_id=f"md-{uuid4().hex[:12]}",
+                action_id=_hitl_action_id(action_seed, action_kind, len(actions)),
                 label=label[:200],
                 kind=action_kind,
                 style="primary" if action_kind in {"confirm", "approve"} else "secondary",
                 requires_confirmation=action_kind in {"confirm", "approve"},
             )
         )
-        return ""
+    parts.append(text[cursor:])
+    return "".join(parts), interaction
 
-    def _choice_repl(match: re.Match[str]) -> str:
-        nonlocal interaction
-        attrs = _parse_attrs(match.group(1))
+
+def _strip_hitl_choices(
+    text: str,
+    *,
+    allowed: frozenset[ActionKind],
+    action_seed: str,
+    actions: list[ActionSpec],
+    dropped: list[str],
+) -> tuple[str, DocumentInteraction]:
+    """Remove ``<hitl-choice>`` tags; each option becomes an allowlisted ``custom`` action."""
+    interaction: DocumentInteraction = "none"
+    parts: list[str] = []
+    cursor = 0
+    for match in HITL_CHOICE_TAG_RE.finditer(text):
+        parts.append(text[cursor : match.start()])
+        cursor = match.end()
+        if "custom" not in allowed:
+            dropped.append("custom")
+            continue
+        attrs = _parse_attrs(match.group("attrs"))
         options = _parse_options_attr(attrs.get("options") or "[]")
         if options:
             interaction = "choice"
         actions.extend(
             ActionSpec(
-                action_id=f"md-{uuid4().hex[:12]}",
+                action_id=_hitl_action_id(action_seed, "custom", len(actions) + index),
                 label=opt[:200],
                 kind="custom",
                 style="secondary",
             )
-            for opt in options
+            for index, opt in enumerate(options)
         )
-        return ""
-
-    cleaned = _HITL_ACTION.sub(_action_repl, text)
-    cleaned = _HITL_CHOICE.sub(_choice_repl, cleaned)
-    return cleaned.strip(), actions, interaction
+    parts.append(text[cursor:])
+    return "".join(parts), interaction
 
 
 def _parse_attrs(raw: str) -> dict[str, str]:
@@ -251,7 +347,11 @@ def _source_refs_from_cites(nums: set[int], task_input: FormatterInput) -> tuple
     return tuple(dict.fromkeys(picked))
 
 
-def _parse_gfm_blocks(text: str) -> tuple[str | None, tuple[ContentBlock, ...]]:
+def _parse_gfm_blocks(
+    text: str,
+    *,
+    max_paragraph_chars: int | None = None,
+) -> tuple[str | None, tuple[ContentBlock, ...]]:
     lines = text.splitlines()
     blocks: list[ContentBlock] = []
     title: str | None = None
@@ -265,7 +365,14 @@ def _parse_gfm_blocks(text: str) -> tuple[str | None, tuple[ContentBlock, ...]]:
         buf.clear()
         if not chunk:
             return
-        t, parsed = prose_to_blocks(chunk)
+        # The cap belongs to the caller (the deterministic emit path splits a worker draft
+        # at ``FORMATTER_SOURCE_MAX_CHARS``); prose chunking stays in one owner, so a table
+        # and a paragraph are built by the same parser rather than by two.
+        t, parsed = (
+            prose_to_blocks(chunk)
+            if max_paragraph_chars is None
+            else prose_to_blocks(chunk, max_paragraph_chars=max_paragraph_chars)
+        )
         if title is None and t is not None:
             title = t
         blocks.extend(parsed)

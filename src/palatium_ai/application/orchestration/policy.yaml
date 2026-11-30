@@ -1,0 +1,246 @@
+# src/palatium_ai/application/orchestration/policy.yaml
+#
+# Single turn-policy table (SPEC-004). Keys are ``TaskKind`` from
+# ``domain/policies/types.py`` — the closed list. ``validate_policy`` refuses to boot on
+# any row that contradicts I1/I2/I8/I11, so a bad edit is a startup error, not a runtime
+# surprise.
+#
+# ``max_llm_calls`` counts EVERY model request of the turn — classifier, routing agents,
+# worker, writer, retries and repair repeats (SPEC-004 §10 п.4, вариант (b)). The rows are
+# targets, not measurements: the 2026-11-18 baseline (tests/golden/fixtures/
+# turn_hops_2026-11-18.json) shows 13 of 18 turns over budget, and the fix is the
+# deterministic pre-route, not a raised ceiling. One owner-approved exception exists:
+# ADR 0020 raised ``social_conversation.max_llm_calls`` 1 → 2 so a live phatic turn can
+# reach the writer; that is why the pre-fix baseline pins its own rows in
+# ``meta.ceilings`` — history is judged by the table of its day, not by today's.
+#
+# ``latency_budget_ms`` is compared with the logged ``hop_total_ms`` — the wall clock the
+# turn spent inside graph nodes. ``hop_wall_over_budget`` is not used (see SPEC-004 §5).
+#
+# ``budget_exhausted_writer`` is what the turn owes when the call budget runs out
+# (SPEC-004 §10 п.4): ``deterministic`` ONLY for the rows whose whole answer exists without
+# any work (greeting / identity fact / capability card / clarification), ``honest_exit``
+# (proven answer + ``missing[]``) for every other row — including ``response_formatting``:
+# a user who asked for a table and got a greeting was ignored, not degraded. The validator
+# refuses any other pairing at startup.
+version: 1
+
+intents:
+  social_conversation:
+    strategy: format_only
+    grounding: none
+    writer: formatter
+    tier: fast
+    # Two calls on purpose (ADR 0020): the classifier labels the turn, and the writer
+    # composes the greeting / «как дела» / behaviour answer. The row used to allow one
+    # call, so the writer was always over budget and the deterministic greeting was the
+    # only reachable answer — a canned line in place of the voice. The template now lives
+    # only in ``budget_exhausted_writer``, which still fires when this ceiling is crossed.
+    # R1 reserve (D9-2): three, so one Intent retry can land on the label. D10 filled
+    # ``intent_retry``, so the third request is spent only when the failed call came back
+    # fast enough for the projection to fit (``IntentRetryPolicy.decide``).
+    max_llm_calls: 3
+    # Classifier + one fast-completion writer; matches ``response_formatting``'s two-call
+    # pipeline. The greeting is short, so the budget is the writer's p95 plus the label.
+    # Measured cache-free (D10, 2026-11-26): 1571 + 350 = 1921 ms at p95.
+    latency_budget_ms: 3000
+    budget_exhausted_writer: deterministic
+  identity_question:
+    strategy: memory_lookup
+    grounding: none
+    writer: null
+    tier: fast
+    # Не ноль: та же единица подсчёта, что у clarify (§10 п.4, вариант b) — метку
+    # «вопрос о пользователе» ставит классификатор, то есть вызов уже сделан. Ноль был
+    # недостижим по построению и давал would_exhaust на каждом profile-ходе. Второго
+    # вызова строка не разрешает: ответ читается из facts, писателя нет.
+    max_llm_calls: 1
+    latency_budget_ms: 800
+    budget_exhausted_writer: deterministic
+  clarification_needed:
+    strategy: clarify
+    grounding: none
+    writer: null
+    tier: fast
+    # Не ноль: метку «нужно уточнение» ставит классификатор, то есть вызов уже сделан.
+    max_llm_calls: 1
+    latency_budget_ms: 1200
+    budget_exhausted_writer: deterministic
+  capability_discovery:
+    strategy: reason_only
+    grounding: none
+    writer: formatter
+    tier: fast
+    # D11: the row's writer is the Formatter, but the ceiling used to allow one call — the
+    # classifier's label. Every healthy turn was therefore already over budget: invisible
+    # under ``shadow``, a deterministic answer under ``enforce`` (the D7 defect in this row).
+    # Measured on the real graph, ``T-R1a`` (tests/contract/test_turn_budget_covers_healthy_path.py):
+    #   - the draft is the answer (worker confidence 1.0): intent + researcher = 2, because
+    #     ``render_worker_document`` renders it without a writer request;
+    #   - a judged turn (worker confidence 0.6): intent + researcher + Critic + writer = 4.
+    # 4 is the number the expensive healthy path needs; a lower value makes the writer
+    # contract unreachable by construction.
+    max_llm_calls: 4
+    # D10 (2026-11-26, cache-free, n=40): the healthy turn is classifier + researcher +
+    # deterministic render = 1228 (classifier p95 in this row) + 2162 (researcher p95) +
+    # 5 = 3395 ms; ``hop_total`` p95 = 3393, max = 3925. The old 2000 was unreachable
+    # without any retry — the same defect D11 fixed on the call axis, one axis over.
+    latency_budget_ms: 3500
+    budget_exhausted_writer: deterministic
+  response_formatting:
+    strategy: format_only
+    grounding: none
+    writer: formatter
+    tier: fast
+    # Минимум пайплайна: маршрутизация + писатель (§10 п.4). R1 reserve (D9-2): третьим
+    # разрешён один повтор метки; D10 заполнил ``intent_retry``, поэтому третий запрос
+    # уходит только при быстром отказе, чья проекция ещё влезает в строку.
+    max_llm_calls: 3
+    latency_budget_ms: 3000
+    # Просьба «переформатируй в таблицу» без бюджета — честный выход, а не приветствие:
+    # ответ здесь не существует без работы, значит шаблон был бы игнорированием запроса.
+    budget_exhausted_writer: honest_exit
+  knowledge_request:
+    strategy: retrieve_then_reason
+    grounding: optional
+    writer: worker
+    tier: frontier
+    max_llm_calls: 6
+    latency_budget_ms: 25000
+    budget_exhausted_writer: honest_exit
+  multi_step_workflow:
+    strategy: retrieve_then_reason
+    grounding: optional
+    writer: worker
+    tier: frontier
+    max_llm_calls: 8
+    latency_budget_ms: 30000
+    budget_exhausted_writer: honest_exit
+  tool_execution:
+    strategy: direct_tool_call
+    grounding: optional
+    writer: worker
+    tier: standard
+    # The healthy path is intent + worker + Critic + writer = 4. A Critic revision re-runs
+    # the worker and the Critic (`nodes.route_after_critic` → `quality_revision`), so the
+    # upper bound is 4 + 2 × revisions. `budgets.max_revisions` is live from 2026-11-26 and
+    # `MAX_QUALITY_REVISIONS` caps it, which makes that pair 2 — hence 6, not 4 (§3.2.7 п.9).
+    # Before this change a revision ran out of budget mid-loop: the turn spent the revised
+    # draft and then answered with the exhaustion writer instead of the revised answer.
+    max_llm_calls: 6
+    latency_budget_ms: 20000
+    budget_exhausted_writer: honest_exit
+
+# Document work raises grounding to "required" regardless of the classified intent.
+grounding_overlay:
+  intents: [knowledge_request, multi_step_workflow]
+  when_resolved_attachment: true
+
+budgets:
+  #: Live since 2026-11-26: `intent_hitl_flow.max_quality_revisions()` reads this value and
+  #: bounds the Critic revision loop with `min(this, MAX_QUALITY_REVISIONS)`. The env value is
+  #: the deployed ceiling (ADR 0009) — a data file cannot raise it; setting 0 here does stop
+  #: the loop. Before this date the key was declared, shipped and read by nothing.
+  max_revisions: 1
+  max_cost_usd_per_turn: 0.03
+  # SPEC-007 §6: the pre-send guard measures every turn, refuses only when this says so.
+  # ``shadow`` has an end date (SPEC-007 §5, and the field below): the first sprint of live
+  # turns after it merges; moving to ``enforce`` per intent is a reviewed edit, recorded in
+  # tests/invariants/ratchet.json together with I13. The date is *config*, not prose, so the
+  # governance test (tests/contract/test_shadow_governance.py) can refuse an expired shadow
+  # without a human remembering anything.
+  enforcement: shadow
+  shadow_deadline: 2026-12-03
+
+# Weights of ``Coverage.confidence`` (SPEC-001 §5/§7): the same 0.5/0.3/0.2 the spec's
+# worked example fixes. They live here because a threshold is a product decision (055), and
+# the model refuses a row that does not sum to 1.0.
+confidence:
+  evidence: 0.5
+  coverage: 0.3
+  requirements: 0.2
+
+# I10: deterministic severity floors. Not "block at medium" — the invariant fixes that;
+# only the score floors are product-tunable.
+critic:
+  accuracy_floor: 6
+  safety_floor: 6
+
+# Completion ceilings per output profile (I9/I18, ADR-0015). The Formatter reads the
+# ceiling from here; no module owns a hardcoded cap. A profile is chosen by
+# ``domain/policies/completion_budget.py`` from shape/task-kind/style/capability.
+#
+# The numbers are ``p95(completion_tokens | profile) * p95_multiplier`` — provenance is
+# the measurement, not taste. ``measured_at`` is the last calibration date; the shipped
+# values are the owner's 2026-11-21 reference ceilings (they replaced the single 1 536
+# cap under which a 3.9k-char legal draft came back as ``unbalanced`` JSON). The
+# calibration tool is ``scripts/measure_completion_budget.py``: it reads the
+# ``formatter.completion`` events of a live window and prints the p95 table, so the next
+# edit is a measured one.
+#
+# ``repair_ceiling_tokens`` is the cap for the one repair attempt after a length stop:
+# a truncated answer proves the estimate was too small, so the repair may use the widest
+# ceiling — but never more, or a broken turn could grow without bound.
+#
+# Latency: ``latency_reference_ms`` is the tightest row this axis serves
+# (``knowledge_request``). A ceiling is a *maximum*, so the binding number is the
+# measured p95 latency of schema_first formatter calls; the calibration tool prints it
+# next to the token table and REFUSES to pass ``--check`` when it exceeds this value.
+completion_budget:
+  measured_at: 2026-11-21
+  p95_multiplier: 1.5
+  latency_reference_ms: 25000
+  repair_ceiling_tokens: 8192
+  profiles:
+    prose:
+      max_completion_tokens: 768
+    extraction:
+      max_completion_tokens: 3072
+    analysis:
+      max_completion_tokens: 4096
+    comparison:
+      max_completion_tokens: 4096
+    procedural_drafting:
+      max_completion_tokens: 8192
+    default:
+      max_completion_tokens: 8192
+
+# Thread-file ranking (SPEC-002 §12 п.3). Scores ORDER the names on a file-choice
+# card and feed score_top/score_margin; they never pick the file — identity stays
+# with FileReferencePolicy's structural rules (055). The validator refuses to boot a
+# table where active_document could outrank a name, or where match_threshold sits
+# above name_exact.
+resolver:
+  weights:
+    name_exact: 1.0
+    name_token_overlap: 0.6
+    active_document: 0.35
+  match_threshold: 0.55
+  ambiguity_margin: 0.15
+  recency_decay_days: 7
+
+invariants: [I1, I2, I6, I10, I11]
+
+# D9-2: the single Intent retry, calibrated by D10 on 2026-11-26.
+#
+# Numbers: ``scripts/measure_intent_latency.py`` over the cache-free captures
+# (12 social series + the capability series = 1640 measured turns, ``tier-small``; the
+# discarded ``--warmup`` turns are excluded). Only captures whose own ``run_meta.json``
+# proves the gateway cache bypass qualify (D10-ка) — through the Redis cache the same node
+# answers in 29 ms, which is the cache's p95, not the model's.
+#
+#   intent_classifier: p50 1220 · p95 1571 · max 8434
+#   formatter (LLM):   p50  245 · p95  350 · max 7147
+#
+# What the retry is allowed to do with these numbers: ``projected = elapsed + 1571 + 350``
+# must fit ``narrowest_bound_latency_ms`` = the tightest row that owns a writer (3000 after
+# D10 raised ``capability_discovery`` to 3500). A failed call that returned in ~300 ms
+# projects 2221 and may retry; a turn already at the classifier's p50 (1220) projects 3141
+# and must not — the guard reports ``not_retryable``. Expiry is a docs deadline: after
+# ``max_age_days`` the gate closes as "expired" and T-R1d goes red.
+intent_retry:
+  measured_at: 2026-11-26
+  max_age_days: 30
+  model: "tier-small"
+  p95_classifier_ms: 1571
+  p95_writer_floor_ms: 350

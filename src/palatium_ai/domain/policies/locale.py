@@ -14,6 +14,8 @@ import re
 
 from typing import TYPE_CHECKING, Literal
 
+from palatium_ai.core.prompting.fences import machine_envelope_pattern
+
 if TYPE_CHECKING:
     from palatium_ai.domain.content import ContentDocument
     from palatium_ai.domain.content.content_document import ContentBlock
@@ -23,12 +25,8 @@ ScriptFamily = Literal["cyrillic", "latin", "han", "arabic", "hebrew", "other", 
 _CODE_FENCE = re.compile(r"```[\s\S]*?```")
 _URL = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 # Machine envelopes are Latin-heavy protocol, not user prose (HITL resume, tool fences).
-_PROTOCOL_FENCE = re.compile(
-    r"<<<HITL_CHOICE_RESUME[^>]*>>>|"
-    r"<<<UNTRUSTED_HITL_LABEL[\s\S]*?<<<END_UNTRUSTED_HITL_LABEL>>>|"
-    r"<<<UNTRUSTED_TOOL_OUTPUT[^>]*>>>[\s\S]*?<<<END_UNTRUSTED_TOOL_OUTPUT>>>",
-    re.IGNORECASE,
-)
+# The union is built from the one fence grammar in ``core/prompting/fences.py`` (S1).
+_PROTOCOL_FENCE = machine_envelope_pattern()
 _HITL_RESUME_MARKER = "HITL_CHOICE_RESUME"
 _LOCALE_RE = re.compile(r"^[a-z]{2,3}(-[A-Z]{2})?$")
 

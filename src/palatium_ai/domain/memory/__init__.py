@@ -2,7 +2,7 @@
 
 """Dialog + long-term memory contracts (chat log ≠ memory)."""
 
-from palatium_ai.domain.policies import ContinuityPolicy, EffectiveRoutingIntent
+from palatium_ai.domain.policies.continuity import ContinuityPolicy, EffectiveRoutingIntent
 
 from .budget import DEFAULT_PROMPT_BUDGET, MemoryPromptBudget, clip_memory_hints
 from .compact import CompactMethod, CompactRequest, CompactResult
@@ -15,6 +15,7 @@ from .contextualizer import (
 from .extract_queue import ExtractJobQueuePort, ExtractJobRecord, ExtractQueueStats
 from .namespaces import org_namespace, thread_namespace, user_namespace
 from .ports import DialogTurnStore, MemoryPort
+from .profile_facts import ProfileFact, ProfileProjection, ProfileSlot, project_profile
 from .promotion import PromotionCandidate, PromotionThresholds
 from .promotion_port import MemoryPromotionPort
 from .recall import MemoryHit, MemoryRecallBundle
@@ -79,6 +80,9 @@ __all__ = [
     "MemoryRecallBundle",
     "MemoryTrust",
     "MemoryType",
+    "ProfileFact",
+    "ProfileProjection",
+    "ProfileSlot",
     "PromotionCandidate",
     "PromotionThresholds",
     "ScratchpadSlot",
@@ -91,6 +95,7 @@ __all__ = [
     "merge_hybrid_memory_hits",
     "org_namespace",
     "parse_turn_attachment_ids",
+    "project_profile",
     "rank_by_search_importance",
     "recency_score",
     "resolve_memory_origin",

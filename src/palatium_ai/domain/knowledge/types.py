@@ -78,3 +78,9 @@ class KnowledgeSearchResult(BaseModel):
 
     hits: tuple[KnowledgeSearchHit, ...] = ()
     query: str
+    #: Whether the *scope* holds at least one document, answered only when ``hits`` is empty.
+    #: ``None`` means the port did not look (every fake stays valid, and a populated result
+    #: never pays for the probe). Presence, not size: the scope predicate is evaluated with
+    #: an EXISTS-style ``LIMIT 1``, so a user can learn "nothing is loaded here" without the
+    #: corpus count leaking through the answer.
+    corpus_documents: bool | None = None

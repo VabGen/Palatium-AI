@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from palatium_ai.domain.mcp.models import ExecutionStrategy
+from palatium_ai.domain.types import ExecutionStrategy
 
 CLARIFY_STRATEGY: ExecutionStrategy = "clarify"
 

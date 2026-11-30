@@ -20,8 +20,12 @@ class SkillCatalogPort(Protocol):
         """Load ``reference.md`` when present, else SKILL.md body; None if unknown."""
         ...
 
-    def format_catalog(self, *, max_chars: int) -> str:
-        """Compact catalog string for ContextBuilder key ``skill_catalog``."""
+    def format_catalog(self, *, max_chars: int, query: str = "") -> str:
+        """Compact catalog string for ContextBuilder key ``skill_catalog``.
+
+        ``query`` is the turn's ask. It never hides a skill: it decides which entries
+        keep a full description when the budget is tight (progressive disclosure).
+        """
         ...
 
 

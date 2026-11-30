@@ -20,6 +20,7 @@ from palatium_ai.domain.agents.coder import CoderOutput
 from palatium_ai.domain.agents.contracts import AgentContext
 from palatium_ai.domain.agents.messages import AgentInput, AgentOutput
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
@@ -98,9 +99,12 @@ class CoderAgent(BaseAgent):
             completion = await self._harness.call_llm(
                 self._config,
                 list(assembled.messages),
-                response_format="json_object",
+                response_format="json_schema",
+                response_model=CoderOutput,
             )
             output = parse_coder_output(completion.content)
+        except BudgetExhaustedError:
+            raise
         except Exception:
             logger.exception("coder LLM stage failed", task_id=str(input.task_id))
             agent_metrics.record_error(self._config.role, "llm_stage_failure")

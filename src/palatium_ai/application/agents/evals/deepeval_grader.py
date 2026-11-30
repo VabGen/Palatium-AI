@@ -107,8 +107,11 @@ def output_text(output: dict[str, Any]) -> str:
 
 
 def _build_deepeval_metric(spec: DeepEvalSpec) -> Any:
-    from deepeval.metrics import AnswerRelevancyMetric, FaithfulnessMetric, GEval
-    from deepeval.test_case import LLMTestCaseParams
+    # Optional ``eval`` dependency: importing it at module level would make gRPC and pytest
+    # plugins mandatory for the PR environment. Pyright cannot see an uninstalled extra, so
+    # the three lazy imports carry the same ignore as the other optional SDKs (checkpointer).
+    from deepeval.metrics import AnswerRelevancyMetric, FaithfulnessMetric, GEval  # pyright: ignore[reportMissingImports]
+    from deepeval.test_case import LLMTestCaseParams  # pyright: ignore[reportMissingImports]
 
     if spec.metric == "answer_relevancy":
         return AnswerRelevancyMetric(threshold=spec.threshold, include_reason=True)
@@ -123,7 +126,7 @@ def _build_deepeval_metric(spec: DeepEvalSpec) -> Any:
 
 
 def _build_deepeval_case(task: dict[str, Any], output: dict[str, Any]) -> Any:
-    from deepeval.test_case import LLMTestCase
+    from deepeval.test_case import LLMTestCase  # pyright: ignore[reportMissingImports]
 
     expected = task.get("expected_output")
     retrieval = task.get("retrieval_context")

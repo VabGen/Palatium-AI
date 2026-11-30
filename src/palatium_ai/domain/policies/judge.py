@@ -62,12 +62,24 @@ class JudgePolicy:
                 raise ValueError(msg)
             by_dimension[score.dimension] = score.score
 
-        missing = tuple(dimension for dimension in JUDGE_DIMENSIONS if dimension not in by_dimension)
-        below_floor = tuple(
-            dimension
-            for dimension, floor in GATED_FLOORS.items()
-            if dimension in by_dimension and by_dimension[dimension] < floor
-        )
+        # Two explicit loops instead of nested comprehensions: the axis list is the closed
+        # ``JudgeDimension`` set, and a comprehension that filters with ``in by_dimension``
+        # loses that literal type (the dict's ``__contains__`` takes ``object``), which would
+        # let a plain ``str`` reach ``DecomposedVerdict``. ``.get()`` reads the measurement
+        # without narrowing the axis name, so the tuple stays ``tuple[JudgeDimension, ...]``.
+        # A measured 0.0 is a measurement, not an absence — hence ``is None``, not truthiness.
+        missing_axes: list[JudgeDimension] = []
+        below_floor_axes: list[JudgeDimension] = []
+        for dimension in JUDGE_DIMENSIONS:
+            measured = by_dimension.get(dimension)
+            if measured is None:
+                missing_axes.append(dimension)
+                continue
+            floor = GATED_FLOORS.get(dimension)
+            if floor is not None and measured < floor:
+                below_floor_axes.append(dimension)
+        missing = tuple(missing_axes)
+        below_floor = tuple(below_floor_axes)
         values = list(by_dimension.values())
         overall = sum(values) / len(values) if values else 0.0
         divergence = bool(values) and (max(values) - min(values)) > MAX_DIVERGENCE

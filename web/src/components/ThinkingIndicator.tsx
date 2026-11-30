@@ -90,12 +90,18 @@ function PendingOrbCanvas({ state }: { state: PendingOrbState }) {
 
 /**
  * Индикатор работы агента: непрерывный орб текущей фазы + видимая подпись
- * шага графа (`hop` → `pendingPhaseForNode`). Орб и текст независимы: орб
- * анимируется, пока фаза та же; подпись меняется только на новом hop.
+ * шага графа (`hop` → `pendingPhaseForNode`).
+ *
+ * `lead` — детерминированная строка «что понял / что делаю», которую сервер
+ * отдаёт до первого воркера (A5). Она точнее нейтрального «думаю» и живёт до
+ * первого контентного кадра, поэтому вытесняет подпись фазы; орб при этом
+ * продолжает меняться по `hop`. Ходы без `lead` (не-стриминг, карточки) видят
+ * прежнюю подпись — это fallback, а не второй текстовый контракт.
  *
  * `theme` через `useAppTheme` (не `auto` библиотеки): Shadow DOM + `data-theme`.
  */
-export function ThinkingIndicator({ phase }: { phase: PendingPhase }) {
+export function ThinkingIndicator({ phase, lead }: { phase: PendingPhase; lead?: string | null }) {
+  const caption = lead?.trim();
   return (
     <span className="thinking-indicator">
       <PendingOrbCanvas state={phase.state} />
@@ -104,13 +110,13 @@ export function ThinkingIndicator({ phase }: { phase: PendingPhase }) {
         звучать. `key` — перезапуск fade подписи без рестарта орба.
       */}
       <span
-        key={phase.label}
+        key={caption || phase.label}
         className="thinking-indicator__label"
         role="status"
         aria-live="polite"
         aria-atomic="true"
       >
-        {t(phase.label)}
+        {caption || t(phase.label)}
       </span>
     </span>
   );

@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from palatium_ai.core.prompting.fences import close_marker, fence, fence_header, header_prefix
 from palatium_ai.domain.content import ActionKind
 from palatium_ai.domain.hitl.cards import HITLCardView, HITLOption
 from palatium_ai.domain.policies.types import ContinuationKind
@@ -17,15 +18,14 @@ from palatium_ai.domain.policies.types import ContinuationKind
 # Typed resume axes — Intent/Contextualizer route on these, not NL prose.
 HitlChoiceResumeKind = Literal["format", "tool", "clarify"]
 
-_HITL_LABEL_CLOSE = "<<<END_UNTRUSTED_HITL_LABEL>>>"
 _RESUME_HEADER_RE = re.compile(
-    r"<<<HITL_CHOICE_RESUME\s+kind=(?P<kind>format|tool|clarify)\s+"
+    re.escape(header_prefix("hitl_resume")) + r"\s+kind=(?P<kind>format|tool|clarify)\s+"
     r"action_id=(?P<action_id>[^\s>]+)\s+"
     r"option_kind=(?P<option_kind>[^\s>]+)\s*>>>",
     re.MULTILINE,
 )
 _LABEL_BLOCK_RE = re.compile(
-    rf"<<<UNTRUSTED_HITL_LABEL\n(?P<label>.*?)\n{_HITL_LABEL_CLOSE}",
+    re.escape(header_prefix("hitl_label")) + r"\n(?P<label>.*?)\n" + re.escape(close_marker("hitl_label")),
     re.DOTALL,
 )
 _REWRITE_MAX = 4000
@@ -88,15 +88,17 @@ class ChoiceResumePolicy:
         """Machine envelope only — no natural-language instructions for the graph.
 
         Label is fenced untrusted display data. Agents must route on resume_kind + action_id.
-        Fence-close markers inside the label are neutralized (same contract as tool output).
+        The builder escapes fence markers inside the label (same contract as tool output),
+        so a card option naming ``END_UNTRUSTED_HITL_LABEL`` cannot close the block early.
         """
         _ = cls
-        safe_label = selection.label.replace(_HITL_LABEL_CLOSE, "[redacted-end-fence]")
-        return (
-            f"<<<HITL_CHOICE_RESUME kind={selection.resume_kind} "
-            f"action_id={selection.action_id} option_kind={selection.option_kind}>>>\n"
-            f"<<<UNTRUSTED_HITL_LABEL\n{safe_label}\n{_HITL_LABEL_CLOSE}"
+        header = fence_header(
+            "hitl_resume",
+            kind=selection.resume_kind,
+            action_id=selection.action_id,
+            option_kind=selection.option_kind,
         )
+        return f"{header}\n{fence('hitl_label', selection.label)}"
 
     @classmethod
     def try_parse_graph_user_text(cls, text: str) -> ParsedHitlChoiceResume | None:

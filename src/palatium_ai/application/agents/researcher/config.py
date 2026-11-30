@@ -34,6 +34,7 @@ RESEARCHER_CONFIG = AgentConfig(
         "mcp:platform.memory_verify",
         "mcp:platform.graph_query",
         "mcp:platform.skill_reference",
+        "mcp:platform.skill_search",
         "mcp:platform.web_fallback",
         "mcp:platform.read_attachment",
     ),

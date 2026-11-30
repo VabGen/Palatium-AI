@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from palatium_ai.application.agents.harness import Harness
 from palatium_ai.core.exceptions import AgentExecutionError
 from palatium_ai.core.observability.metrics import agent_metrics
+from palatium_ai.core.observability.turn_tokens import turn_token_usage
 from palatium_ai.domain.agents.agent_config import AgentConfig
 from palatium_ai.domain.agents.base import BaseAgent
 from palatium_ai.domain.agents.intent import IntentClassifierOutput
@@ -21,6 +23,28 @@ from palatium_ai.domain.llm.models import (
     LLMResponseFormat,
     LLMUsage,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from palatium_ai.domain.llm.models import LLMStreamDelta
+
+
+class _FakeLLMPort:
+    """The two protocol members these tests never exercise.
+
+    ``LLMPort`` is a ``Protocol``: a double with only ``generate`` is not a port, and
+    mypy rejected ``Harness(llm=...)`` for exactly that. ``resolved_model`` also keeps
+    the logged model honest (``harness.llm_call model=`` must never be ``None``).
+    """
+
+    @property
+    def resolved_model(self) -> str:
+        return "tier-small"
+
+    def generate_stream(self, *args: object, **kwargs: object) -> AsyncIterator[LLMStreamDelta]:
+        _ = args, kwargs
+        raise AssertionError("this double is never streamed")
 
 
 def _intent_out() -> IntentClassifierOutput:
@@ -71,7 +95,7 @@ _CONFIG = AgentConfig(
 _RETRY_CONFIG = _CONFIG.model_copy(update={"max_retries": 2})
 
 
-class _FlakyLLM:
+class _FlakyLLM(_FakeLLMPort):
     """Fails the first call, answers the retry — the shape a provider blip leaves behind."""
 
     def __init__(self) -> None:
@@ -100,7 +124,7 @@ class _FlakyLLM:
         )
 
 
-class _EmptyThenValidLLM:
+class _EmptyThenValidLLM(_FakeLLMPort):
     """Answers ``200 OK`` with no content, then a valid payload — the observed defect."""
 
     def __init__(self, *, always_empty: bool = False) -> None:
@@ -191,7 +215,7 @@ async def test_harness_execute_with_guardrails_redacts_context_secret() -> None:
 async def test_call_llm_retries_empty_completion() -> None:
     """``200 OK`` with empty content is retried, not reported as an agent failure.
 
-    Observed with ``response_format=json_object`` on a passed-out provider: the call
+    Observed on a provider that ignored the requested structured format: the call
     succeeded, nothing was generated, and the raise only happened later in the JSON
     parser — outside the retry loop — so a provider defect became a hard failure
     (``LLMJSONError: No JSON found: ''`` in the researcher trace).
@@ -288,3 +312,159 @@ async def test_call_llm_records_retried_attempt() -> None:
     assert completion.content == "{}"
     assert llm.calls == 2
     assert agent_metrics.error_count("intent_classifier", "llm_attempt_failed") == before + 1
+
+
+@pytest.mark.asyncio()
+async def test_a_retried_llm_call_counts_as_two_requests_for_the_turn() -> None:
+    """SPEC-004 §10 п.4: the retry that fixed a 502 is a request the turn paid for.
+
+    ``llm_calls`` used to be ``len(usages)``, so a turn whose first attempt failed and the
+    second succeeded read as one call — a budget that cannot see the retry it exists to
+    bound (050). The attempt hook is on the single-request boundary, so both land.
+    """
+    llm = _FlakyLLM()
+    harness = Harness(llm=llm)
+
+    with turn_token_usage() as tokens:
+        completion = await harness.call_llm(_RETRY_CONFIG, [ChatMessage(role="user", content="hi")])
+        fields = tokens.as_log_fields()
+
+    assert completion.content == "{}"
+    assert llm.calls == 2
+    assert fields["llm_calls"] == 2
+
+
+class _SilentlyTimedOutLLM(_FakeLLMPort):
+    """Raises a provider timeout whose ``str()`` is empty — the 20.11.2026 cold start.
+
+    ``httpx``/``openai`` timeouts carry no message, so the first real turn of the stack
+    logged ``LLM call failed after 1 attempts: `` and the 10 s classifier ceiling could
+    only be inferred from ``duration_ms=10198`` (turn ``e2f7a961``).
+    """
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def generate(
+        self,
+        messages: list[ChatMessage],
+        *,
+        model: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        response_format: LLMResponseFormat | None = None,
+        response_model: object = None,
+        timeout_seconds: float | None = None,
+        **_controls: object,
+    ) -> LLMCompletion:
+        _ = messages, model, temperature, max_tokens, response_format, response_model, timeout_seconds, _controls
+        self.calls += 1
+        raise TimeoutError
+
+
+@pytest.mark.asyncio()
+async def test_llm_failure_names_the_type_when_the_provider_says_nothing() -> None:
+    """A message-less exception must still tell an operator which failure happened."""
+    llm = _SilentlyTimedOutLLM()
+    harness = Harness(llm=llm)
+    config = _CONFIG.model_copy(update={"max_retries": 1})
+
+    with pytest.raises(AgentExecutionError) as excinfo:
+        await harness.call_llm(config, [ChatMessage(role="user", content="hi")])
+
+    # Not "…attempts: " with a dangling colon: the type is the only evidence the provider
+    # left behind, and one attempt is all this config is allowed to spend.
+    assert str(excinfo.value).endswith("attempts: TimeoutError: <no message>"), str(excinfo.value)
+    assert llm.calls == 1
+
+
+def test_describe_llm_error_never_returns_a_bare_suffix() -> None:
+    """Helper contract: ``type: text``, ``type: <no message>``, or ``unknown`` — nothing else."""
+    from palatium_ai.application.agents.harness import _describe_llm_error
+
+    assert _describe_llm_error(RuntimeError("upstream returned 502")) == "RuntimeError: upstream returned 502"
+    assert _describe_llm_error(TimeoutError()) == "TimeoutError: <no message>"
+    assert _describe_llm_error(TimeoutError("  ")) == "TimeoutError: <no message>"
+    assert _describe_llm_error(None) == "unknown"
+
+
+class _TimeoutCapturingLLM(_FakeLLMPort):
+    """Records the per-call ceiling the harness handed to the provider."""
+
+    def __init__(self) -> None:
+        self.timeouts: list[float | None] = []
+
+    async def generate(
+        self,
+        messages: list[ChatMessage],
+        *,
+        model: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        response_format: LLMResponseFormat | None = None,
+        response_model: object = None,
+        timeout_seconds: float | None = None,
+        **_controls: object,
+    ) -> LLMCompletion:
+        _ = messages, model, temperature, max_tokens, response_format, response_model, _controls
+        self.timeouts.append(timeout_seconds)
+        return LLMCompletion(
+            content="{}",
+            model="tier-small",
+            usage=LLMUsage(prompt_tokens=10, completion_tokens=2, total_tokens=12),
+        )
+
+
+@pytest.mark.asyncio()
+async def test_intent_classifier_gives_a_cold_provider_its_whole_turn_budget() -> None:
+    """The classifier must not be cut at 10 s: that is what broke the first real turn.
+
+    Turn ``e2f7a961`` (20.11.2026, 13:02:39→13:02:49) spent exactly 10 s on a cold
+    gateway call and then failed with an empty message, while the next warm call
+    answered in 7.5 s. Asserting the *effective* ceiling (not the constant) keeps this
+    from silently regressing when the config or the dynamic formula changes.
+    """
+    from palatium_ai.application.agents.intent_classifier import INTENT_CLASSIFIER_CONFIG
+
+    llm = _TimeoutCapturingLLM()
+    harness = Harness(llm=llm)
+
+    await harness.call_llm(
+        INTENT_CLASSIFIER_CONFIG,
+        [ChatMessage(role="user", content="привет")],
+        max_tokens=512,
+    )
+
+    assert llm.timeouts == [float(INTENT_CLASSIFIER_CONFIG.timeout_seconds)]
+    ceiling = INTENT_CLASSIFIER_CONFIG.llm_call_timeout_seconds
+    assert ceiling is not None
+    assert ceiling >= INTENT_CLASSIFIER_CONFIG.timeout_seconds
+    assert INTENT_CLASSIFIER_CONFIG.max_retries == 1
+
+
+@pytest.mark.asyncio()
+async def test_a_final_llm_failure_still_writes_an_attempt_line() -> None:
+    """Runbook §3.17b sends a reader to ``llm.attempt_failed``; one-attempt agents had none.
+
+    On 20.11.2026 the classifier failed its only attempt and the log held just
+    ``duration_ms=10198`` plus ``LLM call failed after 1 attempts: `` — no ``error_type``
+    and no ``retrying`` flag, so "cold gateway" and "slow completion" looked identical.
+    The line now exists for the attempt that ends the call, with ``retrying=False``.
+    """
+    from structlog.testing import capture_logs
+
+    llm = _SilentlyTimedOutLLM()
+    harness = Harness(llm=llm)
+    config = _CONFIG.model_copy(update={"max_retries": 1})
+
+    with capture_logs() as logs, pytest.raises(AgentExecutionError):
+        await harness.call_llm(config, [ChatMessage(role="user", content="hi")])
+
+    failures = [entry for entry in logs if entry.get("event") == "llm.attempt_failed"]
+    assert len(failures) == 1, failures
+    failure = failures[0]
+    assert failure["retrying"] is False
+    assert failure["error_type"] == "TimeoutError"
+    assert failure["attempt"] == 1
+    assert failure["max_retries"] == 1
+    assert failure["agent_role"] == "intent_classifier"

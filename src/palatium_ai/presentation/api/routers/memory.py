@@ -6,16 +6,27 @@ from __future__ import annotations
 
 from typing import Literal
 
+import structlog
+
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from palatium_ai.application.services.hitl_service import HitlInvalidActionError
+from palatium_ai.core.security.secret_scanner import SecretScanError
 from palatium_ai.domain.hitl.cards import HITLCardView
+from palatium_ai.domain.policies.memory_namespace import MemoryScopeDeniedError
+from palatium_ai.presentation.api.refusal_reasons import (
+    MEMORY_DISABLED_FOR_SESSION as MEMORY_DISABLED_FOR_SESSION,
+    MEMORY_REQUEST_INVALID as MEMORY_REQUEST_INVALID,
+    MEMORY_TEXT_SECRET_DETECTED as MEMORY_TEXT_SECRET_DETECTED,
+    MEMORY_UNAVAILABLE as MEMORY_UNAVAILABLE,
+)
 from palatium_ai.presentation.resources import get_app_resources
 from palatium_ai.presentation.security.deps import get_principal
 from palatium_ai.presentation.security.ownership import ensure_session_for_principal
 
 router = APIRouter()
+logger = structlog.get_logger(__name__)
 
 
 class MemorySaveRequest(BaseModel):
@@ -64,14 +75,29 @@ class MemoryClearRequest(BaseModel):
     thread_id: str = Field(min_length=1, max_length=128)
 
 
-def _http_error_for_memory_validation(exc: Exception) -> HTTPException:
-    detail = str(exc)
-    code = (
-        status.HTTP_403_FORBIDDEN
-        if "must match authenticated" in detail or "requires authenticated org" in detail
-        else status.HTTP_400_BAD_REQUEST
+def _http_error_for_memory_request(exc: Exception) -> HTTPException:
+    """Translate a memory-stage refusal into status + machine reason (F28).
+
+    The status comes from the exception **type**, never from its prose: a reworded
+    ``scope_id must match …`` message must not flip a security refusal from ``403`` to
+    ``400``. The reason, which the client cannot use, is logged rather than sent.
+    """
+    if isinstance(exc, SecretScanError):
+        code = MEMORY_TEXT_SECRET_DETECTED
+        http_status = status.HTTP_400_BAD_REQUEST
+    elif isinstance(exc, MemoryScopeDeniedError):
+        code = exc.code
+        http_status = status.HTTP_403_FORBIDDEN
+    else:
+        code = MEMORY_REQUEST_INVALID
+        http_status = status.HTTP_400_BAD_REQUEST
+    logger.info(
+        "memory.request_rejected",
+        code=code,
+        reason=str(exc)[:200],
+        exc_type=type(exc).__name__,
     )
-    return HTTPException(status_code=code, detail=detail)
+    return HTTPException(status_code=http_status, detail=code)
 
 
 @router.post("/save", response_model=HITLCardView)
@@ -80,7 +106,7 @@ async def request_memory_save(body: MemorySaveRequest, request: Request) -> HITL
     principal = get_principal(request)
     resources = get_app_resources(request.app)
     if resources.memory_save_service is None:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Memory save unavailable")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MEMORY_UNAVAILABLE)
 
     await ensure_session_for_principal(
         request=request,
@@ -103,7 +129,7 @@ async def request_memory_save(body: MemorySaveRequest, request: Request) -> HITL
             contains_pii=body.contains_pii,
         )
     except (ValueError, HitlInvalidActionError) as exc:
-        raise _http_error_for_memory_validation(exc) from exc
+        raise _http_error_for_memory_request(exc) from exc
 
 
 @router.post("/forget", response_model=HITLCardView)
@@ -114,7 +140,7 @@ async def request_memory_forget(body: MemoryForgetRequest, request: Request) -> 
     if resources.memory_forget_service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Memory forget unavailable",
+            detail=MEMORY_UNAVAILABLE,
         )
 
     await ensure_session_for_principal(
@@ -135,7 +161,7 @@ async def request_memory_forget(body: MemoryForgetRequest, request: Request) -> 
             entry_key=body.entry_key,
         )
     except (ValueError, HitlInvalidActionError) as exc:
-        raise _http_error_for_memory_validation(exc) from exc
+        raise _http_error_for_memory_request(exc) from exc
 
 
 @router.post("/extract", response_model=HITLCardView)
@@ -146,7 +172,7 @@ async def request_memory_extract(body: MemoryExtractRequest, request: Request) -
     if resources.memory_consolidate_service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Memory extract enqueue unavailable",
+            detail=MEMORY_UNAVAILABLE,
         )
 
     session = await ensure_session_for_principal(
@@ -159,7 +185,7 @@ async def request_memory_extract(body: MemoryExtractRequest, request: Request) -
     if _session_use_memory_disabled(session):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="use_memory is disabled for this session",
+            detail=MEMORY_DISABLED_FOR_SESSION,
         )
 
     try:
@@ -170,7 +196,7 @@ async def request_memory_extract(body: MemoryExtractRequest, request: Request) -
             extract_task_id=body.extract_task_id,
         )
     except (ValueError, HitlInvalidActionError) as exc:
-        raise _http_error_for_memory_validation(exc) from exc
+        raise _http_error_for_memory_request(exc) from exc
 
 
 @router.delete("/clear", response_model=HITLCardView)
@@ -181,7 +207,7 @@ async def request_memory_clear(body: MemoryClearRequest, request: Request) -> HI
     if resources.memory_clear_service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Memory clear unavailable",
+            detail=MEMORY_UNAVAILABLE,
         )
 
     await ensure_session_for_principal(
@@ -199,7 +225,7 @@ async def request_memory_clear(body: MemoryClearRequest, request: Request) -> HI
             org_id=principal.org_id,
         )
     except (ValueError, HitlInvalidActionError) as exc:
-        raise _http_error_for_memory_validation(exc) from exc
+        raise _http_error_for_memory_request(exc) from exc
 
 
 def _session_use_memory_disabled(session: object | None) -> bool:

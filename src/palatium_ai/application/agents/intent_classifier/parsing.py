@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import cast
 
+from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.intent import IntentClassifierOutput, TaskKind, UnderspecificationKind
 from palatium_ai.domain.agents.user_choice_intent import UserChoiceIntentPolicy
 from palatium_ai.domain.llm.json_codec import loads_llm_json
@@ -33,6 +34,7 @@ _VALID_TASK_KINDS: frozenset[str] = frozenset(
         "tool_execution",
         "response_formatting",
         "social_conversation",
+        "identity_question",
         "clarification_needed",
     },
 )
@@ -55,9 +57,11 @@ def parse_classifier_output(raw_content: str, *, has_thread_files: bool = False)
     if not isinstance(payload, dict):
         msg = "Intent classifier JSON must be an object"
         raise ValueError(msg)
-    task_kind = _coerce_task_kind(payload.get("task_kind"))
+    task_kind = _coerce_task_kind(payload.get("task_kind"), present="task_kind" in payload)
     requires_mcp = bool(payload.get("requires_mcp", False))
-    if task_kind == "social_conversation":
+    if task_kind in {"social_conversation", "identity_question"}:
+        # Neither axis is meaningful on a turn that answers from persona/profile: a
+        # mislabeled MCP ask would route a stored fact through a tool (055).
         requires_mcp = False
     raw_capabilities = payload.get("candidate_capabilities", [])
     capabilities: tuple[str, ...] = (
@@ -168,10 +172,19 @@ def _coerce_underspecification_kind(payload: dict[str, object]) -> Underspecific
     return "none"
 
 
-def _coerce_task_kind(value: object) -> TaskKind:
-    """Unknown labels take the default answer path — never a clarification (055)."""
+def _coerce_task_kind(value: object, *, present: bool = True) -> TaskKind:
+    """Unknown labels take the default answer path — never a clarification (055).
+
+    Observer only (D9-1): the substitution is counted by
+    ``intent_label_defaulted_total{kind}`` with a closed set — ``absent`` (the key is not
+    in the payload) or ``unknown`` (a value that is not a ``TaskKind``, including JSON
+    ``null``). Routing does not change: a counter may not move the turn. The raw label
+    never becomes a label or a log field — it is model text that can echo the user's
+    message (020).
+    """
     if isinstance(value, str) and value.strip() in _VALID_TASK_KINDS:
         return cast("TaskKind", value.strip())
+    agent_metrics.record_intent_label_defaulted("unknown" if present else "absent")
     return "knowledge_request"
 
 
@@ -182,6 +195,10 @@ def _coerce_grounding(
     capabilities: tuple[str, ...],
 ) -> GroundingMode:
     """Invalid/missing → optional. Soft defaults for social/compose when omitted."""
+    if task_kind == "identity_question":
+        # The answer is a stored fact: retrieval cannot improve it, and a "required"
+        # label would fail I2 closed on a turn that never reads a document.
+        return "none"
     mode = GroundingPolicy.coerce_mode(value)
     if isinstance(value, str) and value.strip() in {"required", "optional", "none"}:
         return mode

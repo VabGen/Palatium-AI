@@ -17,6 +17,9 @@ _CHOICE_REMAP_KINDS: frozenset[TaskKind] = frozenset(
     {
         "knowledge_request",
         "social_conversation",
+        # A choice ask is never an identity fast-path: if the user must pick something,
+        # the turn needs the clarify card, not a profile fact (SPEC-004 §4).
+        "identity_question",
     }
 )
 

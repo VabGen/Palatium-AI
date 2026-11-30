@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { AttachmentFileIcon } from '../icons/fileTypeIcons';
 import { dialogueTurnDomId, type DialogueNavEntry } from '../lib/dialogueNav';
+import { scrollContainerTo } from '../lib/scrollContainer';
 import { t } from '../i18n';
 
 type DialogueNavProps = {
@@ -25,16 +26,16 @@ type DialogueNavProps = {
  * Nothing relocates — the window forms around the stick.
  */
 export function DialogueNav({ entries, scrollRootRef, onJump }: DialogueNavProps) {
-  const [activeId, setActiveId] = useState(() => entries[entries.length - 1]?.id ?? '');
+  const [selectedId, setSelectedId] = useState(() => entries[entries.length - 1]?.id ?? '');
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const lockRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (entries.length === 0) return;
-    if (!entries.some(entry => entry.id === activeId)) {
-      setActiveId(entries[entries.length - 1]?.id ?? '');
-    }
-  }, [entries, activeId]);
+  // Derived, not stored: when the turn list changes, the selection falls back to the last
+  // turn during render. An effect that setState'd here would cascade an extra render and
+  // is exactly what `set-state-in-effect` forbids (084).
+  const activeId = entries.some(entry => entry.id === selectedId)
+    ? selectedId
+    : (entries[entries.length - 1]?.id ?? '');
 
   useEffect(() => {
     const root = scrollRootRef.current;
@@ -66,7 +67,7 @@ export function DialogueNav({ entries, scrollRootRef, onJump }: DialogueNavProps
             bestId = id;
           }
         }
-        if (bestId) setActiveId(bestId);
+        if (bestId) setSelectedId(bestId);
       },
       { root, rootMargin: '-10% 0px -55% 0px', threshold: [0, 0.01, 0.1] }
     );
@@ -77,11 +78,15 @@ export function DialogueNav({ entries, scrollRootRef, onJump }: DialogueNavProps
   const jumpTo = useCallback(
     (id: string) => {
       lockRef.current = id;
-      setActiveId(id);
+      setSelectedId(id);
       const root = scrollRootRef.current;
-      root
-        ?.querySelector<HTMLElement>(`#${CSS.escape(dialogueTurnDomId(id))}`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const target = root?.querySelector<HTMLElement>(`#${CSS.escape(dialogueTurnDomId(id))}`);
+      if (root && target) {
+        // Только лента: `scrollIntoView` прокрутил бы и страницу хоста (СЭД).
+        const top =
+          target.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop;
+        scrollContainerTo(root, top);
+      }
       onJump?.(id);
       window.setTimeout(() => {
         lockRef.current = null;

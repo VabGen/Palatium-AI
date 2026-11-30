@@ -532,6 +532,17 @@ def _is_invisible(char: str) -> bool:
     return any(low <= codepoint <= high for low, high in _INVISIBLE_RANGES)
 
 
+def strip_default_ignorables(text: str) -> str:
+    r"""Remove Unicode Default_Ignorable characters from ``text``.
+
+    The same set the scanner folds away: they have no visible meaning and exist only
+    to shatter a keyword (``ig\u00adnore``) or a protocol token (``<<\u200b<``). Used
+    at the user-input boundary, where the *stored* words must not carry them either —
+    a shatter that survives into history reappears in every later prompt.
+    """
+    return "".join(char for char in text if not _is_invisible(char))
+
+
 def _compose_with_map(text: str) -> tuple[str, tuple[int, ...], tuple[int, ...]]:
     """NFKC-normalize ``text`` and return per-character original start/end offsets.
 

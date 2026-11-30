@@ -44,6 +44,7 @@ from palatium_ai.application.wiring import (
 from palatium_ai.core.config.settings import Settings
 from palatium_ai.core.logging import logger, setup_logging
 from palatium_ai.core.observability import setup_observability
+from palatium_ai.domain.hitl.cards import HITL_SWEEP_INTERVAL_SECONDS as _HITL_SWEEP_INTERVAL_SECONDS
 from palatium_ai.domain.memory.promotion import PromotionThresholds
 from palatium_ai.infrastructure.cache.redis import create_redis_client, ensure_redis_connection
 from palatium_ai.infrastructure.database.init_db import (
@@ -57,6 +58,7 @@ from palatium_ai.infrastructure.database.repositories import (
 )
 from palatium_ai.infrastructure.database.runtime import create_session_factory
 from palatium_ai.infrastructure.embeddings.factory import create_embedding_client_for_schema
+from palatium_ai.infrastructure.export.docx import ContentDocumentDocxExporter
 from palatium_ai.infrastructure.export.pdf import ContentDocumentPdfExporter
 from palatium_ai.infrastructure.graph.factory import build_graph_ports
 from palatium_ai.infrastructure.knowledge.postgres_knowledge_port import PostgresKnowledgePort
@@ -106,8 +108,6 @@ if TYPE_CHECKING:
     from palatium_ai.domain.web.port import WebSearchPort
     from palatium_ai.infrastructure.graph.factory import GraphPorts
 
-_HITL_SWEEP_INTERVAL_SECONDS = 60
-
 
 @dataclass(frozen=True)
 class AppResources:
@@ -136,7 +136,7 @@ class AppResources:
     checkpointer_handle: CheckpointerHandle | None = None
     background_tasks: tuple[asyncio.Task[None], ...] = field(default_factory=tuple)
     document_export_service: DocumentExportService = field(
-        default_factory=lambda: DocumentExportService(ContentDocumentPdfExporter()),
+        default_factory=lambda: DocumentExportService(ContentDocumentPdfExporter(), ContentDocumentDocxExporter()),
     )
     session_timeline_service: SessionTimelineService | None = None
     hitl_respond_facade: HitlRespondFacade | None = None
@@ -412,6 +412,7 @@ def _build_memory_op_runtime(
     hitl_service: HitlService,
     memory_op_queue: PostgresMemoryOpQueue,
     redis_client: Redis,
+    session_service: SessionService | None = None,
 ) -> tuple[MemoryClearService | None, MemoryOpWorker | None]:
     """Clear-HITL + promote worker when medium memory and graph write are both live."""
     if memory_port is None or graph_write is None:
@@ -421,6 +422,9 @@ def _build_memory_op_runtime(
         memory_port=memory_port,
         memory_op_queue=memory_op_queue,
         redis_client=redis_client,
+        # Names the user's threads so the approved clear also erases the thread tier
+        # (and the scratchpad inside it) — P1-1 option (a), no schema change.
+        session_service=session_service,
     )
     worker: MemoryOpWorker | None = None
     if getattr(memory_port, "claim_promotion", None) is not None:
@@ -636,6 +640,7 @@ async def startup(settings: Settings) -> AppResources:
         hitl_service=hitl_service,
         memory_op_queue=memory_op_queue,
         redis_client=redis_client,
+        session_service=session_service,
     )
     hitl_respond_facade = HitlRespondFacade(
         hitl_service=hitl_service,
@@ -682,7 +687,7 @@ async def startup(settings: Settings) -> AppResources:
         memory_extract_hitl_service=memory_extract_hitl_service,
         checkpointer_handle=checkpointer_handle,
         background_tasks=tuple(background_tasks),
-        document_export_service=DocumentExportService(ContentDocumentPdfExporter()),
+        document_export_service=DocumentExportService(ContentDocumentPdfExporter(), ContentDocumentDocxExporter()),
         session_timeline_service=session_timeline_service,
         hitl_respond_facade=hitl_respond_facade,
         graph_port=graph_port,

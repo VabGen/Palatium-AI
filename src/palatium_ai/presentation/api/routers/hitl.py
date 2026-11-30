@@ -14,6 +14,7 @@ from palatium_ai.application.services.hitl_respond_facade import (
     HitlCardGoneError,
     HitlCardNotFoundError,
     HitlInvalidActionError,
+    HitlPendingMutationUnavailableError,
     HitlRespondOutcome,
     KillSwitchEngagedError,
     SessionOwnershipError,
@@ -39,6 +40,8 @@ class HitlRespondResponse(BaseModel):
     resolve: HITLResolveResult
     resumed: FormatterTaskResult | None = None
     revision: DocumentRevision | None = None
+    #: Declared form of the resumed answer body (C2b) — same axis the SSE frame carries.
+    response_shape: str | None = None
 
 
 class EscalatedHitlQueue(BaseModel):
@@ -80,6 +83,10 @@ def _map_hitl_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=status.HTTP_410_GONE, detail=str(exc))
     if isinstance(exc, HitlInvalidActionError):
         return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    if isinstance(exc, HitlPendingMutationUnavailableError):
+        # Server-side wiring gap, not a bad request: the card stays pending and the same
+        # action can be retried once the mutation service is configured.
+        return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
     if isinstance(exc, KillSwitchEngagedError):
         return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
     if isinstance(exc, SessionOwnershipError):
@@ -90,7 +97,12 @@ def _map_hitl_error(exc: Exception) -> HTTPException:
 
 
 def _to_response(outcome: HitlRespondOutcome) -> HitlRespondResponse:
-    return HitlRespondResponse(resolve=outcome.resolve, resumed=outcome.resumed, revision=outcome.revision)
+    return HitlRespondResponse(
+        resolve=outcome.resolve,
+        resumed=outcome.resumed,
+        revision=outcome.revision,
+        response_shape=outcome.response_shape,
+    )
 
 
 @router.get("/queue/escalated", response_model=EscalatedHitlQueue)

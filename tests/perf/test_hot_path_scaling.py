@@ -59,7 +59,7 @@ def _claim_tool_id() -> int:
         except ValueError:
             continue
         return candidate
-    pytest.skip("no free sys.monitoring tool id: another profiler/coverage tool holds them")
+    pytest.skip("[monitoring-slot] no free sys.monitoring tool id: another profiler/coverage tool holds them")
 
 
 @pytest.fixture(scope="module")

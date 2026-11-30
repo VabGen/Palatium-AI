@@ -43,6 +43,7 @@ from palatium_ai.domain.content.lint.models import (
     LintSeverity,
 )
 from palatium_ai.domain.policies.internal_vocabulary import InternalVocabularyPolicy
+from palatium_ai.domain.policies.section_labels import SectionLabelsPolicy
 
 if TYPE_CHECKING:
     from palatium_ai.domain.content.content_document import ContentBlock, ContentDocument
@@ -191,6 +192,9 @@ _DENSE_KINDS = frozenset({"analysis", "report", "guide"})
 #: Below this the document is a short answer with a title, not a sectioned document:
 #: both dense-kind rules key off the same threshold so they cannot disagree.
 _MIN_DENSE_HEADINGS = 3
+#: Prose below this is a short reply: a heading would be chrome, not a section.
+#: Same floor as ``SUBSTANTIVE_USER_PAYLOAD_CHARS`` — a substantive answer.
+_MIN_UNDIVIDED_PROSE_CHARS = 400
 
 
 def _sectioned_headings(document: ContentDocument) -> list[tuple[int, HeadingBlock]]:
@@ -223,6 +227,56 @@ class SparseAnalysisStructure:
         return [LintFinding(rule_id=self.rule_id, severity=self.severity, block_index=None)]
 
 
+class UndividedDenseAnswer:
+    """Analysis/report/guide with substantive prose and no section at all.
+
+    ``SparseAnalysisStructure`` cannot see this case: it only fires once the document
+    already has headings. A dense answer that never got a single ``heading`` is the
+    wall of text the user complains about — measured here so the gap is a signal
+    instead of an invisible model slip.
+    """
+
+    rule_id: ClassVar[LintRuleId] = "undivided_dense_answer"
+    severity: ClassVar[LintSeverity] = "warning"
+
+    def check(
+        self,
+        document: ContentDocument,
+        prose: tuple[tuple[int, str], ...],
+    ) -> list[LintFinding]:
+        if document.meta.kind not in _DENSE_KINDS:
+            return []
+        if any(isinstance(block, HeadingBlock) for block in document.blocks):
+            return []
+        prose_chars = sum(len(text) for _, text in prose)
+        if prose_chars < _MIN_UNDIVIDED_PROSE_CHARS:
+            return []
+        return [LintFinding(rule_id=self.rule_id, severity=self.severity, block_index=None)]
+
+
+class FusedSections:
+    """One paragraph carrying an authored section sequence (055: markdown shape only).
+
+    ``SectionLabelsPolicy`` recovers these before paint; a hit here means the split was
+    skipped — the paragraph was already streamed as typed blocks, so rewriting it would
+    move text the user is reading (040).
+    """
+
+    rule_id: ClassVar[LintRuleId] = "fused_sections"
+    severity: ClassVar[LintSeverity] = "warning"
+
+    def check(
+        self,
+        document: ContentDocument,
+        prose: tuple[tuple[int, str], ...],
+    ) -> list[LintFinding]:
+        return [
+            LintFinding(rule_id=self.rule_id, severity=self.severity, block_index=index)
+            for index, block in enumerate(document.blocks)
+            if isinstance(block, ParagraphBlock) and SectionLabelsPolicy.has_fused_sections(block.text)
+        ]
+
+
 class MissingSectionIcons:
     """Dense kinds need a lead heading icon; later H2 may stay plain (sparse chrome)."""
 
@@ -243,6 +297,57 @@ class MissingSectionIcons:
         return [LintFinding(rule_id=self.rule_id, severity=self.severity, block_index=index)]
 
 
+#: A heading level may rise by one (H1→H2, H2→H3). A jump of two is a skipped level:
+#: the outline a screen reader announces and a reader skims is no longer the outline the
+#: author meant (WCAG 1.3.1 heading order).
+_MAX_LEVEL_STEP = 1
+#: Column floor on a phone, measured from the renderer, not guessed: ``.block-table th,
+#: .block-table td`` pins ``min-width: 6rem`` plus 14px side padding each
+#: (``web/src/styles.css``), so one column needs ~124px. Four columns need ~496px — the
+#: point where a 390px viewport must scroll horizontally to finish a row.
+_MAX_TABLE_COLUMNS = 4
+
+
+class HeadingLevelSkip:
+    """Heading levels that jump (H1 → H3): the outline is broken for skimming and AT."""
+
+    rule_id: ClassVar[LintRuleId] = "heading_level_skip"
+    severity: ClassVar[LintSeverity] = "warning"
+
+    def check(
+        self,
+        document: ContentDocument,
+        prose: tuple[tuple[int, str], ...],
+    ) -> list[LintFinding]:
+        findings: list[LintFinding] = []
+        previous_level: int | None = None
+        for index, block in enumerate(document.blocks):
+            if not isinstance(block, HeadingBlock):
+                continue
+            if previous_level is not None and block.level - previous_level > _MAX_LEVEL_STEP:
+                findings.append(LintFinding(rule_id=self.rule_id, severity=self.severity, block_index=index))
+            previous_level = block.level
+        return findings
+
+
+class TableTooWide:
+    """A table the client can only read by scrolling sideways (mobile parity)."""
+
+    rule_id: ClassVar[LintRuleId] = "table_too_wide"
+    severity: ClassVar[LintSeverity] = "warning"
+
+    def check(
+        self,
+        document: ContentDocument,
+        prose: tuple[tuple[int, str], ...],
+    ) -> list[LintFinding]:
+        return [
+            LintFinding(rule_id=self.rule_id, severity=self.severity, block_index=index)
+            for index, block in enumerate(document.blocks)
+            if isinstance(block, TableBlock) and len(block.columns) > _MAX_TABLE_COLUMNS
+        ]
+
+
 RULES: tuple[Rule, ...] = (
     InternalMarkerLeak(),
     DanglingCitation(),
@@ -251,6 +356,10 @@ RULES: tuple[Rule, ...] = (
     EmptySection(),
     SparseAnalysisStructure(),
     MissingSectionIcons(),
+    UndividedDenseAnswer(),
+    FusedSections(),
+    HeadingLevelSkip(),
+    TableTooWide(),
 )
 
 
@@ -310,10 +419,14 @@ __all__ = [
     "DanglingCitation",
     "DuplicateProse",
     "EmptySection",
+    "FusedSections",
+    "HeadingLevelSkip",
     "InternalMarkerLeak",
     "MarkdownResidue",
     "MissingSectionIcons",
     "Rule",
     "SparseAnalysisStructure",
+    "TableTooWide",
+    "UndividedDenseAnswer",
     "prose_items",
 ]

@@ -24,6 +24,10 @@ LintRuleId = Literal[
     "empty_section",
     "sparse_analysis_structure",
     "missing_section_icons",
+    "undivided_dense_answer",
+    "fused_sections",
+    "heading_level_skip",
+    "table_too_wide",
 ]
 
 LintSeverity = Literal["error", "warning"]

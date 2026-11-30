@@ -3,6 +3,7 @@
 """Logging exports."""
 
 from .context import (
+    bind_log_context,
     bind_turn_log_context,
     request_id_var,
     session_id_var,
@@ -15,6 +16,7 @@ from .logger import get_logger, logger
 from .setup import build_uvicorn_log_config, setup_logging
 
 __all__ = [
+    "bind_log_context",
     "bind_turn_log_context",
     "build_uvicorn_log_config",
     "get_logger",

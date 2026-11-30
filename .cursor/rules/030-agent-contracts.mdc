@@ -3,7 +3,8 @@ description: Контракты агентов: BaseAgent, AgentInput/Output, Ha
 globs:
   - "src/palatium_ai/application/agents/**/*.py"
   - "src/palatium_ai/domain/agents/**/*.py"
-alwaysApply: true
+  - "src/palatium_ai/application/agents/**/config.py"
+alwaysApply: false
 ---
 
 # Контракты агентов
@@ -133,6 +134,14 @@ class AgentConfig(BaseModel, frozen=True):
    решение (retry на уровне графа, эскалация) принимает оркестратор.
    Проброс необработанного исключения из `run()` — ошибка ревью
    (исключение: баги программирования — ValueError на некорректном input).
+   **Узкий carve-out (SPEC-007):** `BudgetExhaustedError` — единственный тип, которому
+   разрешено пересекать границу агента. Это не сбой инструмента, а управляющий сигнал
+   оркестратора: бюджет хода исчерпан, и решение (терминальный писатель, не ретрай)
+   принимается ровно в `node_runtime`. Поэтому агентские `except Exception` обязаны
+   пропускать его (`except BudgetExhaustedError: raise`), а Harness —
+   `execute_with_guardrails` — не конвертировать в `AgentOutput(failure)`. Все прочие
+   исключения по-прежнему становятся `AgentOutput(status="failure")`; инвариантный тест —
+   `tests/invariants/test_i13_turn_budget.py::test_any_other_exception_becomes_a_failure_output`.
 9. Каждый вызов LLM и каждый tool call — в трассировке (см. 040), без исключений.
 10. Любое изменение существующего legacy-агента = миграция к этому контракту
     (skill `agent-refactoring`).

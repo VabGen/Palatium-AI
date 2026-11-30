@@ -46,7 +46,7 @@ describe('Scheduled tasks page', () => {
     expect(prompt).toContain('Daily digest');
     expect(prompt).toContain('Summarize new documents');
     expect(prompt).toContain('Daily at');
-    expect(prompt).toContain('K3');
+    expect(prompt).toContain('Model: Standard');
   });
 
   it('requires a name before handing the task to the assistant', () => {

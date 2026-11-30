@@ -24,17 +24,21 @@ from palatium_ai.application.agents.researcher.prompts import (
     RESEARCHER_SYSTEM_PROMPT,
     RESEARCHER_UNGROUNDED_SYSTEM_NOTE,
 )
+from palatium_ai.application.agents.researcher.schema import ResearcherSynthesisWire
 from palatium_ai.application.agents.skill_hydrate import hydrate_skill_references
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.contracts import AgentContext
 from palatium_ai.domain.agents.messages import AgentOutput
 from palatium_ai.domain.agents.researcher import ResearcherInput, ResearcherOutput
+from palatium_ai.domain.attachments.citations import attachment_ids_from_untrusted_context
 from palatium_ai.domain.content.page_markers import strip_page_markers
+from palatium_ai.domain.dialog.history import history_messages, limit_history_messages
 from palatium_ai.domain.llm.models import DocumentPart, ImagePart
 from palatium_ai.domain.policies.file_reference import FileReferencePolicy
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
 from palatium_ai.domain.policies.researcher_observation import ResearcherObservationPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.application.tools.executor import ToolExecutor
@@ -77,12 +81,13 @@ async def run_llm_research(
     if grounding_degraded:
         system = f"{RESEARCHER_SYSTEM_PROMPT}\n{RESEARCHER_UNGROUNDED_SYSTEM_NOTE}"
     memory_block = "\n".join(f"- {hint}" for hint in task_input.memory_hints[:4] if str(hint).strip())
-    dialog_block = ""
-    if task_input.dialog_window is not None:
-        # as_prompt_block applies DialogCorrectionPolicy (P1.1 supersede strip).
-        dialog_block = task_input.dialog_window.as_prompt_block(max_chars=6_000)
-        if dialog_block == "(no prior turns)":
-            dialog_block = ""
+    # История — живыми репликами (SPEC-003 §5): модель видит чередование ролей, а служебный
+    # протокол `<<<…>>>` в неё не попадает (I4). Бюджет — по целым репликам (I5).
+    dialog_messages = (
+        limit_history_messages(history_messages(task_input.dialog_window), max_chars=6_000)
+        if task_input.dialog_window is not None
+        else ()
+    )
     user_content = json.dumps(
         {
             "user_text": task_input.context_packet.user_text,
@@ -107,7 +112,7 @@ async def run_llm_research(
             project_agents_md=project_agents_md,
             skill_catalog=skill_catalog,
             memory_block=memory_block,
-            dialog_block=dialog_block,
+            dialog_messages=dialog_messages,
             thread_meta=f"thread_id={context.thread_id}",
             user_content=user_content,
             image_parts=image_parts,
@@ -125,10 +130,13 @@ async def run_llm_research(
         completion = await harness.call_llm(
             llm_config,
             messages,
-            response_format="json_object",
+            response_format="json_schema",
+            response_model=ResearcherSynthesisWire,
             max_tokens=researcher_completion_budget(task_input.context_packet.candidate_capabilities),
         )
         output = parse_researcher_output(completion.content)
+    except BudgetExhaustedError:
+        raise
     except Exception:
         logger.exception("researcher LLM stage failed", task_id=str(task_id))
         agent_metrics.record_error(agent_role, "llm_stage_failure")
@@ -154,7 +162,15 @@ async def run_llm_research(
     elif fence_excerpt:
         # Synthesis over the uploaded fence: quotes of requisites/PII inside it are
         # citations, not leaks — Critic gets the same body as an allowed source (020).
-        output = output.model_copy(update={"evidence_excerpt": fence_excerpt})
+        # The id comes from the fence header so the answer is measurable at all (I1): without
+        # it the bridge has no file to check quotes against and logs "unmeasured" forever,
+        # which is what happened to every uploaded-file turn (H0 audit T7).
+        output = output.model_copy(
+            update={
+                "evidence_excerpt": fence_excerpt,
+                "evidence_attachment_id": _fence_attachment_id(task_input),
+            }
+        )
 
     requires_review = output.confidence < config.confidence_threshold
     status: Literal["success", "failure", "partial"] = "partial" if requires_review else "success"
@@ -205,6 +221,7 @@ def _try_seal_attachment_fence(
         sources_used=("attachment:fence",),
         grounding_satisfied=True,
         evidence_excerpt=body,
+        evidence_attachment_id=_fence_attachment_id(task_input),
     )
     agent_metrics.record_grounding_satisfied()
     status: Literal["success", "failure", "partial"] = "partial" if confidence < confidence_threshold else "success"
@@ -214,6 +231,23 @@ def _try_seal_attachment_fence(
         body_chars=len(body),
     )
     return AgentOutput(task_id=task_id, status=status, confidence=confidence, output=output)
+
+
+def _fence_attachment_id(task_input: ResearcherInput) -> UUID | None:
+    """The one attachment this turn's fence names, else ``None`` (SPEC-001 §5).
+
+    Identity is read from the fence header ``source=attachment:<uuid>:<name>`` — the same SoT the
+    JIT re-read uses (055/070), never the filename and never the model. Two files in one fence is
+    not one attachment: citing either would misattribute the quote, so the turn stays unmeasured
+    rather than wrong.
+    """
+    ids = attachment_ids_from_untrusted_context(task_input.context_packet.untrusted_context)
+    if len(ids) != 1:
+        return None
+    try:
+        return UUID(ids[0])
+    except ValueError:
+        return None
 
 
 def _fence_excerpt(task_input: ResearcherInput) -> str:

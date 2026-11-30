@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 from palatium_ai.domain.policies.uncertainty import (
-    ASSUMPTION_MARK,
     UncertaintyPolicy,
     UncertaintySignals,
 )
@@ -45,7 +44,7 @@ def test_uncertainty_manifest_covers_five_dispositions_with_floor() -> None:
 
 
 def test_prior_grounds_skips_assumption_mark() -> None:
-    """Dialog-grounded identity ask must not paint ASSUMPTION_MARK (055 class)."""
+    """Dialog-grounded identity ask must not paint the assumption notice (055 class)."""
     decision = UncertaintyPolicy.decide(
         UncertaintySignals(
             task_kind="knowledge_request",
@@ -59,7 +58,6 @@ def test_prior_grounds_skips_assumption_mark() -> None:
     assert decision.disposition == "proceed"
     assert decision.reason == "prior_dialog_grounds"
     assert not UncertaintyPolicy.requires_assumption_mark(decision.disposition)
-    assert UncertaintyPolicy.stream_prefix(decision.disposition) is None
 
 
 def test_dispositions_are_mutually_exclusive_on_out_of_scope() -> None:
@@ -92,33 +90,17 @@ def test_unknown_resolves_to_honest_refusal_for_downstream() -> None:
     assert UncertaintyPolicy.resolved_disposition(raw) == "honest_refusal"
 
 
-def test_assumption_mark_survives_minimal_verbosity_budget() -> None:
-    """default_with_mark mark is structural — not subject to verbosity_budget."""
-    assert UncertaintyPolicy.mark_exempt_from_verbosity(
-        disposition="default_with_mark",
-        verbosity_budget="minimal",
-    )
-    body = f"{ASSUMPTION_MARK}\n\nнет хитов в базе; ответ по общим правилам."
-    assert UncertaintyPolicy.assumption_mark_preserved(body, disposition="default_with_mark")
-    trimmed = "нет хитов в базе; ответ по общим правилам."
-    assert not UncertaintyPolicy.assumption_mark_preserved(trimmed, disposition="default_with_mark")
-    assert UncertaintyPolicy.assumption_mark_preserved(trimmed, disposition="honest_refusal")
+def test_default_with_mark_is_the_only_assumption_source() -> None:
+    """ADR 0023: the notice is rendered from this one predicate, never from model text."""
+    assert UncertaintyPolicy.requires_assumption_mark("default_with_mark")
+    for disposition in ("proceed", "clarification", "honest_refusal", "unknown", None):
+        assert not UncertaintyPolicy.requires_assumption_mark(disposition)
 
 
-def test_stream_prefix_before_first_chunk() -> None:
-    """Mark must be available as a pre-stream prefix (not post-hoc on final body)."""
-    assert UncertaintyPolicy.stream_prefix("default_with_mark") == f"{ASSUMPTION_MARK}\n\n"
-    assert UncertaintyPolicy.stream_prefix("honest_refusal") is None
-    assert UncertaintyPolicy.stream_prefix(None) is None
-
-
-def test_ensure_assumption_mark_keeps_atx_heading_at_column_zero() -> None:
-    """Same-line glue leaves ``##`` literal; blank line preserves CommonMark ATX."""
-    body = "## Тезисный анализ Договора № 15/2026\n\nКлючевые риски."
-    marked = UncertaintyPolicy.ensure_assumption_mark(body, disposition="default_with_mark")
-    assert marked.startswith(f"{ASSUMPTION_MARK}\n\n")
-    assert "\n\n## Тезисный анализ" in marked
-    assert f"{ASSUMPTION_MARK} ##" not in marked
+def test_the_text_mark_api_is_gone() -> None:
+    """I21: no body prefix API may come back — the notice is document chrome."""
+    for name in ("ensure_assumption_mark", "assumption_mark_preserved", "stream_prefix"):
+        assert not hasattr(UncertaintyPolicy, name), f"{name} would reintroduce model-channel copy"
 
 
 def test_resolve_for_downstream_is_idempotent() -> None:

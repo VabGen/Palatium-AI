@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from time import perf_counter, time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from palatium_ai.application.orchestration.selectors import require_task_id, resolved_thread_id
 from palatium_ai.application.orchestration.state import AgentGraphState
@@ -14,6 +14,7 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.hop_timings import get_hop_collector
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.resilience.circuit import CircuitOpenError, ConsecutiveFailureCircuit
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -107,6 +108,31 @@ async def run_logged_node(
     started = perf_counter()
     try:
         update, result = await run()
+    except BudgetExhaustedError as exc:
+        # SPEC-007 §3: the *only* place a budget stop becomes graph state. It is not a node
+        # defect (no circuit failure, no error metric as "crash"): the turn ran out of
+        # allowance, and the router now owes the user a terminal answer.
+        duration_ms = round((perf_counter() - started) * 1000)
+        hop = get_hop_collector()
+        if hop is not None:
+            hop.record(node=node_name, agent=agent_name, duration_ms=duration_ms, status="budget_exhausted")
+        agent_metrics.record_node_execution(agent_role, node_metric, duration_seconds=duration_ms / 1000.0)
+        agent_metrics.record_turn_budget_exhausted(axis=exc.axis, mode="enforce")
+        logger.info(
+            "agent.node.budget_exhausted",
+            agent=agent_name,
+            agent_role=agent_role,
+            node=node_name,
+            task_id=task_id,
+            thread_id=thread_id,
+            duration_ms=duration_ms,
+            axis=exc.axis,
+            limit=exc.limit,
+            actual=exc.actual,
+        )
+        # ``formatted`` is deliberately *not* written here: the terminal prose belongs to the
+        # single writer, and the Formatter node renders it from the flag (I11).
+        return cast("AgentGraphState", {"budget_exhausted": exc.axis})
     except Exception as exc:
         duration_ms = round((perf_counter() - started) * 1000)
         circuit.record_failure(time())

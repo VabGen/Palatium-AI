@@ -52,6 +52,7 @@ const NODE_PHASES: Readonly<Record<string, PendingPhase>> = {
   intent_classifier: { state: 'working', label: 'msg.pending.thinking' },
   attachment_selection: { state: 'shaping', label: 'msg.pending.files' },
   memory_mutation: { state: 'connecting', label: 'msg.pending.memory' },
+  identity_reply: { state: 'connecting', label: 'msg.pending.memory' },
   supervisor: { state: 'weaving', label: 'msg.pending.planning' },
   researcher: { state: 'searching', label: 'msg.pending.searching' },
   coder: { state: 'solving', label: 'msg.pending.solving' },

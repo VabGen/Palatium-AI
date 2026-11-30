@@ -3,6 +3,10 @@
 Source of targets: `docs/max-pro-level-tz.md` §15. Source of metric names:
 `src/palatium_ai/core/observability/metrics.py` (rule 040 — closed registry).
 
+Behaviour-level SLOs (constitution invariants I1–I12: evidence, grounding, roles, single writer)
+are **not** in this file — see [`docs/slo.md`](../../docs/slo.md). This file covers platform
+behaviour (availability, latency, cost, audit chain) only; a metric must not be defined twice.
+
 **Honesty rule for this table:** an SLO is listed as *monitored* only if a
 Prometheus alert in `prometheus/alerts/` actually fires on it. Everything else is
 explicitly marked as measured elsewhere, so nobody assumes coverage that isn't there.
@@ -21,6 +25,21 @@ explicitly marked as measured elsewhere, so nobody assumes coverage that isn't t
 zero, so the ratio is 1.0 (no data ≠ 100% failure). The alternative —
 treating "no series" as breach — pages on a quiet system.
 
+## Retention erasure (measured, no alert)
+
+The `neo4j_memory_fact` class now has an executor, so the graph half of "the clear ran"
+is a number instead of an assumption. Neither series has an alert: a redaction or a
+grace-window delete is the policy *working*, and paging on it would page on success.
+
+| Signal | Meaning | Note |
+|---|---|---|
+| `palatium_memory_graph_redacted_total{reason}` | MemoryFact nodes whose text became `[redacted]`; `reason` ∈ `forget\|clear\|retention` | All three reasons are emitted: `retention` (PII pass), `forget` (one per approved forget), `clear` (per fact erased by `clear_user_graph`). `count<=0` records nothing, so a best-effort erase that failed adds no noise (`tests/unit/test_graph_fact_text_erasure_parity.py`) |
+| `palatium_memory_graph_retention_deleted_total` | Nodes deleted after `RETENTION_ANONYMIZE_GRACE_DAYS` | Not a decay signal: the counter is monotonic by design |
+
+With `graph_query_backend=in_memory` the class reports
+`candidates=0 detail=not_measured:graph_backend=in_memory` in the job output — a named
+skip, not a measured zero, so "no redactions" here never means "nothing to redact".
+
 ## Control alerts (not SLO burn, but safety-critical)
 
 | Control | Signal | Alert | Severity |
@@ -35,6 +54,9 @@ treating "no series" as breach — pages on a quiet system.
 | Extract DLQ (060 / M3) | `palatium_memory_extract_dead_letter_total > 0` | `PalatiumMemoryExtractDeadLetter` | warning |
 | Promote batch errors (060 / M7) | `sum(rate(palatium_memory_promote_errors_total[15m])) > 0` | `PalatiumMemoryPromoteErrors` | warning |
 | PII fact supersede withheld (060 / M5 F3) | `increase(palatium_memory_promote_blocked_pii_total[1h]) > 0` | `PalatiumMemoryPromoteBlockedPii` | info |
+| Link guard: unprovable URL shape (V2/D1) | `sum by (reason) (increase(palatium_urls_stripped_total{reason=~"scheme\|userinfo"}[10m])) > 0` | `PalatiumUrlDangerousSchemeBlocked` | warning |
+| Link guard: label lies about target (V2/D1) | `sum(rate(palatium_urls_stripped_total{reason="label_mismatch"}[15m])) > 0.05` | `PalatiumUrlLabelMismatchSpike` | info (pre-calibration; see MASTER_PLAN §3.1.1) |
+| Intent retry gate closed (D9-2) | `min_over_time(palatium_intent_retry_gate_closed_state[24h]) == 1 and on() increase(palatium_intent_degraded_total[24h]) > 0` | `PalatiumIntentRetryGateClosedTooLong` | warning |
 
 ## NOT monitored in Prometheus — and why
 

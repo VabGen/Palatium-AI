@@ -5,7 +5,7 @@ globs:
   - "src/palatium_ai/domain/memory/**/*.py"
   - "src/palatium_ai/application/agents/memory_keeper/**"
   - "src/palatium_ai/application/services/memory_*.py"
-alwaysApply: true
+alwaysApply: false
 ---
 
 # Слой памяти (ЯДРО системы)
@@ -75,12 +75,48 @@ Forgetting — feature: dual TTL + retention + (M5) graph `invalid_at`/`expired_
 - **extract** — transcript → medium (`MemoryExtractService`; MCP
   `extract_transcript_memories`, 070).
   Implicit per-turn enqueue проходит допуск `ExtractAdmissionPolicy`
-  (`domain/policies/extract_admission.py`): не-реколлируемые оси
-  (`task_kind=social_conversation|clarification_needed`, стратегия
-  `ack_only|format_only|clarify`) job не порождают — каждый job это отдельный
-  LLM-вызов MemoryKeeper. Решение принимается по осям turn'а, длина текста и
-  списки фраз сигналом НЕ являются (055); явный запрос пользователя через MCP/HITL
-  политикой не гейтится.
+  (`domain/policies/extract_admission.py`): **запись разрешена по умолчанию**, а
+  отказ обязан назвать структурный факт о ходе из явной таблицы `DENY_REASONS`
+  (`use_memory_disabled` — выключатель изоляции W11; `no_user_text` — слов
+  пользователя нет; `choice_payload` — машинный конверт клика по HITL-карточке,
+  не высказывание). Оси turn'а (`task_kind`, strategy), длина текста и списки фраз
+  запретом быть НЕ МОГУТ: оси описывают форму ответа, а факт приходит на любой
+  форме — улики 18.11–21.11 показывают
+  `memory_extract.skipped reason=task_kind:social_conversation` на том самом ходу,
+  где пользователь назвал имя (D3, инверсия 2026-11-22). Дороговизна одного job
+  сдерживается бюджетом тенанта, а не неверным допуском.
+  `profile_capture`/`profile_slot` — **не исключение, а аннотация** уже
+  допущенного хода (SPEC-005 §11 п.1): если пользователь **сам сказал о себе**
+  (имя, язык ответа, организация) или слот пришёл ответом на наш вопрос,
+  причина допуска называет слот — `profile_capture:<slot>` /
+  `profile_slot:<slot>`, события `memory_extract.profile_capture` /
+  `memory_extract.profile_slot_answer`. Предикат детерминированный, читает только
+  `user_text` (никогда содержимое вложения — ADR 0008); `use_memory=false`
+  отменяет и аннотацию, и запись.
+- **Один ключ факта профиля (D4, 2026-11-22).** Ключ записи `profile:<slot>`
+  (`profile_entry_key`, `domain/memory/profile_facts.py`) — единственная
+  идентичность профильного факта: его пишет `put_profile_slot` и его же
+  спрашивает `load_profile` через `MemoryPort.get`. Namespace-окно
+  (`list_entries(limit=N)`) профиль читать НЕ МОГУ: это окно свежести, и имя,
+  записанное раньше, вытесняется более новыми заметками — тогда следующий ход
+  снова спрашивает «Как к тебе обращаться?» (улики 18.11–21.11). Производный
+  slug/`key_hint` идентичностью не является и профильную запись не создаёт.
+  Значение пишется только из **акта называния** (`stated_profile_fact`: фраза
+  открывает клаузу, значение номинальное по тому же правилу, что и ответ на наш
+  вопрос, токен не служебное слово) — догадка из произвольного текста запрещена,
+  `trust=verified` ставится осознанно (`origin=system`), `use_memory=false`
+  отменяет запись. Текст вложения профильной записи не создаёт (ADR 0008).
+- **Два банка фактов в промпте (D4b, 2026-11-22).** Подтверждённое и выведенное
+  идут в модель **разными** `system`-сообщениями: `KNOWN FACTS`
+  (`origin=memory_facts`) и `PROFILE (UNCONFIRMED)` (`origin=memory_inferred`).
+  Рендерер один — `render_fact_blocks` (`domain/memory/known_facts.py`); статус
+  догадки держит заголовок блока, а не хвост строки, поэтому чтение строки без
+  хвоста не выдаёт догадку за факт. Склеивать банки в один текст запрещено, в том
+  числе в живом пути (`PromptAssemblyParts.profile_inferred_block` — отдельное
+  поле, не строки внутри `known_facts_block`). Порядок: подтверждённые → догадки
+  → документ хода → memory hints. Остаток — «свежие заметки пользователя»
+  (scratchpad): отдельный блок требует источник-aware отбора подсказок, иначе
+  одна заметка попадёт и в `memory_hints`, и в свой блок.
 - **promote** — medium → long-term graph (`PromotionPolicy` +
   `GraphWritePort` / `Neo4jGraphWritePort`). Ad-hoc MERGE из агента запрещён.
   Extract worker **не** вызывает promote (отдельный CronJob / one-shot, ADR 0002).

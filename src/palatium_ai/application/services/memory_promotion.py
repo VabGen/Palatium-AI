@@ -213,6 +213,11 @@ class MemoryPromotionService:
                 thread_id=_thread_id_from_namespace(candidate.namespace),
                 source_type="promote",
                 contains_pii=candidate.contains_pii,
+                # Provenance travels into L4 (ADR 0008 / plan §16). The medium row is the
+                # source of truth for this fact's trust, so promote always states it
+                # explicitly — an unreadable value becomes ``inferred`` (fail-closed),
+                # never an inherited ``verified``.
+                trust=coerce_memory_trust(candidate.trust) or "inferred",
             )
         )
         if not node_id:

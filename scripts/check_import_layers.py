@@ -41,11 +41,16 @@ _FORBIDDEN: dict[str, frozenset[str]] = {
     "presentation": frozenset({"infrastructure"}),
 }
 
-# Composition root only: builds concrete infrastructure and injects it into application.
+# Composition roots only: build concrete infrastructure and inject it into application.
+# ``pytest_plugin`` is the eval process's composition root (``-p …pytest_plugin``): its
+# entire job is to wrap the infrastructure LLM factories/adapters in recording doubles
+# before collection. It is not product code and imports nothing from infrastructure
+# except the two factory modules it patches.
 _COMPOSITION_ROOT_FILES: frozenset[str] = frozenset(
     {
         "application/wiring",
         "application/bootstrap",
+        "application/agents/evals/hardening/pytest_plugin",
     }
 )
 

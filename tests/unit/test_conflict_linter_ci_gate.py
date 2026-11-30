@@ -148,4 +148,4 @@ def test_conflict_linter_job_exists() -> None:
     for revision in AUDIT_PROMPT_REVISIONS:
         noqa_total += count_noqa_markers((src / revision.relative_path).read_text(encoding="utf-8"))
     assert noqa_total <= NOQA_MAX, f"noqa escape hatch ceiling {NOQA_MAX} exceeded ({noqa_total}) — review or fix prompts"
-    assert len(AUDIT_PROMPT_REVISIONS) == 15, "AUDIT_PROMPT_REVISIONS size drift — update plan §2 registry note if intentional"
+    assert len(AUDIT_PROMPT_REVISIONS) == 17, "AUDIT_PROMPT_REVISIONS size drift — update plan §2 registry note if intentional"

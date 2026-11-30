@@ -147,6 +147,10 @@ async def test_promotion_batch_upserts_preference_without_bumps() -> None:
     assert "gennady" in fact.text.lower()
     assert fact.user_id == "alice"
     assert fact.kind == "preference"
+    # The medium row is the source of truth for provenance: a HITL-verified row must reach
+    # L4 as ``verified``, otherwise the fact that may shape a rewrite stays unusable there
+    # (ADR 0008 / plan §16 «провенанс в графе»).
+    assert fact.trust == "verified"
 
     # Idempotent: already promoted → no second upsert mark
     promoted_again = await service.run_batch(user_id="alice", limit=8)
@@ -263,6 +267,42 @@ async def test_rewritten_content_becomes_a_promotion_candidate_again() -> None:
     active = graph.get_active_fact(user_id="alice", entry_key="db-port")
     assert active is not None
     assert active.text == "port is 5433"
+
+
+@pytest.mark.asyncio()
+async def test_promotion_does_not_upgrade_an_inferred_row_to_verified() -> None:
+    """Provenance is stated explicitly, so a guess never inherits the trust of a neighbour.
+
+    The row is a corroborated ``inferred`` fact (access bar met, no PII): it may be promoted,
+    but the durable node must say ``inferred`` — a graph hit that nobody confirmed cannot
+    rewrite the user's ask (I22).
+    """
+    port = InMemoryMemoryPort()
+    graph = InMemoryGraphWritePort()
+    ns = user_namespace("alice")
+    await port.put(
+        namespace=ns,
+        key="hobby",
+        value={
+            "text": "Играет в шахматы по вечерам",
+            "kind": "fact",
+            "confidence": 0.95,
+            "importance": 0.9,
+            "origin": "extract",
+            "trust": "inferred",
+        },
+    )
+    for _ in range(3):
+        await port.bump_access(namespace=ns, key="hobby")
+
+    service = MemoryPromotionService(
+        memory=port, graph_write=graph, thresholds=PromotionThresholds(min_access_frequency=3, min_importance=0.7)
+    )
+
+    assert await service.run_batch(user_id="alice", limit=8) == 1
+    active = graph.get_active_fact(user_id="alice", entry_key="hobby")
+    assert active is not None
+    assert active.trust == "inferred"
 
 
 @pytest.mark.asyncio()

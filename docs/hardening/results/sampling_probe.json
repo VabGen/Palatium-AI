@@ -1,0 +1,91 @@
+[
+  {
+    "label": "t0.0",
+    "requested": {
+      "label": "t0.0",
+      "temperature": 0.0
+    },
+    "samples": 20,
+    "unique": 1,
+    "top3": [
+      [
+        20,
+        "привет"
+      ]
+    ]
+  },
+  {
+    "label": "t0.8",
+    "requested": {
+      "label": "t0.8",
+      "temperature": 0.8
+    },
+    "samples": 20,
+    "unique": 1,
+    "top3": [
+      [
+        20,
+        "привет"
+      ]
+    ]
+  },
+  {
+    "label": "t1.5",
+    "requested": {
+      "label": "t1.5",
+      "temperature": 1.5
+    },
+    "samples": 20,
+    "unique": 4,
+    "top3": [
+      [
+        14,
+        "привет"
+      ],
+      [
+        3,
+        "здравствуйте"
+      ],
+      [
+        2,
+        "здравствуй"
+      ]
+    ]
+  },
+  {
+    "label": "t0.8_top_p0.3",
+    "requested": {
+      "label": "t0.8_top_p0.3",
+      "temperature": 0.8,
+      "top_p": 0.3
+    },
+    "samples": 20,
+    "unique": 1,
+    "top3": [
+      [
+        20,
+        "привет"
+      ]
+    ]
+  },
+  {
+    "label": "t0.8_top_p0.95",
+    "requested": {
+      "label": "t0.8_top_p0.95",
+      "temperature": 0.8,
+      "top_p": 0.95
+    },
+    "samples": 20,
+    "unique": 2,
+    "top3": [
+      [
+        15,
+        "привет"
+      ],
+      [
+        5,
+        "здравствуйте"
+      ]
+    ]
+  }
+]

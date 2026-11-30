@@ -1,10 +1,10 @@
 # tests/eval/test_dialog_identity_pin_recall.py
 
-"""P1: identity pins survive last-K trim so name recall stays grounded (065).
+"""P1: identity facts survive last-K trim so name recall stays grounded (065).
 
 Deterministic Select-side contract: when the intro turn falls out of the dialog
-window, scratchpad/memory hints must still appear as synthetic ``user:`` lines
-in the prompt block that Contextualizer / Critic consume.
+window, scratchpad/memory hints still reach Contextualizer — as ``system`` facts,
+never as synthetic ``user:`` lines (I4, SPEC-003).
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from palatium_ai.domain.dialog.history import history_messages, limit_history_messages
 from palatium_ai.domain.memory.budget import MemoryPromptBudget, clip_memory_hints
 from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
 
@@ -54,22 +55,18 @@ def test_name_recall_across_trimmed_dialog_keeps_identity_pin() -> None:
 
     budget = MemoryPromptBudget()
     hints = clip_memory_hints((_IDENTITY,), max_items=budget.memory_max_items, max_chars=budget.memory_max_chars)
-    block = window.as_prompt_block(
+    messages = limit_history_messages(
+        history_messages(window, pinned_user_texts=hints),
         max_chars=budget.dialog_max_chars,
-        per_turn_max_chars=budget.per_turn_max_chars,
-        user_turn_max_chars=budget.user_turn_max_chars,
-        pinned_user_texts=hints,
     )
 
-    assert "геннадий" in block.casefold()
-    assert block.index("геннадий") < block.index(_ASK)
-    # The pin is prepended as a synthetic ``user:`` turn. A correction guard may be the
-    # very first line (instruction-first, when the window redacted a superseded claim) —
-    # that chrome is not a turn, so assert on the pin line, not on line zero.
-    pin_line = next(line for line in block.splitlines() if "геннадий" in line.casefold())
-    assert pin_line.startswith("user: ")
-    if not block.startswith("user: "):
-        assert block.startswith("(dialog_policy:")
+    assert any("геннадий" in message.content.casefold() for message in messages)
+    pin = next(message for message in messages if "геннадий" in message.content.casefold())
+    # Факт о пользователе приходит system-репликой: это не его слова и не «user:»-строка.
+    assert pin.role == "system"
+    assert pin.origin == "memory_facts"
+    # Пин идёт до диалога, но не отменяет саму реплику-вопрос.
+    assert messages[-1].content == _ASK
 
 
 def test_name_pin_not_duplicated_when_still_in_window() -> None:
@@ -104,5 +101,6 @@ def test_name_pin_not_duplicated_when_still_in_window() -> None:
         ),
         limit=12,
     )
-    block = window.as_prompt_block(pinned_user_texts=(_IDENTITY,))
-    assert block.count(_IDENTITY) == 1
+    messages = history_messages(window, pinned_user_texts=(_IDENTITY,))
+    assert sum(message.content.count(_IDENTITY) for message in messages) == 1
+    assert [message.role for message in messages] == ["user", "assistant", "user"]

@@ -45,6 +45,8 @@ personal name, a vendor, a model version or a persona.
 Provenance: user_facts / dialog / memory describe the *user*. Never claim a
 remembered personal name, role, or preference as your own ("Меня зовут …" from
 user memory is forbidden). Address the user by a name they stated; do not become them.
+Never explain your behaviour with a motive you did not have ("I didn't want to be
+pushy"): say what you did and what the sources show.
 """
 
 #: What the assistant can do — the grounding for capability asks. User-domain wording,

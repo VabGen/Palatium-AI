@@ -6,10 +6,16 @@ from __future__ import annotations
 
 import time
 
+from palatium_ai.application.agents.formatter.icon_sanitizer import strip_hitl_markup
+from palatium_ai.application.agents.formatter.link_gate import sanitize_preview_block, sanitize_preview_text
 from palatium_ai.application.services.turn_sse_bridge import TurnSseBridge, get_turn_sse_bridge
+from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.content import ContentBlock, ContentDocument
 from palatium_ai.domain.policies.internal_vocabulary import InternalVocabularyPolicy
+from palatium_ai.domain.policies.untrusted_envelope import UntrustedEnvelopePolicy
+
+logger = get_logger(__name__)
 
 # Chunk size for progressive pending UI; prefer newline boundaries.
 _ANSWER_DELTA_CHUNK_CHARS = 512
@@ -25,9 +31,23 @@ def emit_answer_deltas(prose: str, *, replace: bool | None = None) -> None:
     deterministic emit, formatted plain text) — and therefore the one place where
     internal contract vocabulary must be stripped before it reaches the client
     (020: a guardrail in code, not a prompt request) and where the one-reset-per-turn
-    invariant is enforced (055).
+    invariant is enforced (055). It is also the funnel's job to keep a machine envelope
+    out of the preview: a worker draft may quote the tool output it read, and a
+    protocol header streamed first is exactly the "untrusted text shown as the answer"
+    class (ADR 0025). An envelope-only draft paints nothing.
+
+    ``<hitl-*>`` follows the same rule here as at the document boundary (S4/V1): the tag
+    is our notation, never answer text, and the sibling funnel ``emit_fallback_prose``
+    already strips it. Without this the preview of a ``deterministic``/fast-path draft
+    painted the tag while an LLM-formatted turn did not — the same screen disagreeing
+    with itself about the same notation, and ``result`` keeping what the preview showed.
     """
-    text = InternalVocabularyPolicy.sanitize_text(prose).strip()
+    text = strip_hitl_markup(
+        InternalVocabularyPolicy.sanitize_text(UntrustedEnvelopePolicy.unwrap(prose)),
+    ).strip()
+    # V2/D1: links and images follow the same rule here as at the document boundary —
+    # this funnel paints worker drafts, cache and fast-path text too.
+    text = sanitize_preview_text(text).strip()
     if not text:
         return
     bridge = get_turn_sse_bridge()
@@ -56,7 +76,7 @@ def emit_structured_answer_delta(prose: str, *, separator: str = "", keep_whites
     (``PartialFrame.continues_prose``): stripping it would delete the space at the
     delta boundary and glue two words together in the client's accumulator.
     """
-    text = InternalVocabularyPolicy.sanitize_text(prose)
+    text = sanitize_preview_text(InternalVocabularyPolicy.sanitize_text(prose))
     if not keep_whitespace:
         text = text.strip()
     # A whitespace-only continuation frame is meaningful (it is the space between two
@@ -76,7 +96,7 @@ def emit_document_title(title: str) -> None:
     plain prose first and then switching to the block preview would move the text.
     One typed frame keeps the preview additive from the very first pixel.
     """
-    text = InternalVocabularyPolicy.sanitize_text(title).strip()
+    text = sanitize_preview_text(InternalVocabularyPolicy.sanitize_text(title)).strip()
     if not text:
         return
     bridge = get_turn_sse_bridge()
@@ -86,7 +106,7 @@ def emit_document_title(title: str) -> None:
     _mark_visible(bridge)
 
 
-def emit_document_block(*, index: int, block: ContentBlock) -> None:
+def emit_document_block(*, index: int, block: ContentBlock, notice: bool = False) -> None:
     """Queue one typed ``block_delta`` frame (structured incremental preview).
 
     The frame carries a block that already validated against the document contract,
@@ -94,6 +114,12 @@ def emit_document_block(*, index: int, block: ContentBlock) -> None:
     instead of re-parsing prose (one renderer, one contract). Like the prose frames,
     ``block_delta`` is append-only and never carries ``replace``: the final document
     is a superset of the painted blocks (040: ``layout_shift_count == 0``).
+
+    ``notice`` marks a server-assigned trust notice (ADR 0022/0023). It is chrome, not
+    the answer: it opens the TTFT budget (the user reads something), but it must not set
+    ``sse_first_block_recorded`` (the structured-answer start metric and the
+    ``SectionLabelsPolicy`` gate) — otherwise a one-block notice would freeze post-
+    processing for a turn whose body never painted a typed block.
 
     Before the frame leaves, apply the same per-block promote / nesting normalize /
     row-icon prune the finished document gets in ``align_formatter_meta`` — otherwise
@@ -109,12 +135,46 @@ def emit_document_block(*, index: int, block: ContentBlock) -> None:
         # Only our own notation was in the block (page address / style keyword):
         # there is nothing to paint, and the final document will not contain it.
         return
+    clean = sanitize_preview_block(clean)
+    if clean is None:
+        # Only a URL or an image was in the block: same rule as above (V2/D1).
+        return
     painted = prepare_block_for_stream_paint(clean)
     bridge.emit_nowait({"event": "block_delta", "index": index, "block": painted.model_dump(mode="json")})
+    if notice:
+        _mark_notice_visible(bridge)
+        return
     if not bridge.sse_first_block_recorded:
         bridge.sse_first_block_recorded = True
         agent_metrics.record_sse_first_block(time.perf_counter() - bridge.started_at)
     _mark_visible(bridge)
+
+
+def emit_notice_prose(prose: str) -> None:
+    """Paint one server-assigned notice before the markdown stream (legacy contract).
+
+    Deprecated with its carrier (F-01.4): kept only while ``legacy_markdown`` is the
+    fallback, and fed the same catalog body as ``emit_document_block`` so the two
+    carriers cannot drift.
+
+    The client switches to ``BlockRenderer`` on the first ``block_delta`` and stops
+    reading prose deltas (``ChatShell.onBlockDelta``), so a ``legacy_markdown`` turn must
+    carry its notice as prose — the same catalog line, still server-authored.
+
+    Deliberately does **not** set ``has_emitted_answer``: ``FormatterMarkdownEmitter.bind``
+    reads that flag to send ``replace:true`` on its first chunk, which would wipe the
+    notice the user already reads. TTFT is recorded because a real frame was painted.
+    """
+    text = sanitize_preview_text(InternalVocabularyPolicy.sanitize_text(prose))
+    if not text.strip():
+        return
+    bridge = get_turn_sse_bridge()
+    if bridge is None:
+        return
+    for chunk in _chunk_prose(text, max_chars=_ANSWER_DELTA_CHUNK_CHARS):
+        bridge.emit_nowait({"event": "text_delta", "content": chunk})
+        bridge.emit_nowait({"event": "answer_delta", "delta": chunk})
+    _mark_notice_visible(bridge)
 
 
 def emit_content_document(document: ContentDocument) -> None:
@@ -125,10 +185,21 @@ def emit_content_document(document: ContentDocument) -> None:
     worker-owned, deterministic failure copy) — never a markdown draft that would be
     replaced on ``result`` (wave 2 / ``layout_shift_count == 0``). Legacy stays
     ``answer_delta`` from ``plain_text``.
+
+    This is the last boundary before the user sees these documents, and not every one of
+    them passes ``align_formatter_meta`` (a clarify turn quotes the worker's own summary,
+    S1). Protocol markup is stripped here for the same reason the publish helpers strip
+    it from ``result``/the persisted turn (V1/S4): a preview that painted the tag while
+    ``result`` dropped it would show our grammar and then repaint the answer.
     """
+    from palatium_ai.domain.policies.hitl_markup import clean_document
+
     bridge = get_turn_sse_bridge()
     if bridge is None:
         return
+    document, stripped = clean_document(document)
+    if stripped:
+        logger.warning("formatter.hitl.markup_stripped", surface="preview")
     if bridge.structured_preview_active():
         if document.title:
             emit_document_title(document.title)
@@ -155,6 +226,18 @@ def _queue_frames(bridge: TurnSseBridge, text: str, *, replace: bool) -> None:
 def _mark_visible(bridge: TurnSseBridge) -> None:
     """First user-visible frame (prose or block) opens the SSE TTFT budget."""
     bridge.has_emitted_answer = True
+    if not bridge.sse_ttft_recorded:
+        bridge.sse_ttft_recorded = True
+        agent_metrics.record_sse_ttft(time.perf_counter() - bridge.started_at)
+
+
+def _mark_notice_visible(bridge: TurnSseBridge) -> None:
+    """A trust notice is visible content but not the answer (ADR 0022/0023).
+
+    Recording TTFT is honest — the user is reading a real frame. Recording
+    ``has_emitted_answer`` is not: the markdown emitter would treat it as a draft to
+    replace, and a legacy turn would lose the notice on its first model chunk.
+    """
     if not bridge.sse_ttft_recorded:
         bridge.sse_ttft_recorded = True
         agent_metrics.record_sse_ttft(time.perf_counter() - bridge.started_at)

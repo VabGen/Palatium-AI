@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { fetchHitlStepUpChallenge, respondHitlCard } from '../api/client';
 import { formatHitlError } from '../lib/hitl';
 import { formatDateTime, t } from '../i18n';
@@ -49,6 +49,8 @@ export type HitlResolvedEvent = {
   card: HITLCardView;
   resumed?: FormatterTaskResult | null;
   revision?: DocumentRevision | null;
+  /** Declared form of the resumed answer body (C2b) — same axis as the SSE frame. */
+  responseShape?: string | null;
 };
 
 type HitlCardsProps = {
@@ -85,6 +87,30 @@ function openAuthorizeUrl(url: string): void {
   }
 }
 
+/**
+ * Split a HITL body into paragraphs with content-derived keys.
+ *
+ * The paragraphs are static per card, but an index key still lets React reuse the wrong
+ * ``<p>`` when a re-resolved card changes its body (084). Keys come from the text itself;
+ * a repeated paragraph gets a numeric suffix so keys stay unique without positional identity.
+ */
+function bodyParagraphsOf(text: string): { key: string; text: string; quoted: boolean }[] {
+  const seen = new Map<string, number>();
+  let position = 0;
+  return text.split('\n\n').map(value => {
+    const occurrence = seen.get(value) ?? 0;
+    seen.set(value, occurrence + 1);
+    const paragraph = {
+      key: occurrence === 0 ? value : `${value}#${occurrence}`,
+      text: value,
+      // Everything after the first paragraph renders as the quoted body.
+      quoted: position > 0,
+    };
+    position += 1;
+    return paragraph;
+  });
+}
+
 export function HitlCards({ cards, userId, orgId, onResolved }: HitlCardsProps) {
   const pendingCards = cards.filter(card => card.status === 'pending');
   if (pendingCards.length === 0) return null;
@@ -119,6 +145,10 @@ function HitlCard({
   const [local, setLocal] = useState(card);
   const [stepUpPending, setStepUpPending] = useState<PendingStepUp | null>(null);
   const [stepUpAssertion, setStepUpAssertion] = useState('');
+  // «Переработать» without a reason is a re-roll: the graph re-ran with no new information
+  // and returned the same answer (live 2026-11-23). The note is the human's channel into
+  // ``revision_feedback``; it stays optional so a plain re-roll is still possible.
+  const [reviewNote, setReviewNote] = useState('');
 
   const pending = local.status === 'pending';
   const isChoice = local.purpose === 'user_choice';
@@ -141,6 +171,39 @@ function HitlCard({
     return null;
   }
 
+  // Stable identity: the step-up listener lists it as a real dependency. An inline function
+  // would re-subscribe the listener on every render, and a disable comment would hide it (084).
+  const completeRespond = useCallback(
+    async (
+      actionId: string,
+      actionToken: string,
+      assertion: string | null,
+      feedback: string | null
+    ) => {
+      const idempotencyKey = `ui-${local.card_id}-${actionId}`;
+      const result = await respondHitlCard(
+        local.card_id,
+        actionId,
+        actionToken,
+        idempotencyKey,
+        userId,
+        orgId,
+        assertion,
+        feedback
+      );
+      setLocal(result.resolve.card);
+      setStepUpPending(null);
+      setStepUpAssertion('');
+      onResolved({
+        card: result.resolve.card,
+        resumed: result.resumed,
+        revision: result.revision,
+        responseShape: result.response_shape ?? null,
+      });
+    },
+    [local.card_id, userId, orgId, onResolved]
+  );
+
   useEffect(() => {
     if (!stepUpPending?.challenge.authorize_url) return;
     const expectedOrigin = authorizeOrigin(stepUpPending.challenge.authorize_url);
@@ -159,32 +222,20 @@ function HitlCard({
       // Big Tech: IdP return completes the card — no paste/JWT chrome for the user.
       setBusyAction(pending.actionId);
       setError(null);
-      void completeRespond(pending.actionId, pending.actionToken, assertion)
+      void completeRespond(pending.actionId, pending.actionToken, assertion, null)
         .catch(err => setError(formatHitlError(err)))
         .finally(() => setBusyAction(null));
     }
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-    // completeRespond closes over latest card; rebind when the pending challenge changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: only re-subscribe on challenge
-  }, [stepUpPending]);
+  }, [stepUpPending, completeRespond]);
 
-  async function completeRespond(actionId: string, actionToken: string, assertion: string | null) {
-    const idempotencyKey = `ui-${local.card_id}-${actionId}`;
-    const result = await respondHitlCard(
-      local.card_id,
-      actionId,
-      actionToken,
-      idempotencyKey,
-      userId,
-      orgId,
-      assertion
-    );
-    setLocal(result.resolve.card);
-    setStepUpPending(null);
-    setStepUpAssertion('');
-    onResolved({ card: result.resolve.card, resumed: result.resumed, revision: result.revision });
+  /** A reject on a review card may carry the human's reason; every other action may not. */
+  function reviewFeedbackFor(actionId: string): string | null {
+    if (!isReview || actionId !== 'reject') return null;
+    const note = reviewNote.trim();
+    return note ? note : null;
   }
 
   async function choose(actionId: string, actionToken: string) {
@@ -209,7 +260,7 @@ function HitlCard({
           }
         }
       }
-      await completeRespond(actionId, actionToken, assertion);
+      await completeRespond(actionId, actionToken, assertion, reviewFeedbackFor(actionId));
     } catch (err) {
       setError(formatHitlError(err));
     } finally {
@@ -227,7 +278,7 @@ function HitlCard({
     setBusyAction(stepUpPending.actionId);
     setError(null);
     try {
-      await completeRespond(stepUpPending.actionId, stepUpPending.actionToken, token);
+      await completeRespond(stepUpPending.actionId, stepUpPending.actionToken, token, null);
     } catch (err) {
       setError(formatHitlError(err));
     } finally {
@@ -247,11 +298,10 @@ function HitlCard({
   const showElevatedRisk = (isTool || isReview) && local.risk_score >= 0.7;
   // Review cards stay a slim action strip under the answer — no duplicate kicker,
   // no TTL line unless risk is elevated (TTL still enforced server-side).
-  const showMeta = isReview
-    ? showElevatedRisk
-    : !isChoice && (showElevatedRisk || pending);
+  const showMeta = isReview ? showElevatedRisk : !isChoice && (showElevatedRisk || pending);
   const showKicker = !isReview;
   const bodyText = local.body?.trim() ?? '';
+  const bodyParagraphs = bodyText ? bodyParagraphsOf(bodyText) : [];
   // Short action labels → segmented chips; file names / long prose → list rows.
   const choiceLayout =
     isChoice &&
@@ -288,13 +338,11 @@ function HitlCard({
           <h3>
             <InlineMarkdown text={local.title} />
           </h3>
-          {bodyText
-            ? bodyText.split('\n\n').map((paragraph, index) => (
-                <p key={index} className={index > 0 ? 'hitl-quote' : undefined}>
-                  <InlineMarkdown text={paragraph} />
-                </p>
-              ))
-            : null}
+          {bodyParagraphs.map(paragraph => (
+            <p key={paragraph.key} className={paragraph.quoted ? 'hitl-quote' : undefined}>
+              <InlineMarkdown text={paragraph.text} />
+            </p>
+          ))}
           {isChoice && pending ? (
             <p id={choiceHintId} className="sr-only">
               {t('hitl.choiceHint')}
@@ -311,9 +359,7 @@ function HitlCard({
           {pending && !isReview ? (
             <span>{t('hitl.expires', { time: formatDateTime(local.expires_at) })}</span>
           ) : null}
-          {!pending ? (
-            <span className="hitl-status">{hitlStatusLabel(local.status)}</span>
-          ) : null}
+          {!pending ? <span className="hitl-status">{hitlStatusLabel(local.status)}</span> : null}
         </div>
       ) : null}
 
@@ -371,35 +417,50 @@ function HitlCard({
           </div>
         </div>
       ) : pending ? (
-        <div
-          className={`hitl-options${isChoice ? ' hitl-options-choice' : ''}`}
-          role={isChoice ? 'radiogroup' : 'group'}
-          aria-label={isChoice ? t('hitl.choicesLabel') : t('hitl.actionsLabel')}
-          aria-describedby={choiceHintId}
-        >
-          {local.options.map(option => (
-            <button
-              key={option.action_id}
-              type="button"
-              role={isChoice ? 'radio' : undefined}
-              aria-checked={isChoice ? busyAction === option.action_id : undefined}
-              className={`action-card action-${option.style}${isChoice ? ' action-choice' : ''}${
-                busyAction === option.action_id ? ' is-busy' : ''
-              }`}
-              disabled={busyAction !== null}
-              onClick={() => void choose(option.action_id, option.action_token)}
-            >
-              {optionLeading(option)}
-              <span className="action-choice-label">
-                {busyAction === option.action_id ? (
-                  hitlBusyLabel(local.purpose, stepUpPending !== null)
-                ) : (
-                  <InlineMarkdown text={option.label} />
-                )}
-              </span>
-            </button>
-          ))}
-        </div>
+        <>
+          {isReview ? (
+            <label className="hitl-review-note">
+              <span className="sr-only">{t('hitl.reviewNoteLabel')}</span>
+              <textarea
+                className="hitl-step-up-input"
+                rows={2}
+                value={reviewNote}
+                onChange={event => setReviewNote(event.target.value)}
+                placeholder={t('hitl.reviewNotePlaceholder')}
+                disabled={busyAction !== null}
+              />
+            </label>
+          ) : null}
+          <div
+            className={`hitl-options${isChoice ? ' hitl-options-choice' : ''}`}
+            role={isChoice ? 'radiogroup' : 'group'}
+            aria-label={isChoice ? t('hitl.choicesLabel') : t('hitl.actionsLabel')}
+            aria-describedby={choiceHintId}
+          >
+            {local.options.map(option => (
+              <button
+                key={option.action_id}
+                type="button"
+                role={isChoice ? 'radio' : undefined}
+                aria-checked={isChoice ? busyAction === option.action_id : undefined}
+                className={`action-card action-${option.style}${isChoice ? ' action-choice' : ''}${
+                  busyAction === option.action_id ? ' is-busy' : ''
+                }`}
+                disabled={busyAction !== null}
+                onClick={() => void choose(option.action_id, option.action_token)}
+              >
+                {optionLeading(option)}
+                <span className="action-choice-label">
+                  {busyAction === option.action_id ? (
+                    hitlBusyLabel(local.purpose, stepUpPending !== null)
+                  ) : (
+                    <InlineMarkdown text={option.label} />
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
       ) : (
         <p className="hitl-resolved">{resolvedLabel(local.resolved_action_id, local.status)}</p>
       )}

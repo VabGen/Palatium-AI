@@ -10,10 +10,9 @@ the scanner is a signal, not the only defence (020, OWASP LLM01).
 
 from __future__ import annotations
 
-import re
-
 from pydantic import BaseModel, Field, model_validator
 
+from palatium_ai.core.prompting.fences import block_pattern, close_marker, count_fences, open_pattern
 from palatium_ai.core.security.prompt_injection import (
     PromptInjectionReport,
     redact_findings,
@@ -34,12 +33,12 @@ _DEFAULT_REJECT_RANK = 4
 _FENCED_ATTACHMENT_QUARANTINE_RANK = 4
 _FENCED_ATTACHMENT_REJECT_RANK = 4
 
-_FENCE_BLOCK = re.compile(
-    r"<<<UNTRUSTED_TOOL_OUTPUT\s+source=[^\s>]+>>>\n.*?\n<<<END_UNTRUSTED_TOOL_OUTPUT>>>",
-    re.DOTALL,
-)
-_FENCE_OPEN = re.compile(r"^(<<<UNTRUSTED_TOOL_OUTPUT\s+source=[^\s>]+>>>)\n", re.DOTALL)
-_FENCE_CLOSE = "<<<END_UNTRUSTED_TOOL_OUTPUT>>>"
+# One fence grammar for the whole platform (S1): the block/open shapes come from
+# ``core/prompting/fences.py`` instead of being re-typed here, so a change to the
+# envelope cannot leave this budget path behind.
+_FENCE_BLOCK = block_pattern("tool_output")
+_FENCE_OPEN = open_pattern("tool_output")
+_FENCE_CLOSE = close_marker("tool_output")
 
 
 class UntrustedContentThresholds(BaseModel):
@@ -190,7 +189,7 @@ def count_fence_blocks(text: str) -> int:
     able to tell how many documents it was handed (040), otherwise "one file is
     missing" is indistinguishable from "we dropped it".
     """
-    return len(_FENCE_BLOCK.findall(text))
+    return count_fences(text, kind="tool_output")
 
 
 def budget_untrusted_text(text: str, *, max_chars: int) -> str:
@@ -205,7 +204,9 @@ def budget_untrusted_text(text: str, *, max_chars: int) -> str:
         raise ValueError("max_chars must be >= 64")
     if len(text) <= max_chars:
         return text
-    blocks = _FENCE_BLOCK.findall(text)
+    # ``finditer`` + ``group(0)``: the grammar pattern carries named attribute groups,
+    # and ``findall`` would return those values instead of the whole fence.
+    blocks = [match.group(0) for match in _FENCE_BLOCK.finditer(text)]
     if len(blocks) >= 2:
         return _budget_multi_fences(blocks, max_chars=max_chars)
     return _budget_head_tail(text, max_chars=max_chars)

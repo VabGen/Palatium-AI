@@ -11,7 +11,8 @@ class StructuredOutputUnsupportedError(PalatiumError):
     """Provider rejected json_schema / strict structured output.
 
     This is a capability gap, not a bad completion and not a timeout.
-    Callers may retry with ``json_object``. Invalid JSON after a successful
+    Callers fall back to free text (``response_format="text"``) or fail typed —
+    there is no ``json_object`` middle ground (I9). Invalid JSON after a successful
     json_schema call is a model error and must not be reported as this type.
     """
 
@@ -61,3 +62,24 @@ class EmptyLLMCompletionError(PalatiumError):
         self.finish_reason = finish_reason
         detail = f" (model={model}, finish_reason={finish_reason})" if model or finish_reason else ""
         super().__init__(f"empty LLM completion{detail}")
+
+
+class LLMRefusalError(PalatiumError):
+    """The model — or the provider's policy layer — declined to produce the answer.
+
+    ``finish_reason`` is a refusal spelling (``refusal``, ``content_filter``, ``SAFETY``…),
+    classified by :func:`palatium_ai.domain.llm.models.completion_outcome`.
+
+    This is not a schema defect and not a size problem: the same prompt at the same
+    budget is refused again, so it must not enter the repair loop, and the refusal text
+    must not be parsed as the document (it is model prose, not a measured render —
+    I1/I2/I9). Raised at the single generation boundary so no caller can mistake a
+    refusal for content, and paired with a non-retryable retry class so it does not
+    spend a second paid call.
+    """
+
+    def __init__(self, *, finish_reason: str | None = None, model: str = "") -> None:
+        self.finish_reason = finish_reason
+        self.model = model
+        detail = f" (model={model}, finish_reason={finish_reason})" if model or finish_reason else ""
+        super().__init__(f"LLM refusal{detail}")

@@ -14,6 +14,12 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.types.coerce import coerce_float
 from palatium_ai.domain.memory.namespaces import org_namespace, thread_namespace, user_namespace
+from palatium_ai.domain.memory.profile_facts import (
+    PROFILE_SLOTS,
+    ProfileProjection,
+    profile_entry_key,
+    project_profile,
+)
 from palatium_ai.domain.memory.recall import MemoryHit, MemoryRecallBundle
 from palatium_ai.domain.memory.scoring import (
     ImportanceInputs,
@@ -41,6 +47,53 @@ _QUERY_INDEPENDENT_KINDS = frozenset({"preference"})
 # Hot-path Select: user_namespace is profile prefs only (060). Cross-thread
 # fact/episode/incident bleed (P0-B / A.2d) must not enter memory_hits.
 _USER_NS_HOT_PATH_KINDS = frozenset({"preference"})
+
+
+async def load_profile(
+    memory_port: MemoryPort | None,
+    *,
+    user_id: str,
+    locale: str = "ru-RU",
+) -> ProfileProjection:
+    """Read the user's profile deterministically — by key, no search, no LLM (I8, D4).
+
+    Why a separate read instead of ``recall_for_thread``: recall is a *ranked search*
+    over one ask, so it can return an unrelated fact and cannot return a fact whose text
+    does not share the ask's words. A profile slot must be found by its key, not by
+    similarity — otherwise «как меня зовут?» either misses the name or picks up a name
+    from a contract (ADR 0008: a document is not a source of the user's profile).
+
+    Why keyed ``get`` and not ``list_entries``: a namespace listing is a *recency window*
+    (newest first, capped). A name written twenty turns ago falls out of it as soon as
+    other memories accumulate, and the next turn asks «Как к тебе обращаться?» again
+    (traces 18.11–21.11). The entry key is the fact's identity, so the answer cannot
+    depend on how much else the user talked about.
+
+    A question about the user is answered from ``memory.entries``; nothing here may call
+    a model, which is why the signature has no LLM port — the invariant test pins it.
+    """
+    owner = (user_id or "").strip()
+    _ = locale  # response locale does not change which facts exist
+    if memory_port is None or not owner:
+        # No store / no user → an empty profile, never a guess from the dialog or persona.
+        agent_metrics.record_memory_recall_source(source="profile_empty")
+        return ProfileProjection(user_id=owner or "unknown")
+    namespace = user_namespace(owner)
+    # One read per slot: three keyed lookups in parallel, order preserved by gather.
+    rows = await asyncio.gather(
+        *(memory_port.get(namespace=namespace, key=profile_entry_key(slot)) for slot in PROFILE_SLOTS),
+    )
+    projection = project_profile([row for row in rows if row is not None], user_id=owner)
+    agent_metrics.record_memory_recall_source(source="profile" if projection.facts else "profile_empty")
+    logger.info(
+        "memory_recall.profile_loaded",
+        # Counts and slots only: a name is user content and stays out of logs (020).
+        fact_count=len(projection.facts),
+        slot_count=len({fact.slot for fact in projection.facts if fact.slot is not None}),
+        skipped=projection.skipped,
+        locale=locale,
+    )
+    return projection
 
 
 async def recall_for_thread(
@@ -318,6 +371,12 @@ def _graph_hit(
     confidence = max(0.0, min(1.0, float(rec.confidence)))
     if confidence < min_confidence:
         return None
+    # Origin ceiling on the graph path (ADR 0008 §3): ``quarantined`` never enters the
+    # prompt. Until the graph carried provenance there was nothing to check here; now the
+    # adapter stamps it, so the rule applies to L4 the same way it applies to medium.
+    if not OriginCeilingPolicy.allow_in_recall(rec.trust):
+        agent_metrics.record_memory_origin_ceiling(action="excluded")
+        return None
     relevance = lexical_relevance(query, text)
     if relevance <= 0.0 and kind not in _QUERY_INDEPENDENT_KINDS:
         return None
@@ -334,6 +393,10 @@ def _graph_hit(
         confidence=confidence,
         score=max(0, int(importance * 100)),
         source="graph",
+        # Provenance travels with the hit: the durable node now records trust (ADR 0008 /
+        # plan §16), so a graph fact a human confirmed may shape a rewritten ask, while an
+        # unlabelled node arrives as ``inferred`` through the record's fail-closed default.
+        trust=rec.trust,
     )
 
 
@@ -384,6 +447,9 @@ def _durable_hit_from_item(
         confidence=confidence,
         score=score,
         source="medium",
+        # Provenance travels with the hit: the Contextualizer distinguishes a confirmed
+        # fact from an extract hypothesis when deciding what may fill a rewritten ask.
+        trust=trust,
     )
 
 

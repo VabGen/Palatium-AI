@@ -10,6 +10,7 @@ from uuid import UUID
 
 from langgraph.types import Command
 
+from palatium_ai.application.orchestration.policy import shipped_policy_version
 from palatium_ai.application.orchestration.run_config import build_graph_run_config
 from palatium_ai.application.orchestration.state import AgentGraphState
 from palatium_ai.application.services.hitl_service import HitlInvalidActionError
@@ -26,6 +27,7 @@ from palatium_ai.application.services.intent_turn_helpers import (
     turn_revision,
     write_audit,
 )
+from palatium_ai.application.services.turn_state_session_repo import project_turn_state
 from palatium_ai.core.config.settings import get_settings
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.hop_timings import turn_hop_timings
@@ -48,6 +50,7 @@ if TYPE_CHECKING:
     from palatium_ai.application.services.memory_extract import MemoryExtractService
     from palatium_ai.application.services.option_synthesizer import OptionSynthesizer
     from palatium_ai.application.services.session_service import SessionService
+    from palatium_ai.domain.hitl.copy import HitlTurnRefusalCopy
     from palatium_ai.domain.hitl.interaction_policy import HitlCardPlan
     from palatium_ai.domain.memory.ports import DialogTurnStore
     from palatium_ai.domain.memory.turns import DialogTurnWindow
@@ -56,14 +59,71 @@ logger = get_logger(__name__)
 
 
 def max_quality_revisions() -> int:
-    """Config-driven HITL quality revise budget (065)."""
-    return get_settings().observability.max_quality_revisions
+    """Effective revise budget: the policy knob, capped by the deployed ceiling (065).
+
+    Two numbers used to disagree without anyone noticing: ``policy.yaml`` shipped
+    ``budgets.max_revisions: 1`` and **nothing read it**, while the live bound was
+    ``MAX_QUALITY_REVISIONS`` (default 2). An operator who set the policy number to 0 to stop
+    the Critic loop still got two revisions, and the row's ``max_llm_calls`` was exceeded by
+    two calls per revision (MASTER_PLAN §3.2.7 п.9).
+
+    Now the policy knob governs and the environment value stays a **ceiling**: the deployment's
+    ``MAX_QUALITY_REVISIONS`` (ADR 0009) is the hard limit an operator cannot raise from a data
+    file, so ``min(policy, ceiling)`` is the single number both the graph route
+    (``orchestration/nodes.py``) and the HITL resume path read. Reading ``policy`` through the
+    module (not a name imported at load) keeps the accessor patchable in tests, the same rule
+    the formatter temperature probe had to obey.
+    """
+    from palatium_ai.application.orchestration import policy
+
+    ceiling = get_settings().observability.max_quality_revisions
+    declared = policy.shipped_policy().budgets.max_revisions
+    return max(0, min(declared, ceiling))
 
 
-# Back-compat alias for tests that treat the limit as a module constant.
-_MAX_QUALITY_REVISIONS = 2  # default; prefer max_quality_revisions() at call sites
+#: Removed 2026-11-26: a module constant holding ``2`` while the effective bound is ``1`` was a
+#: third number with no reader — the same «declared, shipped, ignored» defect this accessor now
+#: closes. Keep the single reading above; a caller that needs the bound calls it.
 
 ProcessTurn = Callable[..., Awaitable[FinalizedTurn]]
+
+
+def _refusal_result(
+    *,
+    task_id: str,
+    locale: str,
+    copy: HitlTurnRefusalCopy,
+    error_code: str,
+    requires_review: bool = False,
+) -> FormatterTaskResult:
+    """A turn the user asked for and the server cannot deliver, as a typed answer (F25).
+
+    The branch used to return ``output=None`` plus an English sentence in ``error``. Three
+    carriers painted that sentence as if it were the answer: the live bubble (the client
+    renders ``result.error``), the hydrated turn (``content`` was the same string) and the
+    next turn's dialog window (the model read it as the assistant's last words).
+
+    ``error_code`` stays on the result as a *code* — logs, ``last_error`` and the repeat
+    fuse read it — but it is never prose and never the answer: the document below is.
+    """
+    return FormatterTaskResult(
+        task_id=task_id,
+        agent_role="formatter",
+        status="failure",
+        confidence=0.0,
+        requires_review=requires_review,
+        output=ContentDocument(
+            locale=locale or "und",
+            title=copy.title,
+            blocks=(
+                HeadingBlock(level=2, text=copy.heading, icon="shield"),
+                ParagraphBlock(text=copy.body),
+            ),
+            meta=DocumentMeta(confidence=0.0, requires_review=requires_review, source_refs=()),
+        ),
+        hitl_cards=(),
+        error=error_code,
+    )
 
 
 class IntentHitlFlow:
@@ -140,6 +200,9 @@ class IntentHitlFlow:
             org_id=org_id,
             is_admin=is_admin,
             attachment_ids=[chosen_file] if chosen_file is not None else None,
+            # The envelope is server-minted from the card; sanitizing it would break the
+            # machine markers the graph routes on, so this turn opts out explicitly.
+            user_typed=False,
         )
 
     async def _chosen_attachment(
@@ -236,6 +299,7 @@ class IntentHitlFlow:
         user_id: str | None = None,
         org_id: str | None = None,
         is_admin: bool = False,
+        feedback: str | None = None,
     ) -> FinalizedTurn:
         """Re-run graph with critic/human reject feedback (no new user turn)."""
         await self._session_service.assert_thread_access(
@@ -249,15 +313,15 @@ class IntentHitlFlow:
         context = dict(session.context) if session is not None and isinstance(session.context, dict) else {}
         text = await self._graph_runner.resolve_revision_user_text(thread_id=thread_id, context=context)
         if not text:
+            from palatium_ai.domain.hitl.copy import HitlCopyPolicy
+
+            locale = await self._session_response_locale(thread_id=thread_id)
             return FinalizedTurn(
-                result=FormatterTaskResult(
+                result=_refusal_result(
                     task_id=task_id,
-                    agent_role="formatter",
-                    status="failure",
-                    confidence=0.0,
-                    requires_review=False,
-                    output=None,
-                    error="Cannot revise: no stored user text for this thread",
+                    locale=locale,
+                    copy=HitlCopyPolicy.revision_source_missing(locale=locale),
+                    error_code="revision_source_missing",
                 )
             )
 
@@ -266,23 +330,31 @@ class IntentHitlFlow:
         except ValueError:
             revision_count = 0
         if revision_count >= max_quality_revisions():
+            from palatium_ai.domain.hitl.copy import HitlCopyPolicy
+
             limit = max_quality_revisions()
+            locale = await self._session_response_locale(thread_id=thread_id)
             return FinalizedTurn(
-                result=FormatterTaskResult(
+                result=_refusal_result(
                     task_id=task_id,
-                    agent_role="formatter",
-                    status="failure",
-                    confidence=0.0,
-                    requires_review=False,
-                    output=None,
-                    error=f"Quality revision limit reached ({limit})",
+                    locale=locale,
+                    copy=HitlCopyPolicy.revision_limit_reached(locale=locale, limit=limit),
+                    error_code="revision_limit_reached",
                 )
             )
 
         critic_summary = str(context.get("last_critic_summary") or "").strip()
-        feedback = critic_summary or (
-            "Human rejected the previous answer. Produce a corrected response using "
-            "dialog sources; do not claim missing source text when prior user content exists."
+        # The human's own words win over the critic: they saw the answer the critic did not.
+        # Without this channel «Переработать» re-ran the graph with no new information and
+        # produced the same answer — the live 2026-11-23 "the card gives me no choice" defect.
+        human_feedback = (feedback or "").strip()
+        feedback_text = (
+            human_feedback
+            or critic_summary
+            or (
+                "Human rejected the previous answer. Produce a corrected response using "
+                "dialog sources; do not claim missing source text when prior user content exists."
+            )
         )
         budget_key = tenant_budget_key(user_id=user_id, org_id=org_id, thread_id=thread_id)
         await self._cost_budget.assert_daily_allows_turn(tenant_key=budget_key)
@@ -303,7 +375,7 @@ class IntentHitlFlow:
             user_id=user_id,
             org_id=org_id,
             tenant_key=budget_key,
-            revision_feedback=feedback,
+            revision_feedback=feedback_text,
             exclude_trailing_user=False,
         )
         interrupted = extract_interrupt(final_state)
@@ -405,19 +477,24 @@ class IntentHitlFlow:
 
         formatted = final_state.get("formatted")
         if not isinstance(formatted, FormatterTaskResult):
+            from palatium_ai.domain.hitl.copy import HitlCopyPolicy
+
+            locale = await self._session_response_locale(thread_id=thread_id)
             return FinalizedTurn(
-                result=FormatterTaskResult(
+                result=_refusal_result(
                     task_id=task_id,
-                    agent_role="formatter",
-                    status="failure",
-                    confidence=0.0,
+                    locale=locale,
+                    copy=HitlCopyPolicy.answer_unavailable(locale=locale),
+                    error_code="formatter_output_missing",
                     requires_review=True,
-                    output=None,
-                    error="Graph resume did not produce formatted result",
                 )
             )
 
         from palatium_ai.application.orchestration import selectors as graph_selectors
+
+        # One resolution of the answer-body form for this resumed turn (C2b): the log
+        # line, the persisted payload and the caller's envelope read this value.
+        resolved_response_shape = str(graph_selectors.resolved_response_shape(final_state))
 
         formatted = await self.attach_hitl_cards(
             formatted,
@@ -425,7 +502,7 @@ class IntentHitlFlow:
             task_id=task_id,
             user_id=user_id,
             org_id=org_id,
-            response_shape=str(graph_selectors.resolved_response_shape(final_state)),
+            response_shape=resolved_response_shape,
         )
         # W7b: a resumed turn that re-answers a rejected document is a revision; a plain
         # choice resume is a new document (RevisionPolicy). One computation feeds both the
@@ -440,10 +517,10 @@ class IntentHitlFlow:
                 payload=assistant_turn_payload(
                     formatted,
                     revision=revision,
-                    response_shape=str(graph_selectors.resolved_response_shape(final_state)),
+                    response_shape=resolved_response_shape,
                 ),
             )
-        await self._graph_runner.refresh_scratchpad(thread_id=thread_id)
+        await self._graph_runner.refresh_scratchpad(thread_id=thread_id, user_id=user_id)
         pinned_locale = formatted.output.locale if formatted.output is not None else "und"
         await self._session_service.touch_session(
             thread_id=thread_id,
@@ -480,7 +557,11 @@ class IntentHitlFlow:
                 user_id=user_id,
                 org_id=org_id,
             )
-        return FinalizedTurn(result=formatted, revision=revision)
+        return FinalizedTurn(
+            result=formatted,
+            revision=revision,
+            response_shape=resolved_response_shape,
+        )
 
     async def system_deny_tool_interrupt(
         self,
@@ -589,6 +670,9 @@ class IntentHitlFlow:
                 reason=str(exc),
             )
             locale = await self._session_response_locale(thread_id=thread_id)
+            from palatium_ai.domain.hitl.copy import HitlCopyPolicy
+
+            unavailable = HitlCopyPolicy.tool_approval_unavailable(locale=locale)
             return FormatterTaskResult(
                 task_id=task_id,
                 agent_role="formatter",
@@ -597,20 +681,15 @@ class IntentHitlFlow:
                 requires_review=True,
                 output=ContentDocument(
                     locale=locale,
-                    title="Tool approval unavailable",
+                    title=unavailable.title,
                     blocks=(
-                        HeadingBlock(level=2, text="Cannot open tool approval", icon="shield"),
-                        ParagraphBlock(
-                            text=(
-                                "High-risk MCP tool call was blocked because the session "
-                                "has no org_id for manager escalation. Tool was not executed."
-                            )
-                        ),
+                        HeadingBlock(level=2, text=unavailable.heading, icon="shield"),
+                        ParagraphBlock(text=unavailable.body),
                     ),
                     meta=DocumentMeta(confidence=0.0, requires_review=True, source_refs=()),
                 ),
                 hitl_cards=(),
-                error=str(exc),
+                error="tool_approval_refused",
             )
         from palatium_ai.domain.hitl.copy import HitlCopyPolicy
 
@@ -647,7 +726,7 @@ class IntentHitlFlow:
                 task_id=task_id,
                 payload=assistant_turn_payload(result),
             )
-        await self._graph_runner.refresh_scratchpad(thread_id=thread_id)
+        await self._graph_runner.refresh_scratchpad(thread_id=thread_id, user_id=user_id)
         await self._session_service.touch_session(
             thread_id=thread_id,
             user_id=user_id,
@@ -878,10 +957,22 @@ class IntentHitlFlow:
         )
         if not synthesis.actions:
             return document, formatted, assembled
+        # A label that was only our protocol markup names no option (V1/S4): the policy
+        # drops it, and a menu left with fewer than two choices is not a choice — the turn
+        # degrades to the document it already has instead of raising from the policy.
+        usable_actions = DiscreteChoiceSynthesisPolicy.usable_actions(synthesis.actions)
+        if len(usable_actions) < 2:
+            logger.warning(
+                "hitl.option_synthesis.unusable_labels",
+                thread_id=thread_id,
+                task_id=task_id,
+                options=len(synthesis.actions),
+            )
+            return document, formatted, assembled
 
         document = DiscreteChoiceSynthesisPolicy.merge_actions_into_document(
             document,
-            synthesis.actions,
+            usable_actions,
             framing_text=synthesis.framing,
             locale=document.locale,
         )
@@ -1016,6 +1107,10 @@ class IntentHitlFlow:
                 prose_hint=document.plain_text(limit=400),
             )
             cards.append(choice)
+            # A2 shadow gate (ADR-0014): count, never act. ``plan`` is the assembled plan
+            # this turn actually minted from, so one increment per minted turn (the
+            # ``_mint_cards_for_plan`` call site is reached once per turn).
+            agent_metrics.record_hitl_choice_cards(promoted_from=plan.promoted_from)
 
         # W10.1 P2 (choice A): a file-choice clarification must preempt the quality
         # review card. Showing both at once made users confirm a draft before picking
@@ -1057,6 +1152,7 @@ class IntentHitlFlow:
         """
         from palatium_ai.domain.agents.researcher import ATTACHMENT_REFERENCE_UNRESOLVED
         from palatium_ai.domain.hitl.option_synthesis import DiscreteChoiceSynthesisPolicy
+        from palatium_ai.domain.policies.file_reference import FileReferencePolicy
 
         if file_reference != "thread_file" or execution_error != ATTACHMENT_REFERENCE_UNRESOLVED:
             return None
@@ -1067,19 +1163,17 @@ class IntentHitlFlow:
             user_id=user_id or "",
             thread_id=thread_id,
             hint_text=hint_text,
+            active_document_id=await self._active_document_id(thread_id),
         )
         if resolution.status != "ambiguous":
             # ``no_match`` means the ask named another document: offering this
             # thread's files would invite the wrong read (fail-closed, 020).
             return None
         # Evidence-first: a card is for identity ambiguity the ask *engaged*
-        # (named subset, or Continuity-kept singular/all → several_thread_files).
-        # Unknown reasons stay fail-closed without interrupting the dialog (055).
-        if resolution.reason not in {
-            "several_names_in_turn_text",
-            "several_thread_files",
-            "explicit_filename_ambiguous",
-        }:
+        # (named subset, topical subset, or Continuity-kept singular/all →
+        # several_thread_files). The set lives next to ``resolve`` so a new
+        # ambiguity reason cannot become silently uncarded (055).
+        if not FileReferencePolicy.is_file_choice(resolution):
             return None
         names = FileChoiceCardPolicy.distinct_names(resolution.candidates)
         if not FileChoiceCardPolicy.mintable(names):
@@ -1110,6 +1204,21 @@ class IntentHitlFlow:
             reason=resolution.reason,
         )
         return card, merged
+
+    async def _active_document_id(self, thread_id: str) -> UUID | None:
+        """The dialog's current document from ``TurnState`` (``None`` = unset).
+
+        Read through the single projection helper, so the card orders names by the same
+        state the rest of the turn sees. A missing or broken state is ``None``, not an
+        error: the card is still minted, just without the tie-break (055 fail-closed).
+        """
+        session = await self._session_service.get_session(thread_id=thread_id)
+        state = project_turn_state(
+            session,
+            thread_id=thread_id,
+            policy_version=shipped_policy_version(),
+        )
+        return state.active_document_id
 
     async def _session_response_locale(self, *, thread_id: str) -> str:
         """Sticky BCP-47 from session; falls back to last_user_text script signal."""

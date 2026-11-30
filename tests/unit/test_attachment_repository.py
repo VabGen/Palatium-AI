@@ -223,6 +223,33 @@ async def test_list_for_thread_binds_rls_scope_and_scopes_by_user(rls_calls: lis
     assert "user_id" in statement
 
 
+async def test_list_for_thread_order_is_total_so_a_card_cannot_reshuffle(
+    rls_calls: list[tuple[object, str]],
+) -> None:
+    """SPEC-002 §12 п.3: the resolver's last tie-break is this sequence's position.
+
+    ``created_at DESC`` alone ties on files uploaded in the same second, and Postgres may
+    then return either row first. The card would renumber itself between two identical
+    reads, so the registry orders by ``(created_at DESC, insert_seq DESC)`` — the
+    database-assigned insertion counter, which is both deterministic *and* meaningful:
+    of two files saved in the same second, the later one is the newer one.
+    """
+    factory = _SessionFactory(_Result(many=[_orm()]))
+    repository = PostgresAttachmentRepository(factory)  # type: ignore[arg-type]
+
+    await repository.list_for_thread("thread-1", user_id=_USER)
+
+    statement = str(factory.session.execute.await_args.args[0])
+    assert "ORDER BY" in statement.upper()
+    assert "created_at DESC" in statement
+    assert "attachments.insert_seq DESC" in statement, "a created_at-only order is not total"
+
+    # Pin the full clause, not just the presence of two columns: a reorder would silently
+    # invert the card (oldest first) without failing anything else.
+    order_clause = statement.upper().split("ORDER BY", 1)[1]
+    assert order_clause.index("CREATED_AT DESC") < order_clause.index("INSERT_SEQ DESC")
+
+
 async def test_create_under_upload_quota_binds_rls_scope_and_inserts_when_under_the_limit(
     rls_calls: list[tuple[object, str]],
 ) -> None:

@@ -268,6 +268,25 @@ class PlatformSkillReferenceInput(BaseModel):
     )
 
 
+class PlatformSkillSearchInput(BaseModel):
+    """Input for ``mcp:platform.skill_search`` (read; progressive-disclosure retrieval).
+
+    The level-1 catalog is a bounded prompt string. Once a skill does not fit it, the
+    selector (which reads only that string) can never reach the skill again — a silent
+    capability loss. ``skill_search`` ranks the *whole* index by the turn's ask, so the
+    catalog stays compact without deciding which skills exist (ADR-0016).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    query: str = Field(
+        min_length=1,
+        max_length=500,
+        description="The turn's ask (user words). Ranked against every skill description.",
+    )
+    limit: str = Field(default="5", max_length=2, description="Max matches (1-10) as string.")
+
+
 class PlatformSkillManageInput(BaseModel):
     """Input for ``mcp:platform.skill_manage`` (write; HITL; feature-flagged)."""
 
@@ -330,6 +349,7 @@ class PlatformReadAttachmentInput(BaseModel):
 PLATFORM_GRAPH_QUERY_SCHEMA = pinned_input_schema(PlatformGraphQueryInput)
 PLATFORM_WEB_FALLBACK_SCHEMA = pinned_input_schema(PlatformWebFallbackInput)
 PLATFORM_SKILL_REFERENCE_SCHEMA = pinned_input_schema(PlatformSkillReferenceInput)
+PLATFORM_SKILL_SEARCH_SCHEMA = pinned_input_schema(PlatformSkillSearchInput)
 PLATFORM_SKILL_MANAGE_SCHEMA = pinned_input_schema(PlatformSkillManageInput)
 PLATFORM_READ_ATTACHMENT_SCHEMA = pinned_input_schema(PlatformReadAttachmentInput)
 
@@ -348,8 +368,12 @@ class PlatformReadAttachmentOutput(BaseModel):
     total_chars: int = Field(default=0, ge=0)
     ocr_applied: bool = False
     ocr_cached: bool = False
-    ocr_engine: str = Field(default="", max_length=64)
-    extract_status: str = Field(default="", max_length=64)
+    # Optional telemetry: ``AttachmentReadResult.ocr_engine``/``extract_status`` are ``| None``,
+    # and a text-ok cache hit really has no OCR engine. Declaring them ``str`` made the frozen
+    # envelope reject every live payload (``"ocr_engine": null``), which silently unplugged the
+    # evidence measurement downstream (H0 audit T7).
+    ocr_engine: str | None = Field(default=None, max_length=64)
+    extract_status: str | None = Field(default=None, max_length=64)
     notice: str | None = None
     fenced_text: str = Field(default="", max_length=600_000)
 
@@ -361,6 +385,9 @@ class PlatformSearchKnowledgeOutput(BaseModel):
 
     hit_count: int = Field(default=0, ge=0)
     hits: tuple[dict[str, object], ...] = ()
+    #: Present only when the search returned nothing: does the scope hold any document at
+    #: all? ``None`` = the port did not probe (older callers / non-search envelopes).
+    corpus_documents: bool | None = None
 
 
 __all__ = [
@@ -377,6 +404,7 @@ __all__ = [
     "PLATFORM_SEARCH_MEMORY_SCHEMA",
     "PLATFORM_SKILL_MANAGE_SCHEMA",
     "PLATFORM_SKILL_REFERENCE_SCHEMA",
+    "PLATFORM_SKILL_SEARCH_SCHEMA",
     "PLATFORM_WEB_FALLBACK_SCHEMA",
     "PlatformExplainBeliefInput",
     "PlatformExtractTranscriptMemoriesInput",
@@ -393,5 +421,6 @@ __all__ = [
     "PlatformSearchMemoryInput",
     "PlatformSkillManageInput",
     "PlatformSkillReferenceInput",
+    "PlatformSkillSearchInput",
     "PlatformWebFallbackInput",
 ]

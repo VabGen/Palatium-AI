@@ -19,6 +19,22 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.logging.context import turn_id_var
 from palatium_ai.domain.content.content_document import ICON_NAME_SET, IconToken
 
+# The tag grammar lives in the domain: the parser, the stream boundary, the finished
+# document and a profile value read from memory all obey one rule (050/055).
+# Re-exported with ``X as X`` because the Formatter modules and their tests have always
+# imported it from here — one definition, one import surface for this package.
+# The grammar lives in ``domain/policies/hitl_markup.py``; see that module for why the
+# attribute body accepts ``>`` inside a quoted value (C14 / F12).
+from palatium_ai.domain.policies.hitl_markup import (
+    HITL_ACTION_TAG_RE as HITL_ACTION_TAG_RE,
+    HITL_CHOICE_TAG_RE as HITL_CHOICE_TAG_RE,
+    hitl_markup_hold_cut as hitl_markup_hold_cut,
+    incomplete_hitl_tail as _incomplete_hitl_tail,
+    strip_hitl_document_payload as strip_hitl_document_payload,
+    strip_hitl_markup as strip_hitl_markup,
+    strip_hitl_markup_fields as strip_hitl_markup_fields,
+)
+
 logger = get_logger(__name__)
 
 # Longest-first replacement order so composite pictographs win over single points.
@@ -69,8 +85,21 @@ _ICON_TOKEN_RE = re.compile(
     r'<icon\s+(?P<attr>name|x)\s*=\s*"(?P<name>[a-z_]+)"\s*/>',
     re.IGNORECASE,
 )
+#: One emoji *cluster*: a pictograph base, its variation selectors (VS15/VS16), ZWJ
+#: joiners, skin-tone modifiers and any bases joined after them (C5 / F8).
+#:
+#: ``U+FE0F`` and ``U+200D`` are **not** global members: the same code points are part
+#: of the letter in Malayalam (chillu), Sinhala and Devanagari (conjuncts) and a joining
+#: hint in Arabic, so a global class deleted the script's joiners and changed the answer.
+#: Here they only consume while attached to a pictograph, and a joiner left at the end of
+#: a truncated cluster dies with the cluster instead of leaking as an orphan.
+_EMOJI_BASE = "[\U0001f300-\U0001faff\U00002700-\U000027bf\U00002600-\U000026ff]"
+_EMOJI_MODIFIER = "(?:\ufe0f|\u200d|\U0001f3fb-\U0001f3ff)"
+#: Keycap sequences put VS16 and U+20E3 after an ASCII character, not a pictograph:
+#: deleting only the modifiers would leave a stray digit instead of removing one emoji.
+_KEYCAP = "[0-9#*]\ufe0f?\u20e3"
 _EMOJI_RE = re.compile(
-    "[\U0001f300-\U0001faff\U00002700-\U000027bf\U00002600-\U000026ff\U0000fe0f\U0000200d]+",
+    f"(?:{_KEYCAP}|{_EMOJI_BASE}{_EMOJI_MODIFIER}*(?:{_EMOJI_BASE}{_EMOJI_MODIFIER}*)*)",
     flags=re.UNICODE,
 )
 # Incomplete ``<icon …`` may be up to ~len('<icon name="settings"/>') chars.
@@ -101,8 +130,9 @@ def split_stream_chunk(chunk: str, tail: str) -> tuple[str, str, str]:
 
     Returns ``(preview_text, buffer_text, new_tail)``:
     - buffer: mapped emoji → ``<icon name="…"/>``; unmapped emoji removed
-    - preview: emoji removed; complete ``<icon/>`` tokens kept for FE TokenIcon
-    - tail: incomplete trailing emoji or ``<icon…`` held for the next chunk
+    - preview: emoji removed; complete ``<icon/>`` tokens kept for FE TokenIcon;
+      complete ``<hitl-*>`` tags removed (protocol syntax, never progress — V1)
+    - tail: incomplete trailing emoji, ``<icon…`` or ``<hitl-*…`` held for the next chunk
     """
     combined = f"{tail}{chunk}"
     if not combined:
@@ -114,8 +144,10 @@ def split_stream_chunk(chunk: str, tail: str) -> tuple[str, str, str]:
 
     buffer_text = _emoji_to_icon_tokens(body)
     # Preview keeps icon tokens (FE → TokenIcon); only unmapped emoji already gone.
-    preview_text = buffer_text
-    return preview_text, buffer_text, new_tail
+    # The HITL tag stays in the buffer because the parser mints ``actions[]`` from it
+    # and removes it from the text, so a preview that painted it would be replaced at
+    # ``result`` — a guaranteed visible swap (V1).
+    return strip_hitl_markup(buffer_text), buffer_text, new_tail
 
 
 def flush_stream_tail(tail: str) -> tuple[str, str]:
@@ -123,7 +155,7 @@ def flush_stream_tail(tail: str) -> tuple[str, str]:
     if not tail:
         return "", ""
     buffer_text = _emoji_to_icon_tokens(tail)
-    return buffer_text, buffer_text
+    return strip_hitl_markup(buffer_text), buffer_text
 
 
 def strip_icon_tokens(text: str) -> str:
@@ -227,7 +259,11 @@ def _split_incomplete_tail(text: str) -> tuple[str, str]:
     n = min(_MAX_EMOJI_TAIL, len(text))
     for k in range(n, 0, -1):
         suffix = text[-k:]
-        if _EMOJI_RE.fullmatch(suffix) or suffix.endswith(("\ufe0f", "\u200d")):
+        # A cluster that stops mid-modifier (``⚠`` before its VS16, or ``👨‍`` before the
+        # next base) matches here because a trailing modifier run is part of the cluster.
+        # A script joiner does not: ``ന്‍`` has no pictograph base, so it stays in the
+        # body instead of being carried and re-emitted (C5 / F8).
+        if _EMOJI_RE.fullmatch(suffix):
             return text[:-k], suffix
     return text, ""
 
@@ -251,28 +287,5 @@ def _incomplete_icon_tail(text: str) -> str | None:
         return None
     # Closed with ``>`` but not ``/>`` — malformed; do not carry forever.
     if re.search(r"(?<!/)>", fragment):
-        return None
-    return fragment
-
-
-# ───────────────────── HITL tag tail protection ─────────────────────
-
-_INCOMPLETE_HITL = re.compile(
-    r"<hitl-(?:action|choice)\b[^>]*$",
-    re.IGNORECASE,
-)
-_MAX_HITL_TAIL = 512  # hitl-choice with a long options= JSON array
-
-
-def _incomplete_hitl_tail(text: str) -> str | None:
-    """Hold a trailing incomplete ``<hitl-action/>`` / ``<hitl-choice/>`` across chunks."""
-    match = _INCOMPLETE_HITL.search(text)
-    if match is None:
-        return None
-    fragment = text[match.start() :]
-    if len(fragment) > _MAX_HITL_TAIL:
-        return None
-    # Already closed with ``>`` or ``/>`` — do not hold.
-    if re.search(r"/?>", fragment):
         return None
     return fragment

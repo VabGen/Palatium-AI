@@ -4,13 +4,14 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 
 from palatium_ai.domain.agents.text_ingestor import TextChunk
 from palatium_ai.domain.knowledge.types import IngestDocumentCommand, SearchKnowledgeQuery
 from palatium_ai.infrastructure.knowledge.postgres_knowledge_port import PostgresKnowledgePort
+from tests.support.database import schema_query
+
+_OWNER = "tests/integration/test_knowledge_postgres_search.py"
 
 
 @pytest.mark.integration()
@@ -44,22 +45,22 @@ async def test_postgres_knowledge_search_after_ingest(requires_database: str) ->
         ),
     )
     try:
-        ingest = await port.ingest_document(command)
-        assert ingest.chunk_count == 2
+        # Only "the knowledge schema is not there" may skip; an assertion or a product bug
+        # inside this block must fail the test, which is why the catch is narrowed to
+        # OperationalError/ProgrammingError and classified by SQLSTATE.
+        with schema_query(owner=_OWNER):
+            ingest = await port.ingest_document(command)
+            assert ingest.chunk_count == 2
 
-        result = await port.search_knowledge(
-            SearchKnowledgeQuery(
-                user_id=user_id,
-                query="LangGraph Harness",
-                thread_id=thread_id,
-                limit=5,
+            result = await port.search_knowledge(
+                SearchKnowledgeQuery(
+                    user_id=user_id,
+                    query="LangGraph Harness",
+                    thread_id=thread_id,
+                    limit=5,
+                )
             )
-        )
-        assert len(result.hits) >= 1
-        assert any("LangGraph" in hit.text for hit in result.hits)
-    except Exception as exc:
-        if os.environ.get("PALATIUM_STRICT_INTEGRATION") == "1":
-            raise
-        pytest.skip(f"knowledge schema unavailable: {exc}")
+            assert len(result.hits) >= 1
+            assert any("LangGraph" in hit.text for hit in result.hits)
     finally:
         await engine.dispose()

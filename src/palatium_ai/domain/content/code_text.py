@@ -13,6 +13,13 @@ client as an unreadable one-liner:
    horizontally as a single line. Partial newlines (a ``def`` line break while
    the body stays glued) must still be repaired — bailing on *any* ``\\n`` left
    comments glued to statements and CSS props spaced on one line.
+3. A *lost* escape — the provider consumed the backslash and left the letter:
+   ``def f():n    return 1``, ``</head>n<body>``, ``margin: 0;n    color: …``.
+   The snippet is one line, so the letter sits exactly where the language cannot
+   continue on the same line (``:``/``;``/``)``/``]``/``>`` before it, an
+   indentation or the next tag after it). Repaired only in the *collapsed* form
+   and only when at least two such glues agree: a single ``n`` is ordinary code
+   (``int n;``, ``<b>n</b>``, ``x = n    # note``).
 
 Repairs are structural (language + shape of the string), never phrase lists.
 Markup entities (``&lt;``/``&gt;``) stay out of scope: an HTML snippet may
@@ -35,6 +42,26 @@ _QUOTE_ENTITIES = re.compile(
 _ANY_ENTITY = re.compile(r"&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#\d{1,7}|#x[0-9a-fA-F]{1,6});")
 #: Bounded: a provider may escape twice, but never intentionally three times.
 _MAX_UNESCAPE_ROUNDS = 2
+
+#: One lost escape is ambiguous (``int n;`` is real code); two agreeing glues are not.
+_DROPPED_NEWLINE_MIN = 2
+#: ``:``/``;``/``)``/``]`` + ``n`` + indentation, a statement start or a comment.
+#: None of these can follow the delimiter on the same line: ``def f():n    x = 1``.
+_PY_DROPPED_AFTER_DELIM = re.compile(r"(?<=[:;)\]])n(?=[ \t]{2,}|[A-Za-z_#])")
+#: ``name``/``)``/``]`` + ``n`` + ``#`` — a trailing comment glued to its statement.
+_PY_DROPPED_BEFORE_COMMENT = re.compile(r"(?<=[A-Za-z0-9_)\]])n(?=#)")
+#: Comment prose + ``n`` + indentation + code: a statement cannot continue indented
+#: after a bare name on the same line, so the letter is the lost break.
+_PY_DROPPED_PROSE = re.compile(r"(?<=[^\s])n(?=[ \t]{2,}[A-Za-z_])")
+#: ``>`` + ``n`` + the next tag (``</head>n<body>``, ``</title>n    <style>``).
+_MARKUP_DROPPED_LINE = re.compile(r"(?<=>)n(?=<|[ \t]{2,}<)")
+#: ``>`` + ``n`` + indentation — the break that opens an indented block
+#: (``<style>n        body {``); the same shape closes it one letter over (CSS).
+_MARKUP_DROPPED_AFTER_TAG = re.compile(r"(?<=>)n(?=[ \t]{2,})")
+#: ``;``/``{``/``}``/``*``/``/`` + ``n`` + indentation or a closing brace (CSS).
+_BRACE_DROPPED_LINE = re.compile(r"(?<=[;{}*/])n(?=[ \t]{2,}|})")
+#: Indented closing brace on the same line as its last declaration.
+_CLOSING_BRACE = re.compile(r"(?P<before>[^\s])(?P<indent>[ \t]+)\}")
 
 #: Literal backslash-n / backslash-t that survived double JSON escaping.
 _LITERAL_ESCAPES = re.compile(r"\\([ntr])")
@@ -126,6 +153,43 @@ def _expand_literal_escapes(content: str) -> str:
     return _LITERAL_INDENT_ESCAPES.sub(lambda m: "\n" + m.group(1), content)
 
 
+def _dropped_newline_patterns(lang: str, content: str) -> tuple[re.Pattern[str], ...]:
+    """Patterns that turn a lost-escape ``n`` back into a line break for ``lang``.
+
+    Only forms the language cannot produce on one line take part, and markup is
+    recognised by its own ``>…<`` adjacency rather than by a phrase list.
+    """
+    if lang in _MARKUP_LANGS or (lang == "text" and content.lstrip().startswith("<!")):
+        return (_MARKUP_DROPPED_LINE, _MARKUP_DROPPED_AFTER_TAG, _BRACE_DROPPED_LINE)
+    if lang in {"css", "scss", "less"}:
+        return (_BRACE_DROPPED_LINE,)
+    if lang in {"python", "py", "python3"}:
+        return (_PY_DROPPED_AFTER_DELIM, _PY_DROPPED_BEFORE_COMMENT, _PY_DROPPED_PROSE)
+    if lang in {"javascript", "js", "typescript", "ts", "java", "c", "cpp", "go", "rust"}:
+        return (_BRACE_DROPPED_LINE,)
+    return ()
+
+
+def _repair_dropped_newlines(content: str, *, lang: str) -> str:
+    """Restore line breaks a provider wrote as a bare letter (its escape lost the slash).
+
+    Runs only while the snippet is still one line: once any real newline exists the
+    provider already produced structure, and a lone letter is more likely authored
+    code than a slip. Two agreeing glues are required for the same reason.
+    """
+    if "\n" in content:
+        return content
+    patterns = _dropped_newline_patterns(lang, content)
+    if not patterns:
+        return content
+    if sum(len(pattern.findall(content)) for pattern in patterns) < _DROPPED_NEWLINE_MIN:
+        return content
+    result = content
+    for pattern in patterns:
+        result = pattern.sub("\n", result)
+    return result
+
+
 def _soft_break_markup(content: str) -> str:
     """Insert newlines between adjacent tags; also unminify CSS declaration runs."""
     if "<" not in content and "{" not in content:
@@ -133,7 +197,9 @@ def _soft_break_markup(content: str) -> str:
     result = content
     # Always split ``><`` — safe with other newlines; idempotent when already broken.
     if "<" in result:
-        result = re.sub(r">\s*<", ">\n<", result)
+        # Lookahead instead of consuming the gap: the provider's own indentation of
+        # the following tag survives, and ``>\\n<`` (already broken) is left alone.
+        result = re.sub(r">(?=[ \t]*<)", ">\n", result)
     return _soft_break_css_runs(result)
 
 
@@ -147,7 +213,8 @@ def _soft_break_css_runs(content: str) -> str:
             return line
         out = re.sub(r"\{\s+", "{\n  ", line)
         out = _STMT_SEMI.sub(";\n  ", out)
-        return re.sub(r"[ \t]+\}", "\n}", out)
+        # Keep the closing brace's own indentation: the break goes *before* it.
+        return _CLOSING_BRACE.sub(lambda m: f"\n{m.group('indent')}}}", out)
 
     return "\n".join(_line(line) for line in content.split("\n"))
 
@@ -214,6 +281,9 @@ def normalize_code_content(content: str, *, language: str = "text") -> str:
     result = normalize_code_entities(content)
     result = _expand_literal_escapes(result)
     lang = (language or "text").strip().lower()
+    # A lost escape is only readable as a break while the snippet is still one line;
+    # the soft-break passes below then have the same shape they always see.
+    result = _repair_dropped_newlines(result, lang=lang)
     if lang in _MARKUP_LANGS or (lang == "text" and result.lstrip().startswith("<!")):
         result = _soft_break_markup(result)
     elif lang in {"css", "scss", "less"}:

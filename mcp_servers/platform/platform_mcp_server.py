@@ -23,6 +23,7 @@ from palatium_ai.domain.mcp.platform_schemas import (
     PLATFORM_SEARCH_MEMORY_SCHEMA,
     PLATFORM_SKILL_MANAGE_SCHEMA,
     PLATFORM_SKILL_REFERENCE_SCHEMA,
+    PLATFORM_SKILL_SEARCH_SCHEMA,
     PLATFORM_WEB_FALLBACK_SCHEMA,
 )
 
@@ -214,6 +215,10 @@ def skill_reference(name: str) -> dict[str, object]:
     return _refuse_execution(name=name)
 
 
+def skill_search(query: str, limit: str = "5") -> dict[str, object]:
+    return _refuse_execution(query=query, limit=limit)
+
+
 def skill_manage(
     action: str,
     skill_name: str,
@@ -324,6 +329,14 @@ register_pinned_tool(
     name="skill_reference",
     description=("Load procedural skill reference.md (or SKILL body) by catalog name (read)."),
     input_schema=PLATFORM_SKILL_REFERENCE_SCHEMA,
+    read_only=True,
+)
+register_pinned_tool(
+    mcp,
+    fn=skill_search,
+    name="skill_search",
+    description=("Rank all procedural skills by the ask; returns names + descriptions only (read)."),
+    input_schema=PLATFORM_SKILL_SEARCH_SCHEMA,
     read_only=True,
 )
 register_pinned_tool(

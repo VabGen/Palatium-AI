@@ -30,6 +30,7 @@ from palatium_ai.domain.mcp.platform_schemas import (
     PLATFORM_SEARCH_MEMORY_SCHEMA,
     PLATFORM_SKILL_MANAGE_SCHEMA,
     PLATFORM_SKILL_REFERENCE_SCHEMA,
+    PLATFORM_SKILL_SEARCH_SCHEMA,
     PLATFORM_WEB_FALLBACK_SCHEMA,
 )
 from palatium_ai.domain.mcp.tool_policy import (
@@ -93,6 +94,7 @@ def platform_stub() -> object:
         ("platform_stub", "memory_verify", PLATFORM_MEMORY_VERIFY_SCHEMA),
         ("platform_stub", "graph_query", PLATFORM_GRAPH_QUERY_SCHEMA),
         ("platform_stub", "skill_reference", PLATFORM_SKILL_REFERENCE_SCHEMA),
+        ("platform_stub", "skill_search", PLATFORM_SKILL_SEARCH_SCHEMA),
         ("platform_stub", "skill_manage", PLATFORM_SKILL_MANAGE_SCHEMA),
         ("platform_stub", "web_fallback", PLATFORM_WEB_FALLBACK_SCHEMA),
     ),
@@ -127,6 +129,7 @@ async def test_stub_registered_schema_matches_domain_pin(
         ("platform", "memory_verify", PLATFORM_MEMORY_VERIFY_SCHEMA, "write"),
         ("platform", "graph_query", PLATFORM_GRAPH_QUERY_SCHEMA, "read"),
         ("platform", "skill_reference", PLATFORM_SKILL_REFERENCE_SCHEMA, "read"),
+        ("platform", "skill_search", PLATFORM_SKILL_SEARCH_SCHEMA, "read"),
         ("platform", "skill_manage", PLATFORM_SKILL_MANAGE_SCHEMA, "write"),
         ("platform", "web_fallback", PLATFORM_WEB_FALLBACK_SCHEMA, "read"),
     ),

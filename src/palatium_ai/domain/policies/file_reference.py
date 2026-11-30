@@ -16,10 +16,11 @@ guesses (020 fail-closed).
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Final, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from palatium_ai.domain.attachments.policies import supported_document_extensions
 from palatium_ai.domain.policies.types import (
@@ -65,6 +66,8 @@ _MIN_SINGLE_CONTENT_TOKEN_CHARS = 5
 _MIN_CONTENT_PROBE_CHARS = 7
 #: Cap on derived/OCR preview kept on a candidate (065 budget; identity only).
 _MAX_SEARCH_TEXT_CHARS = 4_000
+#: Seconds per day for the recency tie-break (no dependency on a date library).
+_SECONDS_PER_DAY = 86_400.0
 #: Punctuation stripped from a word before it is read as a document name.
 _TOKEN_TRIM = ".,;:!?()[]{}«»\"'"  # noqa: S105 — punctuation set, not a credential (017)
 #: Closed morphological set of the *document-role* noun (ru/en). When the user
@@ -202,6 +205,79 @@ class FileRefCandidate(BaseModel):
     #: Optional derived/OCR preview for topical asks («файл про иван-чай») when the
     #: filename itself does not carry the topic. Empty = name-only matching.
     search_text: str = Field(default="", max_length=_MAX_SEARCH_TEXT_CHARS)
+    #: Registry timestamp; only the ranking tie-break reads it (never identity).
+    created_at: datetime | None = None
+
+
+class ResolverWeights(BaseModel):
+    """How strongly each independent piece of evidence speaks for *this* candidate."""
+
+    model_config = {"frozen": True}
+
+    #: The ask carries the candidate's full name — the only conclusive evidence.
+    name_exact: float = Field(ge=0.0, le=1.0)
+    #: Share of the name's substantive tokens the ask carries ("заявка" for
+    #: "заявка_сведения_СЭД.docx"): suggestive, never conclusive.
+    name_token_overlap: float = Field(ge=0.0, le=1.0)
+    #: The file is the dialog's active document — convenience, not proof (055).
+    active_document: float = Field(ge=0.0, le=1.0)
+
+
+class ResolverConfig(BaseModel):
+    """Ranking policy for thread-file candidates (``policy.yaml`` → ``resolver``).
+
+    Ranking never decides identity: ``status`` / ``reason`` / ``attachment_id`` still
+    come from the structural rules in :meth:`FileReferencePolicy.resolve`. Scores only
+    order the names on a file-choice card and feed ``score_top`` / ``score_margin``
+    telemetry, so a near-tie is visible instead of looking like a confident pick.
+    """
+
+    model_config = {"frozen": True}
+
+    weights: ResolverWeights
+    #: Evidence floor for a candidate to be shown first. It never resolves an
+    #: ``ambiguous`` set — the card still asks the user (055).
+    match_threshold: float = Field(ge=0.0, le=1.0)
+    #: Score gap under which the leader is reported as a near-tie.
+    ambiguity_margin: float = Field(ge=0.0, le=1.0)
+    #: Age in days at which recency reaches zero (ordering tie-break only).
+    recency_decay_days: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _convenience_never_decides(self) -> ResolverConfig:
+        """Fail closed on a table that would let a default pick outrank a name (055)."""
+        if self.weights.active_document >= self.match_threshold:
+            msg = (
+                "resolver: weights.active_document must stay below match_threshold — "
+                "the active document is a convenience, not evidence that the user named it"
+            )
+            raise ValueError(msg)
+        if self.match_threshold > self.weights.name_exact:
+            msg = "resolver: match_threshold cannot exceed weights.name_exact — an exact name must always clear it"
+            raise ValueError(msg)
+        if self.ambiguity_margin > self.weights.name_exact - self.weights.name_token_overlap:
+            msg = (
+                "resolver: ambiguity_margin cannot exceed the gap between name_exact and "
+                "name_token_overlap — every exact-vs-partial pair would read as a near-tie"
+            )
+            raise ValueError(msg)
+        return self
+
+
+class CandidateScore(BaseModel):
+    """One candidate's evidence breakdown (``score`` = strongest single component)."""
+
+    model_config = {"frozen": True}
+
+    attachment_id: UUID
+    filename: str = Field(min_length=1, max_length=255)
+    #: ``max()`` of the components: two weak signals must never add up into a win.
+    score: float = Field(ge=0.0, le=1.0)
+    name_exact: float = Field(ge=0.0, le=1.0)
+    name_overlap: float = Field(ge=0.0, le=1.0)
+    active_document: float = Field(ge=0.0, le=1.0)
+    #: ``1 - age / recency_decay_days``; tie-break only, never part of ``score``.
+    recency: float = Field(ge=0.0, le=1.0)
 
 
 class FileReferenceResolution(BaseModel):
@@ -226,6 +302,27 @@ class FileReferenceResolution(BaseModel):
     reason: str = Field(min_length=1, max_length=128)
 
 
+#: Ambiguity reasons whose candidates the user can answer *by picking one*.
+#:
+#: One closed set, owned here: the card builder must offer a choice exactly when the
+#: resolver says "several referents", never on ``no_match`` / ``names_foreign_document``
+#: (offering this thread's files there would invite the wrong read, 020). Keeping the
+#: list next to ``resolve`` is what makes the two drift-proof: a new ambiguity reason
+#: is invisible to the card unless it is added here on purpose.
+AMBIGUOUS_CHOICE_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        # Matched *subset* of names found in the ask («перечитай Скан»).
+        "several_names_in_turn_text",
+        # Matched *subset* by derived/OCR text («файл про иван-чай» with two topical hits).
+        "several_content_matches",
+        # The ask engaged no name at all: every readable thread file is a candidate.
+        "several_thread_files",
+        # The picked/asked name exists in several rows (re-uploads of one name).
+        "explicit_filename_ambiguous",
+    }
+)
+
+
 class FileReferencePolicy:
     """Pure resolver: candidates + turn text → resolved id or typed refusal."""
 
@@ -235,6 +332,9 @@ class FileReferencePolicy:
         *,
         hint_text: str = "",
         filename: str = "",
+        active_document_id: UUID | None = None,
+        cfg: ResolverConfig | None = None,
+        now: datetime | None = None,
     ) -> FileReferenceResolution:
         """Resolve the referent of a thread-file ask.
 
@@ -244,11 +344,18 @@ class FileReferencePolicy:
             3. the only thread candidate;
             otherwise ``ambiguous`` (several referents) or ``no_match``.
 
+        ``cfg`` only *orders* the names an ``ambiguous`` outcome carries (card order,
+        telemetry); it never decides which file wins (055 — identity stays structural).
+
         ``hint_text`` MUST be user-authored (the current ask, or previous *user*
         turns). Assistant prose is not evidence of a file reference: it names
         words like «обращение» in normal sentences, which would resolve to an
         unrelated thread file (``Обращение.docx``) and be read as if the user
         had asked for it (055/020).
+
+        ``now`` is the clock for the recency tie-break (default: wall clock). Tests and
+        replays pass a fixed instant so a card order never depends on the day the suite
+        runs; it is *only* a tie-break input, never identity (055).
         """
         scoped = list(candidates)
         names = tuple(item.filename for item in scoped)
@@ -265,7 +372,14 @@ class FileReferencePolicy:
             multi_reason="several_names_in_turn_text",
         )
         if by_name is not None:
-            return by_name
+            return _with_ranked_candidates(
+                by_name,
+                scoped,
+                cfg=cfg,
+                hint_text=hint_text,
+                active_document_id=active_document_id,
+                now=now,
+            )
 
         # Topical ask against derived/OCR text («файл про иван-чай» → ht_1-5.webp):
         # only when the ask structurally engages a file identity (doc-role) *and*
@@ -279,7 +393,14 @@ class FileReferencePolicy:
                 multi_reason="several_content_matches",
             )
             if by_content is not None:
-                return by_content
+                return _with_ranked_candidates(
+                    by_content,
+                    scoped,
+                    cfg=cfg,
+                    hint_text=hint_text,
+                    active_document_id=active_document_id,
+                    now=now,
+                )
 
         if _names_foreign_document(scoped, hint_text=hint_text):
             # The ask named a document the dialog does not hold: reading the dialog's
@@ -294,7 +415,30 @@ class FileReferencePolicy:
 
         if len(scoped) == 1:
             return _resolved(scoped[0], reason="single_thread_file")
-        return FileReferenceResolution(status="ambiguous", candidates=names, reason="several_thread_files")
+        return FileReferenceResolution(
+            status="ambiguous",
+            candidates=_ranked_names(
+                names,
+                scoped,
+                cfg=cfg,
+                hint_text=hint_text,
+                active_document_id=active_document_id,
+                now=now,
+            ),
+            reason="several_thread_files",
+        )
+
+    @staticmethod
+    def is_file_choice(resolution: FileReferenceResolution) -> bool:
+        """True when the refusal is a *choice* the user can answer by picking a file.
+
+        The card offers ``resolution.candidates`` as buttons; that is only honest when
+        the resolver itself said "several referents" (``AMBIGUOUS_CHOICE_REASONS``).
+        ``no_match`` / ``names_foreign_document`` stay fail-closed: there the ask named
+        a document this thread does not hold, and a card of thread files would invite
+        the wrong read (020).
+        """
+        return resolution.status == "ambiguous" and resolution.reason in AMBIGUOUS_CHOICE_REASONS
 
     @staticmethod
     def resolve_all(candidates: Sequence[FileRefCandidate]) -> FileReferenceResolution:
@@ -509,6 +653,163 @@ class FileReferencePolicy:
         if not haystack:
             return False
         return any(word in _DOC_ROLE_TOKENS or _token_extends_doc_role(word) for word in _name_words(haystack))
+
+
+def score_candidates(
+    candidates: Sequence[FileRefCandidate],
+    *,
+    cfg: ResolverConfig,
+    mention: str = "",
+    active_document_id: UUID | None = None,
+    now: datetime | None = None,
+) -> tuple[CandidateScore, ...]:
+    """Rank candidates by evidence strength — deterministic, no I/O, no LLM.
+
+    ``mention`` MUST be user-authored text (the ask, or previous *user* turns): the
+    same rule as ``resolve(hint_text=...)``, because a name that appears in assistant
+    prose is not evidence that the user meant that file (055).
+
+    Ordering is ``score`` desc, then recency desc, then **registry position** — the index
+    the candidate arrived in (``list_for_thread`` yields newest first). The last key makes
+    the order total, so a card never reshuffles between identical turns, and a tie never
+    re-alphabetises the user's list into an order the dialog never had (SPEC-002 §12 п.3).
+    ``casefold`` is deliberately *not* the tie-break: it has no stable total order across
+    scripts, and it silently disagrees with what the upload list shows.
+    """
+    moment = now or datetime.now(UTC)
+    scored = [
+        _score_candidate(
+            candidate,
+            cfg=cfg,
+            mention=mention,
+            active_document_id=active_document_id,
+            now=moment,
+        )
+        for candidate in candidates
+    ]
+    return _ordered(scored)
+
+
+def _ordered(scores: list[CandidateScore]) -> tuple[CandidateScore, ...]:
+    """Sort by evidence, then recency, then the position the candidate came in.
+
+    ``enumerate`` is what keeps the tail total: two rows can share ``score`` and
+    ``recency`` (files uploaded in the same second score identically), and the registry
+    index is the only key that reflects the order the user actually sees in the thread.
+    """
+    ranked = sorted(
+        enumerate(scores),
+        key=lambda item: (-item[1].score, -item[1].recency, item[0]),
+    )
+    return tuple(score for _, score in ranked)
+
+
+def ranking_summary(scores: Sequence[CandidateScore]) -> tuple[float, float | None]:
+    """``(score_top, score_margin)`` for telemetry; margin is ``None`` under two rows.
+
+    One candidate has no margin to report — emitting ``0.0`` there would read as a tie
+    in every dashboard that plots the field.
+    """
+    if not scores:
+        return 0.0, None
+    top = round(scores[0].score, 6)
+    if len(scores) < 2:
+        return top, None
+    return top, round(top - scores[1].score, 6)
+
+
+def _score_candidate(
+    candidate: FileRefCandidate,
+    *,
+    cfg: ResolverConfig,
+    mention: str,
+    active_document_id: UUID | None,
+    now: datetime,
+) -> CandidateScore:
+    haystack = _normalize_text(mention[:_HINT_SCAN_CHARS])
+    stem = _normalize_text(_strip_extension(candidate.filename))
+    name_exact = cfg.weights.name_exact if stem and _occurs_as_bounded_token(haystack, stem) else 0.0
+    name_overlap = cfg.weights.name_token_overlap * _name_token_overlap(
+        candidate.filename,
+        haystack_words=_name_words(haystack),
+    )
+    active_document = (
+        cfg.weights.active_document if active_document_id is not None and active_document_id == candidate.attachment_id else 0.0
+    )
+    return CandidateScore(
+        attachment_id=candidate.attachment_id,
+        filename=candidate.filename,
+        score=min(1.0, max(name_exact, name_overlap, active_document)),
+        name_exact=name_exact,
+        name_overlap=name_overlap,
+        active_document=active_document,
+        recency=_recency_factor(candidate.created_at, now=now, decay_days=cfg.recency_decay_days),
+    )
+
+
+def _name_token_overlap(filename: str, *, haystack_words: Sequence[str]) -> float:
+    """Share of the name's substantive tokens the ask carries, in ``[0, 1]``."""
+    tokens = [word for word in _name_words(_strip_extension(filename)) if _run_word_is_substantive(word)]
+    if not tokens:
+        return 0.0
+    present = sum(1 for token in tokens if token in haystack_words)
+    return present / len(tokens)
+
+
+def _recency_factor(created_at: datetime | None, *, now: datetime, decay_days: int) -> float:
+    """Linear decay to zero at ``decay_days``; a row without a timestamp scores 0."""
+    if created_at is None:
+        return 0.0
+    created = created_at if created_at.tzinfo is not None else created_at.replace(tzinfo=UTC)
+    age_days = max(0.0, (now - created).total_seconds() / _SECONDS_PER_DAY)
+    return max(0.0, min(1.0, 1.0 - age_days / float(decay_days)))
+
+
+def _ranked_names(
+    names: Sequence[str],
+    candidates: Sequence[FileRefCandidate],
+    *,
+    cfg: ResolverConfig | None,
+    hint_text: str,
+    active_document_id: UUID | None,
+    now: datetime | None = None,
+) -> tuple[str, ...]:
+    """Order the names a refusal/card shows; identity is already decided elsewhere."""
+    if cfg is None or len(names) < 2:
+        return tuple(names)
+    by_name = {item.filename: item for item in candidates}
+    scored = score_candidates(
+        [by_name[name] for name in dict.fromkeys(names) if name in by_name],
+        cfg=cfg,
+        mention=hint_text,
+        active_document_id=active_document_id,
+        now=now,
+    )
+    rank = {item.filename: index for index, item in enumerate(scored)}
+    return tuple(sorted(names, key=lambda name: (rank.get(name, len(rank)), name.casefold())))
+
+
+def _with_ranked_candidates(
+    resolution: FileReferenceResolution,
+    candidates: Sequence[FileRefCandidate],
+    *,
+    cfg: ResolverConfig | None,
+    hint_text: str,
+    active_document_id: UUID | None,
+    now: datetime | None = None,
+) -> FileReferenceResolution:
+    """Reorder an ``ambiguous`` resolution's names; any other status passes through."""
+    if resolution.status != "ambiguous":
+        return resolution
+    ranked = _ranked_names(
+        resolution.candidates,
+        candidates,
+        cfg=cfg,
+        hint_text=hint_text,
+        active_document_id=active_document_id,
+        now=now,
+    )
+    return resolution.model_copy(update={"candidates": ranked})
 
 
 def _resolved(candidate: FileRefCandidate, *, reason: str) -> FileReferenceResolution:
@@ -902,8 +1203,14 @@ def _normalize_text(text: str) -> str:
 
 
 __all__ = [
+    "AMBIGUOUS_CHOICE_REASONS",
+    "CandidateScore",
     "FileRefCandidate",
     "FileReferencePolicy",
     "FileReferenceResolution",
     "FileReferenceStatus",
+    "ResolverConfig",
+    "ResolverWeights",
+    "ranking_summary",
+    "score_candidates",
 ]

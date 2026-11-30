@@ -4,7 +4,20 @@
     "beforeShellExecution": [
       {
         "command": "uv run --no-project python .cursor/hooks/deny-dangerous-shell.py",
+        "matcher": ".*",
         "failClosed": false,
+        "timeout": 15
+      },
+      {
+        "command": "uv run --no-project python .cursor/hooks/gate_commit.py",
+        "matcher": "\\bgit\\b.*\\b(?:commit|push|reset)\\b",
+        "failClosed": false,
+        "timeout": 20
+      },
+      {
+        "command": "uv run --no-project python .cursor/hooks/db-write-guard.py",
+        "matcher": "(?i)\\b(alembic|psql|createdb|dropdb|pg_restore)\\b",
+        "failClosed": true,
         "timeout": 15
       }
     ],
@@ -16,12 +29,31 @@
         "timeout": 10
       }
     ],
+    "beforeReadFile": [
+      {
+        "command": "uv run --no-project python .cursor/hooks/read_secret_scan.py",
+        "matcher": ".*",
+        "failClosed": false,
+        "timeout": 10
+      }
+    ],
     "afterFileEdit": [
-      { "command": ".cursor/hooks/secret-scan.sh", "timeout": 10 },
-      { "command": ".cursor/hooks/python-quality-gate.sh", "timeout": 30 }
+      {
+        "command": "uv run --no-project python .cursor/hooks/secret_scan_after_edit.py",
+        "matcher": ".*",
+        "timeout": 10
+      },
+      {
+        "command": "uv run --no-project python .cursor/hooks/python_quality_gate.py",
+        "matcher": ".*",
+        "timeout": 60
+      }
     ],
     "stop": [
-      { "command": ".cursor/hooks/session-audit-log.sh", "timeout": 10 }
+      {
+        "command": "uv run --no-project python .cursor/hooks/session_audit.py",
+        "timeout": 10
+      }
     ]
   }
 }

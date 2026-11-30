@@ -30,10 +30,13 @@ def test_required_blocks_prior_skip_when_adaptive_on() -> None:
     assert GroundingPolicy.allows_prior_grounded_skip(enabled=False, grounding="required") is True
 
 
-def test_required_blocks_sticky_rehydrate_when_adaptive_on() -> None:
-    assert GroundingPolicy.allows_sticky_attachment_rehydrate(enabled=True, grounding="required") is False
-    assert GroundingPolicy.allows_sticky_attachment_rehydrate(enabled=True, grounding="optional") is True
-    assert GroundingPolicy.allows_sticky_attachment_rehydrate(enabled=False, grounding="required") is True
+def test_required_grounding_no_longer_gates_the_reread() -> None:
+    """I6 / SPEC-002 §4: the skip gate is deleted, not disabled behind a flag.
+
+    Keeping the method (and only changing its call site) would leave a ready-made way
+    to bring the defect back; the invariant test pins the same absence by source scan.
+    """
+    assert not hasattr(GroundingPolicy, "allows_sticky_attachment_rehydrate")
 
 
 def test_clarification_embeds_file_query() -> None:
@@ -50,3 +53,35 @@ def test_clarification_embeds_sales_query_snippet() -> None:
     assert "облачный" in text or "короб" in text
     assert "нет данных" in text.lower()
     assert text != GroundingPolicy.required_empty_clarification(None)
+
+
+def test_empty_corpus_clarification_names_no_scope_ids_or_payload_fields() -> None:
+    """The sentence may quote the user's own words and nothing else (plan 4).
+
+    A clarification is user-facing prose: ids (user/thread/project/document/org), tool
+    names and payload keys describe the plumbing, not the user's corpus. Digits are
+    banned too — any number here would be a corpus size by another name.
+    """
+    text = GroundingPolicy.empty_corpus_clarification("Что сказано в регламенте?")
+    assert "базе знаний пока нет ни одного документа" in text
+    assert "Что сказано в регламенте?" in text  # the user's own words are allowed
+    for forbidden in (
+        "user_id",
+        "thread_id",
+        "project_id",
+        "document_id",
+        "org_id",
+        "corpus_documents",
+        "hit_count",
+        "search_knowledge",
+        "mcp",
+        "knowledge.",
+    ):
+        assert forbidden not in text
+    assert not any(ch.isdigit() for ch in text)
+
+
+def test_empty_corpus_clarification_works_without_a_query() -> None:
+    text = GroundingPolicy.empty_corpus_clarification(None)
+    assert "ни одного документа" in text
+    assert "«»" not in text

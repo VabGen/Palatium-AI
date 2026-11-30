@@ -12,6 +12,11 @@ amount to a PII row that is never reclaimed.
 This is SQL semantics (``ON CONFLICT DO UPDATE`` against the existing row), so it can only be
 verified against a real Postgres: a fake session would assert the shape of a statement, not
 what the database does with it (075).
+
+The same conflict branch now also keeps ``trust`` monotone (ADR 0008): a ``verified`` row is
+never demoted by a plain re-save or an ``inferred`` one, promotion still needs the explicit
+axis, and a verified window can only grow. Four tests below pin those outcomes: the sliding
+and short clocks, a blocked demotion (with its counter), and an explicit promotion.
 """
 
 from __future__ import annotations
@@ -25,6 +30,9 @@ import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from palatium_ai.core.observability.metrics import agent_metrics
+from palatium_ai.domain.memory.types import resolve_memory_trust
+from palatium_ai.domain.policies.retention import RetentionPolicy
 from palatium_ai.infrastructure.database.models.memory_entry import MemoryEntryORM
 from palatium_ai.infrastructure.database.rls import set_rls_user_scope
 from palatium_ai.infrastructure.memory.postgres_memory_port import PostgresMemoryPort
@@ -40,14 +48,25 @@ _SEEDED_AGE_DAYS = 30
 _SEEDED_DEADLINE_DAYS = 1
 
 
-def _seeded_row(user_id: str, key: str, *, text: str, contains_pii: bool, expires_at: datetime) -> MemoryEntryORM:
+def _seeded_row(
+    user_id: str,
+    key: str,
+    *,
+    text: str,
+    contains_pii: bool,
+    expires_at: datetime,
+    trust: str | None = None,
+) -> MemoryEntryORM:
     created_at = datetime.now(UTC) - timedelta(days=_SEEDED_AGE_DAYS)
+    value: dict[str, object] = {"kind": "fact", "text": text, "contains_pii": contains_pii, "confidence": 0.9}
+    if trust is not None:
+        value["trust"] = trust
     return MemoryEntryORM(
         user_id=user_id,
         namespace=f"user/{user_id}",
         entry_key=key,
         memory_type="fact",
-        value={"kind": "fact", "text": text, "contains_pii": contains_pii, "confidence": 0.9},
+        value=value,
         search_text=text,
         importance=0.9,
         contains_pii=contains_pii,
@@ -119,8 +138,46 @@ async def test_pii_rewrite_does_not_extend_the_deadline_nor_clear_the_flag(requi
 
 
 @pytest.mark.asyncio()
-async def test_non_pii_rewrite_keeps_the_sliding_window(requires_database: str) -> None:
-    """The invariant is narrow on purpose: activity still refreshes medium/episode retention."""
+async def test_verified_rewrite_slides_the_window(requires_database: str) -> None:
+    """A human-confirmed fact is refreshed by activity; the window is policy's, not the seed's."""
+    engine = create_async_engine(requires_database)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    port = PostgresMemoryPort(session_factory)
+    user_id = f"retention-{uuid4().hex[:12]}"
+    key = "preference"
+    deadline = datetime.now(UTC) + timedelta(days=_SEEDED_DEADLINE_DAYS)
+
+    try:
+        await _seed(
+            session_factory, user_id, _seeded_row(user_id, key, text="Prefers tables", contains_pii=False, expires_at=deadline)
+        )
+        written_floor = datetime.now(UTC)
+        await port.put(
+            namespace=("user", user_id),
+            key=key,
+            # ``verified`` is the axis that allows the window to slide (HITL-approved fact).
+            value={"kind": "preference", "text": "Prefers tables for agendas", "confidence": 0.9, "trust": "verified"},
+        )
+        written_ceiling = datetime.now(UTC)
+        row = await _reload(session_factory, user_id, key)
+        window_days = RetentionPolicy.memory_ttl_days(memory_type="preference", contains_pii=False, trust="verified")
+        assert row.contains_pii is False
+        assert row.expires_at is not None
+        assert resolve_memory_trust(row.value) == "verified", "an explicit verified write must stay verified"
+        # GREATEST(old, new): never earlier than the seeded deadline...
+        assert row.expires_at > deadline, "verified rows are supposed to slide with activity (060 medium window)"
+        # ...and exactly one policy window from the write, compared with bounds rather than
+        # to a single instant so the assert cannot flake on clock granularity.
+        assert row.expires_at >= written_floor + timedelta(days=window_days)
+        assert row.expires_at <= written_ceiling + timedelta(days=window_days)
+    finally:
+        await _purge(engine, user_id)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio()
+async def test_inferred_rewrite_keeps_the_short_clock(requires_database: str) -> None:
+    """An unconfirmed fact never buys more life: ``LEAST(old, new)`` leaves the deadline."""
     engine = create_async_engine(requires_database)
     session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     port = PostgresMemoryPort(session_factory)
@@ -135,12 +192,84 @@ async def test_non_pii_rewrite_keeps_the_sliding_window(requires_database: str) 
         await port.put(
             namespace=("user", user_id),
             key=key,
+            value={"kind": "preference", "text": "Prefers tables for agendas", "confidence": 0.9, "trust": "inferred"},
+        )
+        row = await _reload(session_factory, user_id, key)
+        assert resolve_memory_trust(row.value) == "inferred"
+        # The exact LEAST(existing, incoming) outcome: the seeded instant, unchanged.
+        assert row.expires_at == deadline, "an inferred re-save pushed the deadline out"
+    finally:
+        await _purge(engine, user_id)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio()
+async def test_a_plain_resave_does_not_demote_a_verified_row(requires_database: str) -> None:
+    """ADR 0008: the write lands, the provenance does not fall back to ``inferred``."""
+    engine = create_async_engine(requires_database)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    port = PostgresMemoryPort(session_factory)
+    user_id = f"retention-{uuid4().hex[:12]}"
+    key = "preference"
+    deadline = datetime.now(UTC) + timedelta(days=_SEEDED_DEADLINE_DAYS)
+
+    try:
+        await _seed(
+            session_factory,
+            user_id,
+            _seeded_row(
+                user_id,
+                key,
+                text="Prefers tables",
+                contains_pii=False,
+                expires_at=deadline,
+                trust="verified",
+            ),
+        )
+        before_blocked = agent_metrics.memory_trust_downgrade_blocked_count()
+        # Same fact, re-saved by a path that carries no stamp at all (extract retry).
+        await port.put(
+            namespace=("user", user_id),
+            key=key,
             value={"kind": "preference", "text": "Prefers tables for agendas", "confidence": 0.9},
         )
         row = await _reload(session_factory, user_id, key)
-        assert row.contains_pii is False
+        assert resolve_memory_trust(row.value) == "verified", "a plain re-save demoted a human-confirmed fact"
+        assert "agendas" in str(row.value.get("text", "")), "the write itself must land"
         assert row.expires_at is not None
-        assert row.expires_at > deadline, "non-PII rows are supposed to slide with activity (060 medium window)"
+        assert row.expires_at >= deadline, "a demoting re-save shortened a verified window"
+        assert agent_metrics.memory_trust_downgrade_blocked_count() == before_blocked + 1
+    finally:
+        await _purge(engine, user_id)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio()
+async def test_an_inferred_row_is_promoted_only_by_an_explicit_verified_write(requires_database: str) -> None:
+    """``inferred → verified`` is allowed, but only with the explicit axis on the write."""
+    engine = create_async_engine(requires_database)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    port = PostgresMemoryPort(session_factory)
+    user_id = f"retention-{uuid4().hex[:12]}"
+    key = "preference"
+    deadline = datetime.now(UTC) + timedelta(days=_SEEDED_DEADLINE_DAYS)
+
+    try:
+        await _seed(
+            session_factory,
+            user_id,
+            _seeded_row(user_id, key, text="Prefers tables", contains_pii=False, expires_at=deadline, trust="inferred"),
+        )
+        await port.put(
+            namespace=("user", user_id),
+            key=key,
+            value={"kind": "preference", "text": "Prefers tables", "confidence": 0.9, "trust": "verified"},
+        )
+        row = await _reload(session_factory, user_id, key)
+        assert resolve_memory_trust(row.value) == "verified"
+        # Promotion moves the row onto the verified clock (medium window), not the short one.
+        assert row.expires_at is not None
+        assert row.expires_at > deadline
     finally:
         await _purge(engine, user_id)
         await engine.dispose()

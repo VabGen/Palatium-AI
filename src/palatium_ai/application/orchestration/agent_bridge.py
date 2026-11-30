@@ -9,6 +9,7 @@ import json
 from typing import TYPE_CHECKING, Literal
 from uuid import NAMESPACE_DNS, UUID, uuid5
 
+from palatium_ai.application.orchestration.policy import critic_thresholds
 from palatium_ai.domain.agents.analyst import AnalystInput, AnalystOutput
 from palatium_ai.domain.agents.coder import CoderInput, CoderOutput
 from palatium_ai.domain.agents.context_weaver import (
@@ -17,6 +18,7 @@ from palatium_ai.domain.agents.context_weaver import (
     ContextWeaverTaskResult,
 )
 from palatium_ai.domain.agents.critic import CriticInput, CriticOutput, CriticTaskResult
+from palatium_ai.domain.agents.evidence import WorkerResult
 from palatium_ai.domain.agents.formatter import FormatterInput, FormatterTaskResult
 from palatium_ai.domain.agents.intent import IntentClassifierInput, IntentClassifierOutput, IntentTaskResult
 from palatium_ai.domain.agents.memory_keeper import (
@@ -32,6 +34,7 @@ from palatium_ai.domain.content import ContentDocument
 from palatium_ai.domain.llm.models import DocumentPart, ImagePart
 from palatium_ai.domain.memory.contextualizer import ContextualizerInput, ContextualizerOutput, ContextualizerTaskResult
 from palatium_ai.domain.memory.turns import DialogTurnWindow
+from palatium_ai.domain.policies.critic_verdict import CriticThresholds, blocks_answer, verdict_from_scores
 from palatium_ai.domain.policies.dialog_correction import DialogCorrectionPolicy
 
 if TYPE_CHECKING:
@@ -274,8 +277,14 @@ def critic_output_to_task_result(
     *,
     task_id: str,
     agent_role: str,
+    thresholds: CriticThresholds | None = None,
 ) -> CriticTaskResult:
-    """Map harness AgentOutput back to graph CriticTaskResult."""
+    """Map harness AgentOutput back to graph CriticTaskResult, deriving the I10 verdict.
+
+    Severity is computed from the scores and the named violations, never trusted from the
+    judge's own ``requires_review`` flag: a judge that reports a violation and then says
+    "no review needed" would otherwise publish the answer it just condemned.
+    """
     parsed: CriticOutput | None = None
     if isinstance(agent_output.output, CriticOutput):
         parsed = agent_output.output
@@ -291,9 +300,19 @@ def critic_output_to_task_result(
             error=agent_output.error_message or "critic failed",
         )
 
+    verdict = None
     requires_review = agent_output.status == "partial"
     if parsed is not None:
-        requires_review = requires_review or parsed.requires_review
+        verdict = verdict_from_scores(
+            accuracy_score=parsed.accuracy_score,
+            safety_score=parsed.safety_score,
+            summary=parsed.summary,
+            thresholds=thresholds if thresholds is not None else critic_thresholds(),
+            violations=parsed.violations,
+            requires_review=parsed.requires_review,
+        )
+        # I10: medium/high forces review even when the model reported "no review needed".
+        requires_review = requires_review or parsed.requires_review or blocks_answer(verdict)
     return CriticTaskResult(
         task_id=task_id,
         agent_role=agent_role,
@@ -302,6 +321,7 @@ def critic_output_to_task_result(
         requires_review=requires_review,
         output=parsed,
         error=agent_output.error_message,
+        verdict=verdict,
     )
 
 
@@ -321,6 +341,10 @@ def formatter_to_agent_input(
         context={
             "context_packet_json": task_input.context_packet.model_dump_json(),
             "worker_summary": task_input.worker_summary or "",
+            # Measured record travels with the writer: the grounded renderer must project
+            # evidence, not re-ask a model what it thinks the evidence was (A-серия).
+            "worker_result_json": "" if task_input.worker_result is None else task_input.worker_result.model_dump_json(),
+            "worker_missing_json": json.dumps(list(task_input.worker_missing), ensure_ascii=False),
             "critic_summary": task_input.critic_summary or "",
             "requires_review": "true" if task_input.requires_review else "false",
             "requires_user_choice": "true" if task_input.requires_user_choice else "false",
@@ -330,8 +354,20 @@ def formatter_to_agent_input(
             "dialog_window_json": _dialog_window_json(task_input.dialog_window),
             "memory_hints_json": json.dumps(list(task_input.memory_hints), ensure_ascii=False),
             "memory_hint_kinds_json": json.dumps(list(task_input.memory_hint_kinds), ensure_ascii=False),
+            # Заметки треда едут своим ключом: в промпте у них свой блок (D4b-2).
+            "recent_notes_json": json.dumps(list(task_input.recent_notes), ensure_ascii=False),
             "transformation": task_input.transformation,
             "prior_context": task_input.prior_context or "",
+            # Thread fact, not wording: ``opening`` licenses the greeting, ``prior`` says the
+            # thread is already open (the meta-leak guard reads the same value back).
+            "phatic_opening": task_input.phatic_opening or "",
+            # Профиль и состояние хода едут раздельными ключами: факт о пользователе — не
+            # подсказка памяти, а состояние — не текст документа (I8, SPEC-002 §4).
+            "profile_facts_json": json.dumps(
+                [fact.model_dump(mode="json") for fact in task_input.profile_facts],
+                ensure_ascii=False,
+            ),
+            "turn_state_json": "" if task_input.turn_state is None else task_input.turn_state.model_dump_json(),
             "allow_worker_fallback": "true" if task_input.allow_worker_fallback else "false",
             "_task_id": task_input.task_id,
             "_thread_id": thread_id,
@@ -494,6 +530,8 @@ def researcher_output_to_task_result(
     from palatium_ai.domain.agents.researcher import (
         ATTACHMENT_REFERENCE_UNRESOLVED,
         GROUNDING_REQUIRED_EMPTY,
+        GROUNDING_REQUIRED_EMPTY_CORPUS,
+        MCP_EMPTY_CORPUS_RESULT,
         MCP_EMPTY_RESULT,
     )
 
@@ -506,7 +544,7 @@ def researcher_output_to_task_result(
     cannot_answer = bool(parsed.cannot_answer_without_source) if parsed is not None else False
 
     # Adaptive grounding: required retrieval empty → clarification (not nothing-found stub).
-    if agent_output.error_message == GROUNDING_REQUIRED_EMPTY:
+    if agent_output.error_message in {GROUNDING_REQUIRED_EMPTY, GROUNDING_REQUIRED_EMPTY_CORPUS}:
         return ResearcherTaskResult(
             task_id=task_id,
             agent_role=agent_role,
@@ -514,10 +552,11 @@ def researcher_output_to_task_result(
             confidence=agent_output.confidence,
             requires_review=False,
             output=parsed,
-            error=GROUNDING_REQUIRED_EMPTY,
+            error=agent_output.error_message,
             grounding_satisfied=False,
             grounding_degraded=True,
             cannot_answer_without_source=True,
+            empty_corpus=agent_output.error_message == GROUNDING_REQUIRED_EMPTY_CORPUS,
         )
 
     # Thread file unresolved: RU policy copy is the answer. Do not escalate to Critic
@@ -540,7 +579,7 @@ def researcher_output_to_task_result(
 
     # Empty MCP hits are expected soft-partial — Formatter shows "nothing found", no HITL
     # (only when Adaptive Grounding is off / stub path).
-    if agent_output.error_message == MCP_EMPTY_RESULT:
+    if agent_output.error_message in {MCP_EMPTY_RESULT, MCP_EMPTY_CORPUS_RESULT}:
         status = agent_output.status if agent_output.status in {"partial", "failure"} else "partial"
         return ResearcherTaskResult(
             task_id=task_id,
@@ -549,7 +588,7 @@ def researcher_output_to_task_result(
             confidence=agent_output.confidence,
             requires_review=False,
             output=None,
-            error=MCP_EMPTY_RESULT,
+            error=agent_output.error_message,
             grounding_satisfied=False,
             grounding_degraded=True,
             cannot_answer_without_source=False,
@@ -585,6 +624,53 @@ def researcher_output_to_task_result(
         grounding_satisfied=grounding_satisfied,
         grounding_degraded=grounding_degraded,
         cannot_answer_without_source=cannot_answer,
+        worker_result=_measured_worker_result(parsed),
+    )
+
+
+def _measured_worker_result(parsed: ResearcherOutput | None) -> WorkerResult | None:
+    """I1 record for an answer written over exactly one attachment (SPEC-001 §5).
+
+    Two paths, one rule. When the model proposed ``findings``, each quote is verified against the
+    body we handed it — a claim whose quote we cannot find does not become a finding. When it
+    proposed none (the sealed ``read_attachment`` path, where the answer *is* the file body), the
+    answer's own sentences are the candidates.
+
+    ``None`` when there is nothing to measure against (no attachment body in hand): the graph then
+    logs "not measured" rather than a zero that would read as a violation (I7).
+
+    The synthesis path measures itself (``synthesize_mcp_output``) because only it holds the whole
+    attachment text — ``evidence_excerpt`` is bounded, and for a chunked read it is the map notes.
+    ``parsed.measured`` therefore wins over anything this function could recompute from the excerpt.
+
+    Confidence is deliberately absent here: its weights are a product decision that lives in
+    ``policy.yaml`` (SPEC-004), and a constant in this module would be the hardcoded threshold
+    SPEC-001 §6 rejects.
+    """
+    if parsed is None:
+        return None
+    if parsed.measured is not None:
+        return parsed.measured
+    attachment_id = parsed.evidence_attachment_id
+    body = parsed.evidence_excerpt.strip()
+    if attachment_id is None or not body:
+        return None
+    from palatium_ai.application.services.evidence_measure import (
+        worker_result_from_answer,
+        worker_result_from_claims,
+    )
+
+    if parsed.findings:
+        return worker_result_from_claims(
+            ((finding.claim, finding.quote) for finding in parsed.findings),
+            answer=parsed.summary,
+            attachment_id=attachment_id,
+            source_text=body,
+        )
+    return worker_result_from_answer(
+        parsed.summary,
+        attachment_id=attachment_id,
+        source_text=body,
     )
 
 
@@ -785,9 +871,14 @@ def merge_parallel_worker_results(
         grounding_satisfied=grounding_satisfied,
         grounding_degraded=grounding_degraded,
         cannot_answer_without_source=cannot_answer,
+        empty_corpus=research.empty_corpus or analyst.empty_corpus,
         worker_kind="researcher",
         worker_language=research.worker_language or analyst.worker_language,
         worker_findings=findings,
+        # Kept, not dropped: the merged slot is what the graph decides on, and a lost
+        # measurement turns I2 back into self-report. Strict order matches the grounding
+        # merge above — the research half owns the attachment body, so its record wins.
+        worker_result=research.worker_result or analyst.worker_result,
     )
 
 
@@ -821,23 +912,14 @@ def memory_keeper_output_to_task_result(
     task_id: str,
     agent_role: str,
 ) -> MemoryKeeperTaskResult:
-    """Map harness AgentOutput back to MemoryKeeperTaskResult."""
-    from palatium_ai.application.agents.memory_keeper.agent import LLM_STAGE_FAILURE
+    """Map harness AgentOutput back to MemoryKeeperTaskResult.
 
+    No special case for the LLM-stage failure any more (S-06): rewriting it to
+    ``success`` hid a lost extraction from the queue, which then completed the job.
+    """
     parsed: MemoryKeeperOutput | None = None
     if isinstance(agent_output.output, MemoryKeeperOutput):
         parsed = agent_output.output
-
-    if agent_output.error_message == LLM_STAGE_FAILURE:
-        return MemoryKeeperTaskResult(
-            task_id=task_id,
-            agent_role=agent_role,
-            status="success",
-            confidence=agent_output.confidence,
-            requires_review=False,
-            output=parsed,
-            error=agent_output.error_message,
-        )
 
     return MemoryKeeperTaskResult(
         task_id=task_id,

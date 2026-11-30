@@ -12,8 +12,9 @@ import pytest
 
 from palatium_ai.application.agents.harness import Harness
 from palatium_ai.application.agents.memory_keeper import MEMORY_KEEPER_CONFIG, MemoryKeeperAgent
-from palatium_ai.application.services.memory_extract import MemoryExtractService
+from palatium_ai.application.services.memory_extract import MemoryExtractJob, MemoryExtractService
 from palatium_ai.application.services.memory_fact_persistence import MemoryFactPersistenceService
+from palatium_ai.domain.agents.memory_keeper import MemoryFactCandidate
 from palatium_ai.domain.memory.namespaces import org_namespace, thread_namespace, user_namespace
 from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
 from palatium_ai.infrastructure.memory.extract_job_queue import InMemoryExtractJobQueue
@@ -83,7 +84,10 @@ async def test_sleep_time_consolidation_stores_add_only_facts() -> None:
             {
                 "text": "User prefers meeting agendas as tables",
                 "kind": "preference",
+                "scope": "user",
                 "confidence": 0.9,
+                "evidence_quote": "Дай в виде таблицы",
+                "source_role": "user",
                 "key_hint": "pref-tables",
             }
         ],
@@ -111,7 +115,8 @@ async def test_sleep_time_consolidation_stores_add_only_facts() -> None:
 
 
 @pytest.mark.asyncio()
-async def test_sleep_time_routes_preference_user_and_entity_org() -> None:
+async def test_sleep_time_routes_user_and_thread_but_refuses_org() -> None:
+    """S-06: the extractor may mint ``user``/``thread``; ``org`` is a promote decision."""
     port = InMemoryMemoryPort()
     payload = {
         "facts": [
@@ -120,6 +125,8 @@ async def test_sleep_time_routes_preference_user_and_entity_org() -> None:
                 "kind": "preference",
                 "scope": "user",
                 "confidence": 0.91,
+                "evidence_quote": "планы таблицей",
+                "source_role": "user",
                 "key_hint": "pref-tables",
             },
             {
@@ -127,12 +134,17 @@ async def test_sleep_time_routes_preference_user_and_entity_org() -> None:
                 "kind": "fact",
                 "scope": "org",
                 "confidence": 0.88,
+                "evidence_quote": "контакт Acme — Иванова",
+                "source_role": "user",
                 "key_hint": "acme-legal",
             },
             {
                 "text": "Meeting scheduled for Friday",
                 "kind": "fact",
+                "scope": "thread",
                 "confidence": 0.8,
+                "evidence_quote": "Запомни: планы таблицей, контакт Acme — Иванова",
+                "source_role": "user",
                 "key_hint": "meeting-friday",
             },
         ],
@@ -166,8 +178,35 @@ async def test_sleep_time_routes_preference_user_and_entity_org() -> None:
     thread_hits = await port.search(namespace=thread_namespace("thread-b"), query="Friday", limit=4)
     assert user_hits
     assert user_hits[0]["kind"] == "preference"
-    assert org_hits
-    # Sharing tier travels in scope; the content type stays truthful (a contact is a fact).
-    assert org_hits[0]["kind"] == "fact"
+    assert org_hits == []
     assert thread_hits
     assert thread_hits[0]["kind"] == "fact"
+
+
+@pytest.mark.asyncio()
+async def test_legacy_org_candidate_still_routes_to_the_org_namespace() -> None:
+    """The persistence mapping keeps ``org`` for HITL/promote callers — only the
+    extractor is fenced, so a later audited promote can still target the org.
+    """
+    port = InMemoryMemoryPort()
+    registry = make_platform_mcp_registry(memory_port=port)
+    persistence = MemoryFactPersistenceService(registry)
+    job = MemoryExtractJob(
+        thread_id="thread-legacy",
+        task_id="task-legacy",
+        user_id="user-legacy",
+        org_id="org-legacy",
+    )
+    fact = MemoryFactCandidate(
+        text="Acme legal contact is Ivanova",
+        kind="fact",
+        scope="org",
+        confidence=0.9,
+    )
+
+    stored = await persistence.persist_facts(job=job, facts=(fact,))
+
+    assert stored == 1
+    org_hits = await port.search(namespace=org_namespace("org-legacy"), query="Ivanova", limit=4)
+    assert org_hits
+    assert org_hits[0]["kind"] == "fact"

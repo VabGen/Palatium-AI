@@ -51,6 +51,10 @@ class ContextualizerOutput(BaseModel):
     # for checkpoint serde; semantics are dialog-salient, not assistant-only.
     prior_assistant_excerpt: str | None = Field(default=None, max_length=4000)
     reasoning: str = Field(min_length=1, max_length=2000)
+    #: Raw model axis, stored as the model said it. Not the same thing as the derived
+    #: ``choice_slot_filled`` below: the audit (C11b) found the log field named after this
+    #: axis was fed from the derived one, so "why did it not ask again" could not be read.
+    slot_filled_by_prior: bool = False
     # True when the slot Intent sees as missing is already filled: a completed HITL
     # pick (deterministic resume) or a prior-bound anaphora resolved from history.
     choice_slot_filled: bool = False

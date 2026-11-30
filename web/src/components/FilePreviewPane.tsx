@@ -102,10 +102,18 @@ function PreviewBody({
     setPage(current => clampPage(current, count));
   }, []);
 
-  useEffect(() => {
-    if (typeof initialPage !== 'number' || initialPage < 1) return;
-    setPage(pageCount > 0 ? clampPage(initialPage, pageCount) : initialPage);
-  }, [initialPage, pageCount]);
+  // Same attachment, new page target (a citation jump inside one file): adjust state
+  // during render — React's documented pattern for "state reset on prop change". An effect
+  // here would setState synchronously and cascade an extra render (`set-state-in-effect`,
+  // 084). ``pageCount`` needs no dependency: ``onPageCount`` already clamps the page when
+  // the count arrives.
+  const [trackedInitialPage, setTrackedInitialPage] = useState(initialPage);
+  if (initialPage !== trackedInitialPage) {
+    setTrackedInitialPage(initialPage);
+    if (typeof initialPage === 'number' && initialPage >= 1) {
+      setPage(pageCount > 0 ? clampPage(initialPage, pageCount) : initialPage);
+    }
+  }
 
   useEffect(() => {
     closeRef.current?.focus();

@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from palatium_ai.application.agents.formatter.messages import localized_message
 from palatium_ai.application.orchestration.agent_registry import GraphAgents
 from palatium_ai.application.orchestration.graph import build_agent_graph
 from palatium_ai.application.services.hitl_service import HitlService
@@ -231,8 +232,11 @@ async def test_followup_answer_overrides_false_clarification() -> None:
 async def test_phatic_followup_skips_researcher_not_critic() -> None:
     """Phatic follow-up must not route to Researcher / false HITL.
 
-    Social uses format_only (2026): CriticPolicy.social_phatic_passthrough skips
-    LLM-as-judge (no quality HITL on greetings); Formatter still synthesises.
+    ADR 0020: the phatic answer is *spoken* by the writer (one small-model call), not
+    rendered from a template — a greeting has no source material, so it must still be an
+    utterance rather than a report (I20). The shipped greeting survives only as the
+    budget-exhausted answer. CriticPolicy.social_phatic_passthrough keeps the LLM judge
+    off, so no quality HITL appears on greetings.
     Regression target: Researcher skip + no review + Critic LLM skipped.
     """
     dialog = FakeDialogTurnStore()
@@ -246,7 +250,7 @@ async def test_phatic_followup_skips_researcher_not_critic() -> None:
             {
                 "schema_version": 1,
                 "locale": "ru-RU",
-                "title": "Ответ",
+                "title": None,
                 "blocks": [{"type": "paragraph", "text": "У меня всё хорошо, спасибо!"}],
                 "actions": [],
                 "meta": {"confidence": 0.95, "requires_review": False, "source_refs": []},
@@ -296,8 +300,13 @@ async def test_phatic_followup_skips_researcher_not_critic() -> None:
     assert result.requires_review is False
     assert len(llm_researcher.calls) == 0
     assert len(llm_critic.calls) == 0
-    assert len(formatter_llm.calls) >= 1
+    # ADR 0020: the phatic turn goes to the writer; the template is not the live answer.
+    assert len(formatter_llm.calls) == 1, "I20: a greeting is an utterance, not a report"
     # Intent LLM only on the shared pipeline; Contextualizer skips social.
     assert len(pipeline_llm.calls) == 1
     assert result.output is not None
-    assert result.output.title == "Ответ"
+    assert result.output.title is None
+    paragraphs = [block.text for block in result.output.blocks if block.type == "paragraph"]
+    assert paragraphs == ["У меня всё хорошо, спасибо!"], "the writer's own line is the answer"
+    # The shipped greeting stays available for the budget-exhausted writer.
+    assert localized_message("ru", "budget_exhausted_greeting"), "the terminal greeting must exist"

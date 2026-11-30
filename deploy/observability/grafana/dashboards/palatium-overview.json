@@ -312,6 +312,24 @@
           "legendFormat": ""
         }
       ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Input screen verdicts (P3, flag off by default)",
+      "description": "Attachment semantic screen per outcome/category. `error` means the screen did not run — not that the document was clean (docs/slo.md SLO-V3).",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 38 },
+      "datasource": { "type": "prometheus", "uid": "palatium-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "stacking": { "mode": "normal" } } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["lastNotNull"] } },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "palatium-prometheus" },
+          "expr": "sum by (outcome, category) (increase(palatium_input_screen_total[$__range]))",
+          "legendFormat": "{{outcome}} / {{category}}"
+        }
+      ]
     }
   ]
 }

@@ -24,6 +24,7 @@ import {
 } from './runtime/store';
 import { injectKimiFonts } from './lib/injectKimiFonts';
 import { ensureDefaultTheme } from './lib/theme';
+import { OverlayLayerProvider } from './lib/overlayLayer';
 import stylesCss from './styles.css?inline';
 import tokensCss from './tokens.css?inline';
 import widgetCss from './widget.css?inline';
@@ -96,6 +97,15 @@ export class PalatiumAssistantElement extends HTMLElement {
 
   #root: Root | null = null;
   readonly #mount: HTMLDivElement;
+  /**
+   * Слой поповеров и модалок — ребёнок shadow root, а не `document.body`.
+   *
+   * Стили виджета подключены через `adoptedStyleSheets` и действуют только внутри
+   * shadow tree. Портал наружу оставлял меню и модалки без CSS (нативные рамки,
+   * склеенные подписи, дефолтный фокус-ринг). Здесь они получают те же правила,
+   * а страница СЭД по-прежнему не видит ни одного нашего селектора.
+   */
+  readonly #overlay: HTMLDivElement;
   #bridge: HostBridge | null = null;
   #unsubscribeRuntime: (() => void) | null = null;
   /** Последний объявленный host'у тред — чтобы не повторять то же событие. */
@@ -107,7 +117,12 @@ export class PalatiumAssistantElement extends HTMLElement {
     shadow.adoptedStyleSheets = [elementStyles];
     this.#mount = document.createElement('div');
     this.#mount.id = 'palatium-root';
-    shadow.append(this.#mount);
+    // Пустой бокс (`display: contents` в `widget.css`): в раскладке не участвует,
+    // но даёт порталам дерево, в котором действует adopted stylesheet.
+    this.#overlay = document.createElement('div');
+    this.#overlay.id = 'palatium-overlay';
+    this.#overlay.setAttribute('data-palatium-overlay', '');
+    shadow.append(this.#mount, this.#overlay);
   }
 
   connectedCallback(): void {
@@ -119,7 +134,9 @@ export class PalatiumAssistantElement extends HTMLElement {
       this.#root = createRoot(this.#mount);
       this.#root.render(
         <StrictMode>
-          <App />
+          <OverlayLayerProvider container={this.#overlay}>
+            <App />
+          </OverlayLayerProvider>
         </StrictMode>
       );
     }

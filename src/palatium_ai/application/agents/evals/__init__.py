@@ -11,9 +11,22 @@ Eager cassette root discovery at import time killed every non-stream LLM call
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .report import AgentEvalReport, EvalSuiteReport, TaskEvalReport
+
+if TYPE_CHECKING:
+    # PEP 562 mirror: ``__getattr__`` below stays lazy (Docker images ship without
+    # ``tests/fixtures/llm``, so ``runner`` must not be imported at module load), but the
+    # static checker needs a declared binding to resolve these names in ``__all__``.
+    from .runner import (
+        build_suite_report,
+        load_nightly_baseline,
+        load_nightly_tasks,
+        run_agent_evals,
+        run_all_agent_evals,
+        run_all_nightly_evals,
+    )
 
 __all__ = [
     "AgentEvalReport",

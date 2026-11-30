@@ -11,6 +11,7 @@ import {
 } from '../icons/kimiStroke';
 import { formatDateTime, t } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
+import { useOverlayLayer } from '../lib/overlayLayer';
 import { KimiMenu } from './ui/KimiDropdown';
 import { PopoverSurface } from './ui/PopoverSurface';
 
@@ -464,6 +465,7 @@ export function ScheduledTasksPage({ onCompose }: ScheduledTasksPageProps) {
   const nameRef = useRef<HTMLInputElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const overlay = useOverlayLayer();
 
   const composeViaChat = () => {
     onCompose(t('scheduled.prompt'));
@@ -785,7 +787,7 @@ export function ScheduledTasksPage({ onCompose }: ScheduledTasksPageProps) {
                 </footer>
               </div>
             </div>,
-            document.body
+            overlay
           )
         : null}
     </div>

@@ -1,0 +1,9 @@
+{
+  "tier-small": {
+    "input_per_token": 1.5e-07,
+    "output_per_token": 6e-07,
+    "source": "tier_registry"
+  },
+  "qwen-turbo": null,
+  "generative-model": null
+}

@@ -10,6 +10,17 @@ def thread_namespace(thread_id: str) -> tuple[str, ...]:
     return ("chat", "thread", thread_id)
 
 
+def thread_owner_id(thread_id: str) -> str:
+    """Owner column value for a thread-namespace row.
+
+    Single source for ``memory.entries.user_id`` of ``chat/thread/<id>`` rows: the
+    write path (``user_scope.resolve_user_id``) and the HITL-approved clear both use
+    it, so a clear cannot scope RLS to one owner string while the rows live under
+    another.
+    """
+    return f"thread:{thread_id}"
+
+
 def user_namespace(user_id: str) -> tuple[str, ...]:
     """User preferences / durable profile facts."""
     return ("user", user_id)

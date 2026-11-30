@@ -76,8 +76,15 @@ x-langfuse-env: &langfuse-env
   # --- Postgres: transactional data (users, projects, prompts, API keys) ---
   DATABASE_URL: ${LANGFUSE_DB_URL:-postgresql://postgres:1234@postgres:5432/langfuse}
   # --- ClickHouse: trace/observation/scores OLAP store (new in v3) ---
-  CLICKHOUSE_URL: "http://clickhouse:8123"
-  CLICKHOUSE_MIGRATION_URL: "clickhouse://clickhouse:9000"
+  # Credentials belong IN the URL. Langfuse's ClickHouse client and its migration runner
+  # both parse CLICKHOUSE_*_URL, and a password supplied only as CLICKHOUSE_PASSWORD made
+  # the migrator build a URL it then rejected
+  # ("CLICKHOUSE_PASSWORD … not URL-encoded"), so langfuse-web never started.
+  # Substitution is verbatim (same constraint as REDIS_CONNECTION_STRING below), therefore
+  # CLICKHOUSE_PASSWORD must be URL-safe (A-Za-z0-9_-): scripts/verify_observability.py
+  # rejects anything else before the stack is started, instead of failing 124 restarts later.
+  CLICKHOUSE_URL: "http://langfuse:${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in env/.env}@clickhouse:8123"
+  CLICKHOUSE_MIGRATION_URL: "clickhouse://langfuse:${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in env/.env}@clickhouse:9000"
   CLICKHOUSE_USER: "langfuse"
   CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in env/.env}
   CLICKHOUSE_DB: "langfuse"
@@ -693,6 +700,16 @@ services:
     profiles: [ "observability" ]
     image: clickhouse/clickhouse-server:25.12-alpine@sha256:7d93fb39bb2bfc8509bd621241db974e41041ac0ae626a5b06e172431fc709f7
     restart: unless-stopped
+    # DNS name is a contract, not an accident. Langfuse reaches this container as
+    # `clickhouse` (see CLICKHOUSE_*_URL in the anchor above); without the explicit
+    # hostname/alias the name depends on how compose derived the container name, which is
+    # how "dial tcp: lookup clickhouse: i/o timeout" appeared while `clickhouse` itself was
+    # healthy. Both services also stay on the default network, so DNS is compose-internal.
+    hostname: clickhouse
+    networks:
+      default:
+        aliases:
+          - clickhouse
     # Langfuse's trace store for one dev/team stack — 1 GiB covers the ingest batches
     # of this deployment. The 2 GiB this ceiling used to hold now keeps langfuse-web's
     # V8 heap alive under multi-KB trace payloads (the "Reached heap limit" crash loop):

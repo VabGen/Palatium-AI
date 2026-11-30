@@ -36,6 +36,7 @@ from palatium_ai.domain.attachments.errors import (
 from palatium_ai.domain.attachments.models import Attachment
 from palatium_ai.domain.hitl.cards import HITLCardView, default_tool_approval_options
 from palatium_ai.domain.sessions.models import SessionRecord
+from palatium_ai.presentation.api.refusal_reasons import ATTACHMENT_THREAD_REQUIRED
 from palatium_ai.presentation.api.routers import attachments, intents
 from palatium_ai.presentation.security.principal import AuthPrincipal
 
@@ -624,6 +625,9 @@ def test_compliance_export_returns_metadata(monkeypatch: pytest.MonkeyPatch) -> 
         id=uuid4(),
         thread_id="thread-1",
         user_id="owner-1",
+        # Tenant is stamped by the server from the JWT; the export gate compares it
+        # with the manager's org (unknown tenant is a denial, not a wildcard).
+        context={"org_id": "org-1"},
         created_at=_NOW,
         updated_at=_NOW,
     )
@@ -861,7 +865,12 @@ def test_dialog_turn_with_unusable_attachment_is_409(monkeypatch: pytest.MonkeyP
 
 
 def test_dialog_turn_with_attachment_ids_but_no_thread_is_422(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The use-case refuses ids it cannot scope; the API reports it as a bad request shape."""
+    """The use-case refuses ids it cannot scope; the API reports it as a bad request shape.
+
+    The body is a machine reason (F29), not the exception's prose: ``ChatShell`` paints this
+    detail inside the assistant's bubble, and the sentence a person reads comes from the
+    client catalog (``error.attachmentThreadRequired``).
+    """
     service = _RecordingIntentService(error=AttachmentThreadRequiredError())
     client = _intents_client(monkeypatch, service)
 
@@ -875,7 +884,8 @@ def test_dialog_turn_with_attachment_ids_but_no_thread_is_422(monkeypatch: pytes
     )
 
     assert response.status_code == 422
-    assert "thread_id" in response.json()["detail"]
+    assert response.json()["detail"] == ATTACHMENT_THREAD_REQUIRED
+    assert " " not in response.json()["detail"]
 
 
 def test_citation_locate_forwards_the_authenticated_owner(monkeypatch: pytest.MonkeyPatch) -> None:

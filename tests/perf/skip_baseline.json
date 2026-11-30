@@ -1,0 +1,17 @@
+{
+    "schema": 1,
+    "about": [
+        "Step 2 of the skip gate (075) for tests/perf. A perf test that cannot reserve a",
+        "profiling slot skips with a named reason instead of a sentence nobody classifies.",
+        "Perf suites are operator-driven, so 'ci_jobs' is empty: no job asserts on them."
+    ],
+    "reasons": {
+        "monitoring-slot": {
+            "description": "no free sys.monitoring tool id — another profiler or coverage tool holds them",
+            "ci_jobs": []
+        }
+    },
+    "sites": {
+        "tests/perf/test_hot_path_scaling.py": {"monitoring-slot": 1}
+    }
+}

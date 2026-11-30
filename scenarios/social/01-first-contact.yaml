@@ -1,0 +1,36 @@
+# scenarios/social/01-first-contact.yaml
+#
+# First contact in a fresh thread. No profile facts are seeded, so the answer may not
+# invent a name and must not replace a greeting with a capability menu.
+#
+# Liveness is measured, not listed: `spoken: true` runs the deterministic properties
+# (no help-offer closing question, the thread is not re-opened, the reply shares a word
+# stem with the utterance) instead of a `must_not_contain` phrase blacklist.
+
+id: social-first-contact
+title: Первое приветствие в новом треде
+category: social
+locale: ru-RU
+synthetic: true
+description: >
+  Синтетический ход: пользователь здоровается в пустом треде. Продукт обязан
+  ответить живой репликой на языке пользователя, не приписывать имя и не
+  подменять приветствие перечнем возможностей.
+tags:
+  - social
+  - greeting
+  - first-contact
+# Two calls on purpose (ADR 0020, policy.yaml): the classifier labels the turn and the
+# writer composes it. A ceiling of 1 forced the budget-exhausted template instead.
+max_llm_calls: 2
+latency_budget_ms: 1500
+max_cost_usd: 0.03
+
+turns:
+  - user: привет
+    expected:
+      kind: social_conversation
+      status: success
+      locale: cyrillic
+      min_chars: 5
+      spoken: true

@@ -1,0 +1,52 @@
+{
+    "schema": 1,
+    "about": [
+        "Step 2 of the skip gate (075): the eval scope follows the same rule as tests/integration.",
+        "A live/LLM eval that did not run must say why in one closed vocabulary, so the green",
+        "dot and the skip can never be confused in a report.",
+        "'ci_jobs' is empty for every reason here: the eval suites are operator-driven, not part of",
+        "a CI job — a reason that claims a job would be a promise nothing checks."
+    ],
+    "reasons": {
+        "live-optin": {
+            "description": "network/live eval not opted in (PALATIUM_LIVE_EVAL=1 or -m live)",
+            "ci_jobs": []
+        },
+        "live-formatter-optin": {
+            "description": "live formatter run not requested with -m live_formatter",
+            "ci_jobs": []
+        },
+        "llm-optin": {
+            "description": "live LLM judge not opted in (PALATIUM_EVAL_LIVE_JUDGE=1 and provider set)",
+            "ci_jobs": []
+        },
+        "nightly-optin": {
+            "description": "full nightly eval suite not requested (PALATIUM_EVAL_LIVE_NIGHTLY=1)",
+            "ci_jobs": []
+        },
+        "gateway-key-missing": {
+            "description": "live vision eval needs PALATIUM_GATEWAY_KEY",
+            "ci_jobs": []
+        },
+        "vision-model-disabled": {
+            "description": "LLM_VISION_MODEL empty, so the vision route is disabled (ADR 0007)",
+            "ci_jobs": []
+        },
+        "provider-unresolvable": {
+            "description": "the judge provider cannot be resolved from configuration (ValueError only)",
+            "ci_jobs": []
+        },
+        "optional-dependency": {
+            "description": "an optional package the contract test needs is not installed",
+            "ci_jobs": []
+        }
+    },
+    "sites": {
+        "tests/conftest.py": {"live-formatter-optin": 1, "live-optin": 1, "llm-optin": 1},
+        "tests/eval/live_helpers.py": {"live-optin": 1},
+        "tests/eval/test_agent_evals_llm_live.py": {"llm-optin": 2, "nightly-optin": 1},
+        "tests/eval/test_vision_live.py": {"gateway-key-missing": 1, "vision-model-disabled": 1},
+        "tests/eval/test_voice_liveness.py": {"provider-unresolvable": 1},
+        "tests/eval/test_w78_observability_contracts.py": {"optional-dependency": 1}
+    }
+}

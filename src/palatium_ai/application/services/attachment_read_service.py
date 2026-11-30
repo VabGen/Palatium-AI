@@ -32,6 +32,8 @@ from palatium_ai.domain.attachments.read import (
 )
 from palatium_ai.domain.ports.blob_store import BlobNotFoundError
 
+from .attachment_read_memo import get_attachment_read_memo, read_memo_key
+
 if TYPE_CHECKING:
     from palatium_ai.application.services.attachment_pipeline import AttachmentPipeline
     from palatium_ai.domain.attachments import Attachment
@@ -77,6 +79,14 @@ class AttachmentReadService:
                 max_size_bytes=self._limits.max_size_bytes,
             )
 
+        # One turn, one read (SPEC-002 §5): three worker steps asking for the same id used to
+        # re-read the derived blob and re-parse it each time. ``force_ocr`` is an explicit
+        # re-parse request, so it bypasses the memo rather than being quietly answered from it.
+        memo_key = None if request.force_ocr else read_memo_key(attachment.id, attachment.content_sha256)
+        memo = get_attachment_read_memo()
+        if memo_key is not None and memo is not None and memo_key in memo:
+            return self._memo_result(attachment, request, memo.peek(memo_key))
+
         if not request.force_ocr:
             cached = await self._try_cached(attachment, request)
             if cached is not None:
@@ -95,6 +105,41 @@ class AttachmentReadService:
 
         return await self._lazy_parse(attachment, request)
 
+    def _memo_result(
+        self,
+        attachment: Attachment,
+        request: AttachmentReadRequest,
+        content: AttachmentContent | None,
+    ) -> AttachmentReadResult:
+        """Serve a body already read in this turn (no blob read, no parser call)."""
+        engine = content.metadata.ocr_engine if content is not None else None
+        agent_metrics.record_attachment_read(
+            kind="memo",
+            ocr_applied=False,
+            ocr_engine=engine or "none",
+            ocr_cached=True,
+        )
+        logger.info(
+            "attachment_read.memo_hit",
+            attachment_id=str(attachment.id),
+            chars=len(content.safe_text) if content is not None else 0,
+        )
+        if content is None or not content.safe_text.strip():
+            return self._empty_notice(attachment, request, ocr_engine=engine)
+        return self._slice_result(
+            attachment,
+            text=content.safe_text,
+            truncated_source=content.truncated,
+            request=request,
+            ocr_applied=False,
+            ocr_cached=True,
+            ocr_engine=engine,
+            extract_status=extraction_source_to_extract_status(
+                content.metadata.extraction_source,
+                text_chars=len(content.safe_text),
+            ),
+        )
+
     async def _try_cached(
         self,
         attachment: Attachment,
@@ -103,6 +148,7 @@ class AttachmentReadService:
         content = await self._load_content(attachment)
         if content is None or not content.safe_text.strip():
             return None
+        self._remember(attachment, content)
         return self._slice_result(
             attachment,
             text=content.safe_text,
@@ -126,6 +172,7 @@ class AttachmentReadService:
             data = await self._blob_store.read_bytes(attachment.blob_key)
         except BlobNotFoundError:
             logger.warning("attachment_read.blob_missing", attachment_id=str(attachment.id))
+            self._remember(attachment, None)
             return self._empty_notice(attachment, request)
 
         try:
@@ -160,9 +207,11 @@ class AttachmentReadService:
             )
             if content is not None:
                 await self._persist(attachment, content, ocr_applied=True)
+            self._remember(attachment, None)
             return self._empty_notice(attachment, request, ocr_engine=engine)
 
         await self._persist(attachment, content, ocr_applied=True)
+        self._remember(attachment, content)
         engine = content.metadata.ocr_engine or extraction_source_to_ocr_engine(
             content.metadata.extraction_source,
         )
@@ -220,6 +269,15 @@ class AttachmentReadService:
             page_count=content.page_count,
             contains_pii=content.contains_pii,
         )
+
+    def _remember(self, attachment: Attachment, content: AttachmentContent | None) -> None:
+        """Store the body for the rest of the turn (no-op when unsealed or outside a turn)."""
+        memo = get_attachment_read_memo()
+        if memo is None:
+            return
+        key = read_memo_key(attachment.id, attachment.content_sha256)
+        if key is not None:
+            memo.store(key, content)
 
     async def _load_content(self, attachment: Attachment) -> AttachmentContent | None:
         if not attachment.derived_text_key:

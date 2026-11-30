@@ -15,8 +15,9 @@
   //
   // ВАЖНО (020): жёсткие запреты живут НЕ здесь, а в .cursor/hooks.json и
   // остаются в силе при любом Run Mode:
-  //   beforeShellExecution → deny-dangerous-shell.py — deny на rm -rf /, force-push, curl|bash;
-  //   beforeMCPExecution   → mcp-rbac-guard.sh        — ask на мутации памяти/EDMS (HITL, 020/070).
+  //   beforeShellExecution → deny-dangerous-shell.py — deny на rm -rf /, curl|bash;
+  //                          gate_commit.py          — deny на --no-verify / push --force dev|master / reset --hard;
+  //   beforeMCPExecution   → mcp-rbac-guard.py        — ask на мутации памяти/EDMS (HITL, 020/070).
   "terminalAllowlist": [
     "git status*",
     "git diff*",
@@ -62,7 +63,7 @@
   // Только read-инструменты из закрытого перечня 070.
   // Мутации памяти/EDMS (save_memory, forget_memory, extract_transcript_memories,
   // ingest_document) сюда НЕ добавлять — они обязаны проходить HITL (020)
-  // через mcp-rbac-guard.sh.
+  // через mcp-rbac-guard.py.
   //
   // Действует в Run Mode = Allowlist; в Run Everything не консультируется.
   // NB: непустой allowlist делает UI-редактор allowlist read-only («Add to

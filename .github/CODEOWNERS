@@ -42,3 +42,11 @@
 # а не файлы репозитория (`.gitignore`, строка про `JavaEdms/`). CODEOWNERS-паттерн по
 # неотслеживаемому пути не срабатывает никогда, поэтому защита обеспечена самим
 # `.gitignore` + правилом 090, а не строкой, которая выглядит как защита и не работает.
+
+# Prompt governance (P4). `*` уже покрывает эти пути — строки нужны как явный сигнал
+# в ревью и как защита от будущей смены дефолта: правка промпта меняет поведение всех
+# агентов сразу, а датасет — то, чем это поведение измеряется.
+**/prompts.py @VabGen
+/src/palatium_ai/application/agents/evals/prompt_revisions.py @VabGen
+/src/palatium_ai/application/agents/evals/ @VabGen
+/datasets/ @VabGen

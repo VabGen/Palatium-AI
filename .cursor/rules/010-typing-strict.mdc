@@ -55,7 +55,7 @@ alwaysApply: false
   mypy сужает `sys.platform` до литерала целевой платформы и иначе объявляет
   недостижимой ветку для «другой» ОС (локально win32 ↔ CI linux).
 - Код обязан проходить `mypy --strict` (конфиг в `pyproject.toml`,
-  проверка в `.cursor/hooks/python-quality-gate.sh` и CI).
+  проверка в `.cursor/hooks/python_quality_gate.py` и CI).
 
 ## Единственные допустимые исключения для `Any`
 

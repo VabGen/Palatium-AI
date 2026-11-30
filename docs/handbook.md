@@ -662,7 +662,9 @@ uv run python scripts/run_sla_gates.py --check-math
 
 **Не ставьте** PyPI-пакет `jwt` — только `PyJWT`. Иначе ломается `from jwt import PyJWKClient`.
 
-Cursor hooks (quality / secret-scan) — в `.cursor/hooks/` (`python-quality-gate.sh` гоняет ruff+mypy на изменённых `.py`).
+Cursor hooks (quality / secret-scan / RBAC) — в `.cursor/hooks/`, запуск — `uv run --no-project python`
+(`python_quality_gate.py` гоняет ruff+mypy на изменённых `.py`). Живость хуков проверяет
+`scripts/check_hooks_health.py`; конфиг — `.cursor/hooks.json` (строгий JSON, только существующие файлы).
 
 ---
 

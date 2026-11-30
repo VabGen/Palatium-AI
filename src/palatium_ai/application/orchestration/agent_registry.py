@@ -40,6 +40,7 @@ from palatium_ai.core.types.graph_nodes import (
     NODE_CONTEXT_ENRICHER_WEAVING,
     NODE_CRITIC,
     NODE_FORMATTER,
+    NODE_IDENTITY_REPLY,
     NODE_INTENT_CLASSIFIER,
     NODE_MEMORY_MUTATION,
     NODE_PARALLEL_WORKERS,
@@ -126,6 +127,9 @@ class GraphAgents:
             bind_agent(NODE_INTENT_CLASSIFIER, self.intent_agent, nodes.intent_classifier_node, harness),
             self._bind_attachment_selection(),
             self._bind_memory_mutation(),
+            # Deterministic answer about the user (SPEC-004 §4): no agent, no model, and
+            # the facts port arrives through the turn-scoped recall context (I8).
+            bind_plain_node(NODE_IDENTITY_REPLY, nodes.identity_reply_node),
             bind_agent(
                 NODE_CONTEXT_ENRICHER_CONTINUATION,
                 self.continuation_agent,

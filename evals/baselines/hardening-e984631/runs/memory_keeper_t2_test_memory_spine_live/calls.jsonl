@@ -1,0 +1,2 @@
+{"index": 0, "model": "tier-small", "requested_model": "tier-small", "gateway_version": "1.103.0", "stream": false, "prompt_tokens": 1205, "completion_tokens": 129, "cost_usd": 0.00025815, "cost_source": "tier_registry", "finish_reason": "stop", "content_chars": 431}
+{"index": 0, "model": "tier-small", "requested_model": "tier-small", "gateway_version": "1.103.0", "stream": false, "prompt_tokens": 1193, "completion_tokens": 56, "cost_usd": 0.00021255, "cost_source": "tier_registry", "finish_reason": "stop", "content_chars": 231}

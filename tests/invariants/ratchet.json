@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "comment": "Invariants that must pass today (scripts/check_invariant_ratchet.py --run). The set may only grow: removing an entry is a weakened gate (I12). Ratify an invariant in the same PR that makes it green.",
+  "audited": "2026-11-19: mutation audit of I1..I12 (docs/specs/ratification-audit-2026-11-19.md) — every guard turned its own test red, so nothing was un-ratified. Two modules were strengthened instead (I6 signature, I11 negative case). 2026-11-20: I14..I19 ratified after the H0 instrument audit (docs/audit/harness-audit-2026-11-20.md); each guard was mutated in place and its module went red — turn_id stamping (processors.add_context_vars), identifier field gate (redact_observability_strings), retry-failure line (harness), axis negotiation (capabilities.negotiate), schema-refusal classifier (litellm_adapter), worker_status projection (turn_reasoning_audit._worker_fields). 2026-11-20 (dialog audit): I20 ratified — a phatic turn is answered by the greeting template and its document is checked for chrome; removing the deterministic branch or the output gate turns tests/invariants/test_i20_phatic_answer_is_an_utterance.py red. 2026-11-23 (ADR 0020): I20 RE-RATIFIED — the utterance is now composed by the writer, because a greeting and a question about the assistant's own behaviour are language; the invariant is unchanged (an utterance, never a report), and it is measured at three seams instead: no deterministic short-circuit before the writer, the same MetaAnswerPolicy tripwire after it, and the shipped template still owed on budget exhaustion. Removing any of the three turns the module red; the template is no longer the normal answer, so it is not a second writer. 2026-11-23 (ADR 0022/0023): I21 ratified — a trust guarantee is server state rendered at the document boundary, never model material. Structural, not phrase-based: provider response_model schemas declare no provenance/assumption/trust field; trust catalog keys (provenance_*, assumption_*) are literals only in formatter/notices.py; orchestration input assembly has no prefix glue, renderer reference or derivation from trust state in a model prose channel. Each check is paired with a mutation inside tests/invariants/test_i21_trust_is_not_model_material.py (leaky wire field, key outside the renderer, prefix glue / += / renderer import / trust-state derivation), so removing a seam turns the module red. 2026-11-26 (ADR 0008 / SPEC-002 §12 п.3): I22 ratified — only verified facts and thread pins rewrite the user's ask. The invariant is behavioural first (MemoryRecallBundle.rewrite_hint_texts drops inferred/quarantined/graph-without-provenance, while hint_texts still carries them for the Formatter/Researcher); AST checks are the named guard against the obvious regression and cover the whole Contextualizer path (continuation_node, agent_bridge, the input model, the context_enricher package), forbidding raw .hint_texts and .hits. Mutation: replacing recall.rewrite_hint_texts with recall.hint_texts in nodes.py turns both AST tests red (verified in place, then reverted).",
+  "invariants": [
+    "I1",
+    "I2",
+    "I3",
+    "I4",
+    "I5",
+    "I6",
+    "I7",
+    "I8",
+    "I9",
+    "I10",
+    "I11",
+    "I12",
+    "I13",
+    "I14",
+    "I15",
+    "I16",
+    "I17",
+    "I18",
+    "I19",
+    "I20",
+    "I21",
+    "I22"
+  ]
+}

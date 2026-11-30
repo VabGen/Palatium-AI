@@ -12,6 +12,7 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.tracing import traceable
 from palatium_ai.domain.hitl.cards import HITLCardView
 from palatium_ai.domain.mcp.tool_policy import risk_score_for_tier
+from palatium_ai.domain.memory.clear_payload import MAX_CLEAR_THREADS
 from palatium_ai.domain.memory.forget_payload import MemoryForgetPayload
 from palatium_ai.domain.memory.namespaces import org_namespace, thread_namespace, user_namespace
 from palatium_ai.domain.policies.memory_namespace import MemoryNamespacePolicy
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
     from palatium_ai.application.services.hitl_service import HitlService
     from palatium_ai.application.services.session_scratchpad import SessionScratchpadService
+    from palatium_ai.application.services.session_service import SessionService
     from palatium_ai.domain.memory.ports import MemoryPort
     from palatium_ai.domain.ports.mcp import MCPRegistryPort, McpToolCallRecorderPort
 
@@ -46,6 +48,7 @@ class MemoryForgetService:
         mcp_tool_call_repository: McpToolCallRecorderPort | None = None,
         memory_port: MemoryPort | None = None,
         scratchpad: SessionScratchpadService | None = None,
+        session_service: SessionService | None = None,
     ) -> None:
         self._hitl = hitl_service
         self._mcp_registry = mcp_registry
@@ -53,6 +56,7 @@ class MemoryForgetService:
         self._mcp_tool_call_repository = mcp_tool_call_repository
         self._memory_port = memory_port
         self._scratchpad = scratchpad
+        self._session_service = session_service
         self._memory_pending: dict[str, MemoryForgetPayload] = {}
 
     @traceable(name="memory_forget.request")
@@ -150,10 +154,12 @@ class MemoryForgetService:
             conversation_id=payload.thread_id,
             repository=self._mcp_tool_call_repository,
         )
-        await self._delete_pending(task_id)
         if outcome.is_error:
+            # The payload outlives a failed call so the approve can be replayed; the
+            # pending row is removed only once the deletion actually happened.
             msg = "forget_memory MCP call failed"
             raise RuntimeError(msg)
+        await self._delete_pending(task_id)
         cleared = await self._clear_thread_cache(payload=payload, subject=subject)
         logger.info(
             "memory_forget.committed",
@@ -189,15 +195,61 @@ class MemoryForgetService:
 
         Medium (`memory.entries`) and L4 (Neo4j) are cleared by the MCP tool; the
         scratchpad is a thread-local cache injected ahead of them, so a stale pin
-        would keep answering the deleted fact inside the same thread.
+        would keep answering the deleted fact.
+
+        A user/org-scoped entry is visible from every thread of its owner, so clearing
+        only the requesting pad would leave the deleted fact answerable next door: pins
+        outrank durable hits. One pad that fails does not stop the others — a cache
+        cleanup must neither fake a failed forget nor silently skip the remaining
+        threads (each failure is logged with its thread id).
         """
         if self._scratchpad is None or not subject:
             return ()
+        removed: list[str] = []
+        for thread_id in await self._threads_to_purge(payload):
+            try:
+                removed.extend(
+                    await self._scratchpad.forget_matching(
+                        thread_id=thread_id,
+                        subject=subject,
+                        user_id=payload.user_id,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001  # cache cleanup must not fake a failed forget (060)
+                logger.warning("memory_forget.scratchpad_clear_failed", thread_id=thread_id, error=str(exc))
+        return tuple(removed)
+
+    async def _threads_to_purge(self, payload: MemoryForgetPayload) -> tuple[str, ...]:
+        """Every pad that can re-inject the forgotten fact, requesting thread first.
+
+        A thread-scoped entry is local by definition: another thread's pad is not its
+        cache, and deleting a note the user wrote elsewhere would be an action nobody
+        asked for. For user/org scopes the owner's sessions are the only record that can
+        name the pads without scanning memory payloads — the same source
+        ``MemoryClearService`` uses. Enumeration failure degrades to the requesting
+        thread (logged), never to "purged nothing" and never to a failed forget.
+        """
+        requested = payload.thread_id.strip()
+        thread_ids: list[str] = [requested] if requested else []
+        if payload.namespace_kind == "thread" or self._session_service is None:
+            return tuple(thread_ids)
         try:
-            return await self._scratchpad.forget_matching(thread_id=payload.thread_id, subject=subject)
-        except Exception as exc:  # noqa: BLE001  # cache cleanup must not fake a failed forget (060)
-            logger.warning("memory_forget.scratchpad_clear_failed", thread_id=payload.thread_id, error=str(exc))
-            return ()
+            owned = await self._session_service.list_thread_ids(
+                user_id=payload.user_id,
+                limit=MAX_CLEAR_THREADS,
+            )
+        except Exception as exc:  # noqa: BLE001  # same boundary as the purge itself (060)
+            logger.warning("memory_forget.thread_enumeration_failed", thread_id=requested, error=str(exc))
+            return tuple(thread_ids)
+        if len(owned) >= MAX_CLEAR_THREADS:
+            # Bounded fan-out is an ops signal, not a silent partial purge: a pin left
+            # beyond the cap would keep answering a fact the user asked to forget.
+            logger.warning("memory_forget.threads_truncated", thread_id=requested, limit=MAX_CLEAR_THREADS)
+        for thread_id in owned:
+            clean = thread_id.strip()
+            if clean and clean not in thread_ids:
+                thread_ids.append(clean)
+        return tuple(thread_ids)
 
     async def discard_pending(self, *, task_id: str) -> None:
         await self._delete_pending(task_id)

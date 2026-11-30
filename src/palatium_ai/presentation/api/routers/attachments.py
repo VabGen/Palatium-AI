@@ -30,6 +30,7 @@ from palatium_ai.domain.sessions.errors import SessionOwnershipError
 from palatium_ai.presentation.resources import get_app_resources
 from palatium_ai.presentation.security.deps import get_principal
 from palatium_ai.presentation.security.ownership import (
+    assert_thread_tenant_access,
     ensure_session_for_principal,
     load_session_for_principal,
 )
@@ -554,6 +555,12 @@ async def compliance_export(thread_id: str, request: Request) -> AttachmentCompl
     session = await session_service.get_session(thread_id=thread_id)
     if session is None or not session.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    assert_thread_tenant_access(
+        request=request,
+        principal=principal,
+        thread_context=session.context,
+        thread_owner_id=session.user_id,
+    )
 
     records = await service.compliance_export_for_thread(
         thread_id=thread_id,

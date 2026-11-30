@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from palatium_ai.domain.dialog.history import history_messages, render_history_block
 from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
 
 
@@ -56,11 +57,11 @@ async def test_fake_dialog_store_orders_turns() -> None:
     await store.append_turn(thread_id="t", role="assistant", content="b")
     window = await store.list_recent_turns(thread_id="t", limit=10)
     assert [turn.role for turn in window.turns] == ["user", "assistant"]
-    assert window.as_prompt_block().startswith("user:")
+    assert render_history_block(history_messages(window)).startswith("user:")
 
 
-def test_as_prompt_block_pins_identity_absent_from_trimmed_window() -> None:
-    """Scratchpad / recall hints survive last-K trim so name recall stays grounded (065)."""
+def test_history_messages_pin_identity_absent_from_trimmed_window() -> None:
+    """Scratchpad / recall hints survive last-K trim as facts, not as user speech (065/I4)."""
     now = datetime.now(UTC)
     # Window holds only recent noise; identity lived in an earlier turn already dropped.
     window = DialogTurnWindow(
@@ -85,12 +86,14 @@ def test_as_prompt_block_pins_identity_absent_from_trimmed_window() -> None:
         ),
         limit=12,
     )
-    block = window.as_prompt_block(
-        max_chars=2000,
-        pinned_user_texts=("привет меня зовут геннадий а тебя как?",),
-    )
-    assert "user: привет меня зовут геннадий а тебя как?" in block
-    assert block.index("геннадий") < block.index("какой сегодня план")
+    messages = history_messages(window, pinned_user_texts=("привет меня зовут геннадий а тебя как?",))
+
+    assert messages[0].role == "system"
+    assert messages[0].origin == "memory_facts"
+    assert "геннадий" in messages[0].content.casefold()
+    # Факт идёт до реплик диалога, а не выдаётся за слова пользователя.
+    assert all(message.role != "user" or "геннадий" not in message.content for message in messages[1:])
+    assert len(messages) == 3
 
 
 @pytest.mark.asyncio()
@@ -108,7 +111,7 @@ async def test_fake_dialog_store_truncate_keeping_rewinds_edit() -> None:
     assert await store.truncate_keeping(thread_id="t", keep=0) == 2
 
 
-def test_as_prompt_block_skips_pin_already_in_window() -> None:
+def test_history_messages_skips_pin_already_in_window() -> None:
     now = datetime.now(UTC)
     window = DialogTurnWindow(
         thread_id="t-dup",
@@ -124,5 +127,6 @@ def test_as_prompt_block_skips_pin_already_in_window() -> None:
         ),
         limit=12,
     )
-    block = window.as_prompt_block(pinned_user_texts=("меня зовут геннадий",))
-    assert block.count("меня зовут геннадий") == 1
+    messages = history_messages(window, pinned_user_texts=("меня зовут геннадий",))
+    assert sum(message.content.count("меня зовут геннадий") for message in messages) == 1
+    assert [message.role for message in messages] == ["user"]

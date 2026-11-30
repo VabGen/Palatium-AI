@@ -6,6 +6,13 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+#: How many thread buckets one approved Clear may erase before the list is treated as
+#: truncated. One page keeps a single approval from becoming an unbounded scan; a user
+#: above it is an ops signal (the clear reports ``threads_truncated``), never a silent
+#: partial erase. Shared with the repository so the cap cannot drift between the query
+#: that reads the ids and the code that interprets the result.
+MAX_CLEAR_THREADS = 5000
+
 
 class MemoryClearPayload(BaseModel, frozen=True):
     """Stashed until HITL approve; then Medium purge + clear_user_graph enqueue."""

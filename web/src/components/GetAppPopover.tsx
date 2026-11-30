@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
 import { t } from '../i18n';
+import { eventInsideNode, eventInsideSelector } from '../lib/domPath';
 import { encodeQr, qrToSvg } from '../lib/qr';
 
 type AppTab = 'mobile' | 'desktop';
@@ -94,10 +95,8 @@ export function GetAppPopover({ onClose }: GetAppPopoverProps): React.ReactEleme
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (panelRef.current?.contains(target)) return;
-      if (target.closest('.history-sidebar__get-app, .kimi-dd__menu--profile')) return;
+      if (eventInsideNode(event, panelRef.current)) return;
+      if (eventInsideSelector(event, '.history-sidebar__get-app, .kimi-dd__menu--profile')) return;
       onClose();
     };
     const handleKeyDown = (event: KeyboardEvent) => {

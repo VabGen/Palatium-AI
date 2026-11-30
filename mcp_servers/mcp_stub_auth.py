@@ -14,7 +14,11 @@ import secrets
 from fastapi import Header, HTTPException, status
 
 # 020: anonymous MCP is a local-bootstrap escape hatch; never valid on a hardened perimeter.
-_HARDENED_ENVIRONMENTS = frozenset({"staging", "production"})
+_HARDENED_ENVIRONMENTS = frozenset({"staging", "stage", "production", "prod"})
+#: The *only* values that may open an anonymous perimeter. Anything else — including an
+#: unknown or misspelled value such as ``prodction`` — is treated as hardened, because the
+#: old rule (``not in {staging, production}``) let a typo switch the guard off. Fail closed.
+_LOCAL_ENVIRONMENTS = frozenset({"development", "dev", "local", "test", "testing"})
 
 
 def configured_mcp_token() -> str | None:
@@ -36,11 +40,16 @@ def anon_mcp_allowed() -> bool:
     """Explicit local-only opt-in when MCP_AUTH_TOKEN is unset (default: deny).
 
     Ignored in staging/production: the flag can never open an anonymous MCP perimeter there.
+    A *misspelled* environment is ignored too: only an explicit local/deployment value may
+    allow anonymous access, so ``ENVIRONMENT=prodction`` denies instead of failing open.
     """
     raw = os.environ.get("MCP_ALLOW_ANON", "").strip().lower()
     if raw not in {"1", "true", "yes"}:
         return False
-    return _runtime_environment() not in _HARDENED_ENVIRONMENTS
+    env = _runtime_environment()
+    if env in _HARDENED_ENVIRONMENTS:
+        return False
+    return env in _LOCAL_ENVIRONMENTS
 
 
 def require_mcp_bearer(authorization: str | None = Header(default=None)) -> None:

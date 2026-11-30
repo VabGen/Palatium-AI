@@ -11,6 +11,9 @@
 | **[ops-readiness.md](ops-readiness.md)** | Чеклист staging/prod после Weeks 0–8 remediation |
 | **[agent-evals.md](agent-evals.md)** | Agent evals: PR baseline, cassette, nightly llm_judge |
 | **[adr/README.md](adr/README.md)** | ADR: зачем, формат, шаблон и реестр архитектурных решений (правило `086`) |
+| **[specs/README.md](specs/README.md)** | SPEC-001…006: контракты инвариантов I1–I12, волны P0-1…P0-6, решения владельца (норма — `005`) |
+| **[specs/i18n.md](specs/i18n.md)** | i18n-каталог системного текста: Fluent, fallback по скрипту, регистр из `TurnState`, паритет-гейт, офлайн-перевод с `# needs-review` (ADR 0020) |
+| **[slo.md](slo.md)** | SLO поведения агента: инвариант → метрика → цель → статус (`not measured` ≠ выполнено); инфраструктурные SLI — в `deploy/observability/SLO.md` |
 | **[global-retention.md](global-retention.md)** | **Global retention**: env `RETENTION_*`, CLI, классы W0–W3, dry-run→execute, диагностика |
 | **[adr/0002-global-retention-scheduler.md](adr/0002-global-retention-scheduler.md)** | ADR: global retention — out-of-band CronJob + узкая DB-роль |
 | **[../.cursor/plans/global-retention.md](../.cursor/plans/global-retention.md)** | План Global Data Retention W0–W6: политики, scheduler, GDPR/152-ФЗ (актуально на 2026-10-05) |
@@ -28,6 +31,17 @@
 | **[adr/0011-observability-cost-contracts.md](adr/0011-observability-cost-contracts.md)** | ADR: observability / cost / contracts W7–W8 — LLM chokepoint, freshness, retry, caps (2026-11-10) |
 | **[adr/0012-product-quality-evals.md](adr/0012-product-quality-evals.md)** | ADR: product-quality evals W9 — semantic / context / multi-turn / formatter (2026-11-10) |
 | **[adr/0013-memory-scope-and-curation.md](adr/0013-memory-scope-and-curation.md)** | ADR: memory scope (`use_memory`) + verified fast-path promote / HITL clear (W11, 2026-11-12) |
+| **[adr/0014-evidence-is-projected-not-generated.md](adr/0014-evidence-is-projected-not-generated.md)** | ADR: evidence проецируется из `WorkerResult`, а не генерируется моделью; schema-fail не меняет контракт (A-серия, 2026-11-20) |
+| **[adr/0015-answer-shape-is-server-owned.md](adr/0015-answer-shape-is-server-owned.md)** | ADR: ответ первой строкой; форма (`prose`/`inventory`/анализ) выполняется проекцией из измерения; каталог навыков компрессией, без тихой потери (2026-11-21) |
+| **[adr/0016-skill-search-full-index-retrieval.md](adr/0016-skill-search-full-index-retrieval.md)** | ADR: `skill_search` — read-only retrieval по полному индексу навыков, детерминированный fallback при overflow каталога (2026-11-21) |
+| **[adr/0017-wide-table-becomes-cards-on-phone.md](adr/0017-wide-table-becomes-cards-on-phone.md)** | ADR: широкая таблица (>4 колонок) на телефоне — стопка карточек с подписью колонки вместо бокового скролла; порог один с lint `table_too_wide` (2026-11-21) |
+| **[adr/0018-docx-export-parity.md](adr/0018-docx-export-parity.md)** | ADR: DOCX — проекция тех же `ContentBlock`, что и PDF; fail-closed 503 вместо чужого формата (2026-11-21) |
+| **[adr/0019-memory-extractor-evidence-and-scope.md](adr/0019-memory-extractor-evidence-and-scope.md)** | ADR: memory extractor — цитата из реплики `user`, tier'ы `user`/`thread` без `org`, отказ ≠ success, PII через `classify_for_write` (S-06, 2026-11-23) |
+| **[adr/0020-voice-model-owns-language.md](adr/0020-voice-model-owns-language.md)** | ADR: детерминированно — гарантии и системный текст; язык, тон, понимание намерения — модель; пере-ратификация I20, i18n-каталог, аудит политик (Voice, 2026-11-23) |
+| **[adr/0021-pending-file-choice-answered-in-words.md](adr/0021-pending-file-choice-answered-in-words.md)** | ADR: ответ на карточку выбора файла словами — `TurnState.pending_file_choice` на один ход, выбор только по списку карточки, имя/ординал/текст файла как свидетельство (B2, 2026-11-23) |
+| **[adr/0022-provenance-is-server-assigned.md](adr/0022-provenance-is-server-assigned.md)** | ADR: провенанс ответа назначает сервер — `DocumentMeta.provenance` + каталожный `CalloutBlock` на границе документа; текст модели больше не носит гарантию, L1 не переигрывает непроверенный ответ (2026-11-23) |
+| **[adr/0023-assumption-is-server-assigned.md](adr/0023-assumption-is-server-assigned.md)** | ADR: допущение — вторая ось доверия (`DocumentMeta.assumption`), каталожный блок первым кадром стрима; основание — закрытый `AssumptionBasis` → `assumption_basis_*` в 11 локалях, метрика `trust_notice_total`; пометка в теле удалена, ход с допущением не кэшируется (решение отложено до замера), `legacy_markdown` deprecated; I21 (2026-11-24) |
+| **[../.cursor/plans/grounded-answer-projection.md](../.cursor/plans/grounded-answer-projection.md)** | План A0–A5: детерминированный рендер findings → `ContentDocument`, evidence-гейт формы, `lead`-кадр (2026-11-20) |
 | **[../.cursor/plans/canvas-vision-phase-7.md](../.cursor/plans/canvas-vision-phase-7.md)** | План Phase 7: Canvas закрыт решением, vision заблокирован открытыми вопросами (2026-10-25) |
 | **[../.cursor/plans/response-shapes.md](../.cursor/plans/response-shapes.md)** | План: ось формы ответа, `ShapeRecipePolicy`, волны 1–4 (актуально на 2026-10-19) |
 | **[grounding-mvp-deferrals.md](grounding-mvp-deferrals.md)** | Adaptive Grounding MVP: осознанные deferrals + критерий возврата + staging A/B gate (2026-10-14) |
@@ -38,7 +52,12 @@
 | **[audit/latency-audit.md](audit/latency-audit.md)** | Аудит скорости ответа: карта `/intents/process`, узкие места, план P0–P2 (актуально на 2026-10-01) |
 | **[audit/m5-verification.md](audit/m5-verification.md)** | Верификация M5 против Graphiti: таблица гарантий bi-temporal, находки F1–F6 с классификацией (2026-10-20, live-аддендум 2026-10-21) |
 | **[audit/m3-verification.md](audit/m3-verification.md)** | Верификация M3 (`SKIP LOCKED`) против Mem0/Letta: гарантии очереди, находки E1–E7 с классификацией (2026-10-20) |
+| **[audit/refactor-playbook-audit-2026-11-23.md](audit/refactor-playbook-audit-2026-11-23.md)** | Верификация `CURSOR_REFACTOR_PLAYBOOK.md` против текущего `dev`: статус каждого пункта с file:line, список «не делать» (R-08, F-01.4, I-01 `continuation_kind`), пере-приоритизированный backlog (2026-11-23) |
+| **[audit/harness-audit-2026-11-20.md](audit/harness-audit-2026-11-20.md)** | H0: аудит приборов harness (13 таблиц, вердикт «ложный success/0», `<phone>`, доля замеренных ходов) на окне живого контейнера + Postgres (2026-11-20) |
+| **[audit/dialog-audit-2026-11-20.md](audit/dialog-audit-2026-11-20.md)** | C0–C14: read-only аудит контракта диалога (rewrite contextualizer vs. ответ, `profile_slot`, артефакт/«Все файлы», резолвер, trace, severity); вердикт по главной гипотезе, дефекты P0–P2; C0: «28 SyntaxError» = PEP 758 под Python 3.13, 0 под 3.14 (2026-11-20) |
 | **[audit/e2e-bug-report.md](audit/e2e-bug-report.md)** | Живой E2E UI-аудит памяти (Playwright): сценарии, баги, приоритеты, план исправления (2026-10-21) |
+| **[audit/voice-policy-audit-2026-11-23.md](audit/voice-policy-audit-2026-11-23.md)** | Phase Voice: аудит 76 файлов / 139 классов политик по (a) инвариант, (b) эвристика языка, (c) постправка вывода с `file:line` и адресом замены (ADR 0020, 2026-11-23) |
+| **[audit/voice-ab.md](audit/voice-ab.md)** | Voice A/B: протокол human A/B (шаблон против писателя, слепой порядок, правило вердикта), машинная половина ночного судьи и KPI доли шаблонных ответов (ADR 0020, 2026-11-23) |
 | **[architecture/streaming.md](architecture/streaming.md)** | SSE-контракт `/intents/process/stream`: события, TTFT, fast path (актуально на 2026-10-09) |
 | **[embedded-assistant.md](embedded-assistant.md)** | Embeddable-виджет `<palatium-assistant>`: контракт событий, темизация, доставка, §9 — интеграционный пакет и чек-лист приёмки для команды СЭД |
 | **[integration/INTEGRATION_CONTRACT.md](integration/INTEGRATION_CONTRACT.md)** | Draft-контракт Palatium ↔ Канцлер NEXT (endpoints/Permission/scope/auth) по сверке JavaEdms; на подтверждение команде СЭД (актуально на 2026-11-03) |

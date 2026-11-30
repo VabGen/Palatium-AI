@@ -35,6 +35,7 @@ from palatium_ai.domain.llm.models import DocumentPart, ImagePart
 from palatium_ai.domain.mcp.discovery_policy import McpDiscoveryPolicy
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
 from palatium_ai.domain.policies.researcher_observation import ResearcherObservationPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.application.services.attachment_reference_resolver import (
@@ -153,6 +154,8 @@ class ResearcherAgent(BaseAgent):
                     image_parts=input.image_parts,
                     document_parts=input.document_parts,
                 )
+            except BudgetExhaustedError:
+                raise
             except Exception:
                 logger.exception("uncovered MCP path error", task_id=str(input.task_id))
                 agent_metrics.record_error(self._config.role, "mcp_path_uncovered")
@@ -223,10 +226,16 @@ class ResearcherAgent(BaseAgent):
     ) -> AgentOutput | None:
         """Empty MCP → stub (flag off), degrade LLM (optional), or clarification (required)."""
         from palatium_ai.application.agents.researcher.outcomes import required_empty_clarification_output
-        from palatium_ai.domain.agents.researcher import MCP_EMPTY_RESULT
+        from palatium_ai.domain.agents.researcher import (
+            GROUNDING_REQUIRED_EMPTY,
+            GROUNDING_REQUIRED_EMPTY_CORPUS,
+            MCP_EMPTY_CORPUS_RESULT,
+            MCP_EMPTY_RESULT,
+        )
         from palatium_ai.domain.policies.grounding import GroundingPolicy
 
-        if mcp_result.error_message != MCP_EMPTY_RESULT:
+        empty_corpus = mcp_result.error_message == MCP_EMPTY_CORPUS_RESULT
+        if mcp_result.error_message not in {MCP_EMPTY_RESULT, MCP_EMPTY_CORPUS_RESULT}:
             return None
         enabled = is_adaptive_grounding_enabled(context.user_id)
         decision = GroundingPolicy.decide_empty_retrieval(
@@ -236,6 +245,10 @@ class ResearcherAgent(BaseAgent):
         # ``grounding`` is a validated Literal (never empty), so no fallback is needed.
         mode: str = task_input.context_packet.grounding
         user_text = task_input.context_packet.user_text
+        # An empty scope is an accepted outcome, not a failure: measure its frequency
+        # with the decision it took, before branching (stub/degrade/clarify all count).
+        if empty_corpus:
+            agent_metrics.record_grounding_empty_corpus(grounding=mode, outcome=decision.action)
         if decision.action == "stub":
             logger.warning(
                 "researcher.grounding_stub",
@@ -260,8 +273,16 @@ class ResearcherAgent(BaseAgent):
                 len_bucket=bucket_len(user_text),
             )
             agent_metrics.record_grounding_required_empty()
-            question = GroundingPolicy.required_empty_clarification(user_text)
-            result = required_empty_clarification_output(task_id, question=question)
+            question = (
+                GroundingPolicy.empty_corpus_clarification(user_text)
+                if empty_corpus
+                else GroundingPolicy.required_empty_clarification(user_text)
+            )
+            result = required_empty_clarification_output(
+                task_id,
+                question=question,
+                error=GROUNDING_REQUIRED_EMPTY_CORPUS if empty_corpus else GROUNDING_REQUIRED_EMPTY,
+            )
             agent_metrics.record_grounding_latency(
                 mode=mode,
                 degraded=True,

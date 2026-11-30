@@ -42,6 +42,28 @@ class RetentionConfig(BaseConfig):
         validation_alias="RETENTION_MEMORY_INFERRED_DAYS",
         description="ADR 0008: shorter TTL for trust=inferred extract/compact facts.",
     )
+    memory_verified_max_days: int = Field(
+        default=365,
+        ge=1,
+        le=3650,
+        validation_alias="RETENTION_MEMORY_VERIFIED_MAX_DAYS",
+        description=(
+            "Absolute ceiling of one verified-fact verification period, measured from the "
+            "last explicit human confirmation. Activity/plain re-saves slide inside it; "
+            "only «запомни …» / HITL confirm starts a new period."
+        ),
+    )
+    memory_verified_lead_days: int = Field(
+        default=30,
+        ge=0,
+        le=365,
+        validation_alias="RETENTION_MEMORY_VERIFIED_LEAD_DAYS",
+        description=(
+            "Report lead window: the nightly job counts verified facts whose verification "
+            "period ends within this many days. Reporting only — it does not extend, "
+            "demote or delete anything."
+        ),
+    )
     attachment_pii_days: int = Field(
         default=90,
         ge=1,

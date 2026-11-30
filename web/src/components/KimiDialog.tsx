@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useOverlayLayer } from '../lib/overlayLayer';
 import { IconX } from '../icons/kimiStroke';
 
 export type KimiDialogProps = {
@@ -46,6 +47,7 @@ export function KimiDialog({
   const descId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
+  const overlay = useOverlayLayer();
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -148,6 +150,6 @@ export function KimiDialog({
         {footer ? <div className="kimi-modal__foot">{footer}</div> : null}
       </div>
     </div>,
-    document.body
+    overlay
   );
 }

@@ -175,9 +175,21 @@ class PostgresKnowledgePort:
                     query=cleaned,
                     limit=safe_limit,
                 )
+            hits = tuple(_hit_from_payload(item) for item in raw_hits)
+            # Presence is probed only on a miss: a populated result must not pay for a
+            # second statement, and a user only needs the answer when nothing was found.
+            corpus_documents: bool | None = None
+            if not hits:
+                corpus_documents = await self._scope_has_documents(
+                    user_id=query.user_id,
+                    thread_id=query.thread_id,
+                    project_id=query.project_id,
+                    source_document_id=query.source_document_id,
+                )
             return KnowledgeSearchResult(
-                hits=tuple(_hit_from_payload(item) for item in raw_hits),
+                hits=hits,
                 query=query.query,
+                corpus_documents=corpus_documents,
             )
         finally:
             agent_metrics.record_memory_query_duration(time.perf_counter() - started)
@@ -293,6 +305,34 @@ class PostgresKnowledgePort:
             prefix = project_source_document_prefix(project_id)
             filters.append(doc.source_document_id.startswith(prefix))
         return filters
+
+    async def _scope_has_documents(
+        self,
+        *,
+        user_id: str,
+        thread_id: str | None,
+        project_id: str | None,
+        source_document_id: str | None,
+    ) -> bool:
+        """EXISTS-style probe: does the caller's current scope hold any document?
+
+        ``LIMIT 1`` is deliberate — an empty knowledge base is a user-facing fact, a count is
+        not. A ``COUNT(*)`` would also grow with the corpus for no answer-level gain, and the
+        number would travel through the tool payload into the model's context.
+        """
+        filters: list[ColumnElement[Any]] = [KnowledgeDocumentORM.user_id == user_id]
+        filters.extend(
+            self._scope_filters(
+                KnowledgeDocumentORM,
+                thread_id=thread_id,
+                project_id=project_id,
+                source_document_id=source_document_id,
+            )
+        )
+        async with self._session_factory() as session:
+            await set_rls_user_scope(session, user_id)
+            result = await session.execute(select(KnowledgeDocumentORM.id).where(*filters).limit(1))
+            return result.first() is not None
 
     async def _search_token_overlap(
         self,

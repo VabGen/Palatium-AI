@@ -107,6 +107,14 @@ class HITLResolveRequest(BaseModel):
         max_length=512,
         description="WebAuthn/IdP/HMAC step-up proof for high-risk mcp_tool_approval.",
     )
+    feedback: str | None = Field(
+        default=None,
+        max_length=2_000,
+        description=(
+            "What the human wants changed on a quality_review reject. Carried into the "
+            "revision as ``revision_feedback`` so «Переработать» is a choice, not a re-roll."
+        ),
+    )
 
 
 class HITLResolveResult(BaseModel):
@@ -123,6 +131,23 @@ def clamp_ttl_seconds(ttl_seconds: int | None = None) -> int:
     """TTL карточки строго в диапазоне 5–30 минут."""
     value = _TTL_DEFAULT_SECONDS if ttl_seconds is None else ttl_seconds
     return max(_TTL_MIN_SECONDS, min(_TTL_MAX_SECONDS, value))
+
+
+#: Grace between ``expires_at`` and the sweep that escalates a pending card
+#: (``bootstrap._HITL_SWEEP_INTERVAL_SECONDS``). A pending payload must outlive it.
+HITL_SWEEP_INTERVAL_SECONDS = 60
+
+
+def required_pending_ttl(card_ttl_seconds: int | None = None) -> int:
+    """Seconds a pending off-graph payload must live: card + sweep grace + escalation.
+
+    One rule for every service that parks a payload behind a HITL card. The card TTL is
+    clamped first, so a caller passing an out-of-range value cannot shorten the window; the
+    escalation leg uses the default manager TTL, which is what ``_expire_card`` assigns
+    (``clamp_ttl_seconds(None)``). A payload that dies with the user card leaves the
+    escalated manager card with nothing to execute — the bug this policy closes.
+    """
+    return clamp_ttl_seconds(card_ttl_seconds) + HITL_SWEEP_INTERVAL_SECONDS + clamp_ttl_seconds(None)
 
 
 def new_card_id() -> str:

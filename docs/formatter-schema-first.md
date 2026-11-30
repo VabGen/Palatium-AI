@@ -69,7 +69,7 @@ sum(rate(palatium_response_shape_total{outcome=~"satisfied|mismatch|mechanical_.
 
 | Метрика | Значения |
 |---|---|
-| `palatium_formatter_schema_total{path,outcome}` | `path`: `schema_first` / `legacy_markdown`; `outcome`: `valid`, `invalid`, `empty_blocks`, `unsupported`, `fallback` |
+| `palatium_formatter_schema_total{path,outcome}` | `path`: `schema_first` / `legacy_markdown`; `outcome`: `valid`, `invalid`, `incomplete`, `empty_blocks`, `unsupported`, `refusal`, `fallback` |
 | `palatium_formatter_partial_block_total{outcome}` | стриминговые блоки, не ставшие типизированным кадром: `unparsable` (сканер/протокол), `invalid` (контракт `ContentBlock`) |
 | `palatium_formatter_icon_coverage` | доля heading с иконкой после `PresentationIconPolicy` enrich (0..1; kimi-answer-formatting) |
 | `palatium_agent_errors_total{error_type}` | `schema_first_llm_stage_failure`, `llm_stage_failure` — транспорт/таймаут |
@@ -92,9 +92,15 @@ sum(rate(palatium_formatter_schema_total{path="schema_first",outcome=~"valid|inv
 Из знаменателя **исключены** осознанно:
 
 - `unsupported` — провайдер отказал в `stream` + `json_schema`, вердикта по схеме нет;
+- `refusal` — провайдер остановился на отказе по политике (`refusal`, `content_filter`,
+  `SAFETY`…): модель отказалась, JSON-продукта не существует, и повтор того же промпта
+  с тем же бюджетом получит тот же отказ (C25). Попытка не входит в знаменатель
+  валидности, ремонт по ней не запускается, а ход рендерится детерминированно из уже
+  доказанного (черновик воркера → grounded-проекция → честный отказ);
 - `empty_blocks` — документ схему прошёл, но модель выбросила содержимое: это
   дефект контента, а не схемы, и он не должен растворять сигнал промпта/модели;
-- транспортные ошибки — их владелец `palatium_agent_errors_total`.
+- транспортные ошибки — их владелец `palatium_agent_errors_total` (`llm_refusal` там же
+  считает отказы, чтобы доля политических отказов не пряталась в общем счётчике).
 
 ```promql
 # p95 latency schema_first против legacy
@@ -110,6 +116,7 @@ histogram_quantile(0.95, sum by (le) (rate(palatium_agent_request_duration_secon
 | schema validity rate < 0.995 за 30 мин (`path="schema_first"`) | `PCT=0`, разобрать провайдера/схему |
 | `outcome="empty_blocks"` > 1% попыток | `PCT=0`, разобрать промпт/схему (`required` на `blocks`) |
 | `outcome="unsupported"` > 0.5% | `PCT=0`, разобрать провайдера |
+| `outcome="refusal"` > 0 | разобрать промпт/вход: отказ по политике — не дефект схемы и не повод повторять вызов |
 | p95(schema_first) / p95(legacy) > 1.2 | пауза рампы |
 | format-регрессии (иконки, списки, формальность) | `PCT=0` |
 
@@ -147,7 +154,7 @@ JSON-путь legacy, и Critic. `ContentDocument.model_validate_json` напр�
 ## Детерминированный lint (W0a)
 
 Документ, валидный по Pydantic, ещё не обязательно корректен для пользователя.
-`domain/content/lint/` проверяет пять классов дефектов на каждом ходе Formatter'а
+`domain/content/lint/` проверяет девять классов дефектов на каждом ходе Formatter'а
 (оба контракта и fallback):
 
 | Правило | Что ловит |
@@ -157,6 +164,28 @@ JSON-путь legacy, и Critic. `ContentDocument.model_validate_json` напр�
 | `duplicate_prose` | два соседних блока с одинаковым текстом |
 | `markdown_residue` | `#`, `|`, `- `, `>` в начале plain-text блока |
 | `empty_section` | заголовок без тела |
+| `sparse_analysis_structure` | `analysis`/`report`/`guide` с заголовками, но без `kv`/вложенных списков |
+| `missing_section_icons` | у первого заголовка плотного документа нет иконки |
+| `undivided_dense_answer` | `analysis`/`report`/`guide`, ≥ 400 символов прозы и ни одного заголовка |
+| `fused_sections` | абзац несёт авторскую последовательность разделов (`**Вывод:** … **Рекомендация:** …`) |
+
+## Авторские метки разделов внутри абзаца
+
+Модель, которой форма не оставила места под второй смысловой блок (например
+`comparison_table` разрешает один абзац после таблицы), пишет вывод и рекомендацию
+в один абзац жирными метками. Жирная метка с двоеточием в начале предложения — это
+типизированный маркер раздела, а не акцент, поэтому `SectionLabelsPolicy`
+(`domain/policies/section_labels.py`) до отрисовки разворачивает такой абзац в
+`heading` + `paragraph`. Текст заголовка — метка модели, дословно; тела — исходные
+предложения; список слов-меток не хардкодится (055). Порог — две метки в абзаце:
+одна жирная метка остаётся акцентом.
+
+Разворот выполняется в `align_formatter_meta` только пока на экране нет типизированных
+блоков: перестроить уже отрисованный `block_delta` — это сдвиг текста, который читает
+пользователь (040). Поэтому в schema-first со стримингом абзац остаётся слитым, а
+`fused_sections` фиксирует его как сигнал: контракт формы (`## RESPONSE SHAPE` в
+`formatter/prompts.py`) прямо разрешает выводу и рекомендации отдельный
+`heading` + `paragraph`, чтобы модель не клеила их в один абзац.
 
 Линтер **не переписывает** документ: правки остаются в repair-пути Formatter'а.
 Форма ответа не проверяется — её владелец `ShapeRecipePolicy`. Сигнал —

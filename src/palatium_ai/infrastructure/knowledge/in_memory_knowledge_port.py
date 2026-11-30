@@ -94,6 +94,7 @@ class InMemoryKnowledgePort:
             else None
         )
         scored: list[tuple[float, _StoredChunk]] = []
+        scoped_document_ids: set[UUID] = set()
         for chunk in self._chunks:
             if chunk.user_id != query.user_id:
                 continue
@@ -103,6 +104,7 @@ class InMemoryKnowledgePort:
                 continue
             if project_prefix and not (chunk.source_document_id or "").startswith(project_prefix):
                 continue
+            scoped_document_ids.add(chunk.document_id)
             blob = chunk.search_text.lower()
             overlap = sum(1 for token in tokens if token in blob) if tokens else (1 if cleaned in blob else 0)
             if overlap > 0:
@@ -121,4 +123,8 @@ class InMemoryKnowledgePort:
             )
             for score, chunk in scored[: query.limit]
         )
-        return KnowledgeSearchResult(hits=hits, query=query.query)
+        return KnowledgeSearchResult(
+            hits=hits,
+            query=query.query,
+            corpus_documents=bool(scoped_document_ids) if not hits else None,
+        )

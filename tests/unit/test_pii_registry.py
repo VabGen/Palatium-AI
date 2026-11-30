@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from palatium_ai.core.observability.redaction import redact
-from palatium_ai.core.security.pii import contains_pii, scan_pii, scrub_pii
+from palatium_ai.core.security.pii import PiiProfile, contains_pii, scan_pii, scrub_pii
 from palatium_ai.core.security.pii.detectors import DETECTORS, detectors_for
 from palatium_ai.domain.memory.pii import mask_pii_in_text, text_looks_like_pii
 
@@ -118,3 +118,15 @@ def test_empty_text_is_not_scanned() -> None:
     assert scan_pii("").findings == ()
     assert scrub_pii("") == ""
     assert contains_pii("") is False
+
+
+_IDENTIFIER_UUID = "31143920-9965-42c6-914e-99dbedec11fd"
+
+
+@pytest.mark.parametrize("profile", ("strict", "observability"))
+def test_identifier_is_not_pii_on_either_boundary(profile: PiiProfile) -> None:
+    """An id must not be classified *and* must not be masked: storage shares one registry."""
+    assert not contains_pii(_IDENTIFIER_UUID, profile=profile)
+    assert scan_pii(f"файл {_IDENTIFIER_UUID}", profile=profile).findings == ()
+    # Memory text (strict/bracket) would otherwise store "[PHONE]-42c6-…" and lose the link.
+    assert mask_pii_in_text(f"файл {_IDENTIFIER_UUID}") == f"файл {_IDENTIFIER_UUID}"

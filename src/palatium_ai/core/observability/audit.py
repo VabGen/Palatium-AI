@@ -5,17 +5,22 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
+import importlib
 import json
 import os
+import sys
 import tempfile
+import time
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
-from typing import Final
+from typing import Any, Final
 
 from pydantic import BaseModel, Field
 
@@ -23,6 +28,13 @@ from palatium_ai.core.exceptions import AuditChainIntegrityError, AuditWriteDegr
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.security.secret_scanner import SecretScanError, scan_text_fields
+
+#: Платформенные примитивы лока берутся через ``importlib``, а не ``import``: модуль
+#: собирается на обеих платформах, и жёсткий импорт ``fcntl``/``msvcrt`` падал бы на чужой.
+#: ``Any`` здесь честнее ignore-комментариев: типы ``flock``/``locking`` не пересекаются.
+_HAS_FCNTL: Final[bool] = sys.platform != "win32"
+_fcntl: Any = importlib.import_module("fcntl") if _HAS_FCNTL else None
+_msvcrt: Any = None if _HAS_FCNTL else importlib.import_module("msvcrt")
 
 logger = get_logger(__name__)
 
@@ -114,6 +126,117 @@ def _audit_hmac_secret() -> str | None:
     return raw or None
 
 
+def canonical_payload(
+    *,
+    timestamp: str,
+    conversation_id: str,
+    event: str,
+    metadata: dict[str, str],
+) -> dict[str, object]:
+    """Payload, который хэшируется. Единственная формулировка канона (040).
+
+    Metadata опускается, когда пуста; порядок ключей — вставка, без сортировки. Функция
+    модульного уровня, чтобы ротация (``audit_rotation``) и будущие читатели считали ту же
+    строку, а не копировали её: расхождение здесь стоит «hash mismatch» на каждой записи.
+    """
+    payload: dict[str, object] = {"timestamp": timestamp, "conversation_id": conversation_id, "event": event}
+    if metadata:
+        payload["metadata"] = metadata
+    return payload
+
+
+def compute_current_hash(previous_hash: str, payload: dict[str, object]) -> str:
+    """``sha256(previous_hash + canonical_json)`` — без double-hash и без ``sort_keys``."""
+    payload_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+    return hashlib.sha256(f"{previous_hash}{payload_json}".encode()).hexdigest()
+
+
+#: Сколько ждать межпроцессный лок. Append — это чтение хвоста и одна строка: держатель
+#: отпускает лок за миллисекунды, так что 5 с — это уже «кто-то завис», а не «идёт запись».
+_LOCK_ACQUIRE_TIMEOUT_SEC: Final[float] = 5.0
+_LOCK_POLL_SEC: Final[float] = 0.02
+
+
+def chain_lock_path(chain_path: Path) -> Path:
+    """Имя лока, выводимое из имени цепочки: `audit-chain.log` → `.audit-chain.lock`.
+
+    Та же схема имени, что в ``.cursor/hooks/lib/audit_chain.py``: два писателя
+    (процесс API и хук редактора) обязаны исключать друг друга, иначе цепочка ветвится и
+    дневной верификатор показывает «chain break» — то есть подделку, которой не было.
+    """
+    return chain_path.parent / f".{chain_path.stem}.lock"
+
+
+def chain_lock(chain_path: Path, *, timeout: float = _LOCK_ACQUIRE_TIMEOUT_SEC) -> contextlib.AbstractContextManager[None]:
+    """Межпроцессный лок цепочки для операций, которые её **заменяют** (ротация).
+
+    Append берёт лок внутри себя; ротация обязана взять тот же лок снаружи, иначе хук может
+    дописать запись в файл между чтением и ``replace`` — и эта запись исчезнет, хотя
+    ``append`` вернул успех.
+    """
+    return _cross_process_lock(chain_lock_path(chain_path), timeout=timeout)
+
+
+@contextlib.contextmanager
+def _cross_process_lock(lock_path: Path, *, timeout: float = _LOCK_ACQUIRE_TIMEOUT_SEC) -> Iterator[None]:
+    """Эксклюзивный лок файла цепочки, общий с Python-хуками (040).
+
+    Два механизма, один протокол на платформу:
+
+    * POSIX — ``flock``: ядро снимает блокировку при смерти держателя, поэтому «устаревший
+      лок» здесь невозможен по построению;
+    * Windows — ``msvcrt.locking`` на первых двух байтах: блокировка принадлежит handle и
+      снимается закрытием handle (проверено: убитый держатель лок не оставляет).
+
+    ``O_EXCL``-файл, который использовали раньше, этого свойства не имеет: убитый процесс
+    оставлял вечный лок, и каждая следующая запись ждала таймаут. По этой же причине здесь
+    нет эвристики «снять лок старше N секунд» — она могла бы снять **живую** блокировку и
+    как раз разветвить цепочку.
+
+    Таймаут — не OSError: запись просто не состоялась, и вызывающий обязан деградировать, а
+    не уронить ход (020: аудит не блокирует пользовательский сценарий).
+    """
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.touch(exist_ok=True)
+    with lock_path.open("r+b") as handle:
+        if _HAS_FCNTL:
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    _fcntl.flock(handle.fileno(), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise AuditWriteDegradedError(
+                            f"audit chain lock {lock_path} busy > {timeout}s; event not written"
+                        ) from None
+                    time.sleep(_LOCK_POLL_SEC)
+            try:
+                yield
+            finally:
+                _fcntl.flock(handle.fileno(), _fcntl.LOCK_UN)
+            return
+
+        # Windows: LK_NBLCK на первых двух байтах от начала файла. Содержимое лока не нужно:
+        # читать диапазон, который держит другой процесс, нельзя (PermissionError), а
+        # блокировать байты за EOF можно — поэтому файл остаётся пустым.
+        handle.seek(0)
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                _msvcrt.locking(handle.fileno(), _msvcrt.LK_NBLCK, 2)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise AuditWriteDegradedError(f"audit chain lock {lock_path} busy > {timeout}s; event not written") from None
+                time.sleep(_LOCK_POLL_SEC)
+        try:
+            yield
+        finally:
+            with contextlib.suppress(OSError):
+                _msvcrt.locking(handle.fileno(), _msvcrt.LK_UNLCK, 2)
+
+
 def _normalize_timestamp(raw: str) -> str:
     """Нормализует timestamp к единому формату ``YYYY-MM-DDTHH:MM:SSZ``.
 
@@ -203,30 +326,16 @@ class AuditChainLogger:
         event: str,
         metadata: dict[str, str],
     ) -> dict[str, object]:
-        """Канонический payload для hashing.
-
-        Единственный источник истины для append() и verify_chain().
-        Metadata опускается, когда пустая — оба метода обязаны
-        согласованно использовать этот метод, иначе верификация молча
-        разойдётся с записью.
-        """
-        payload: dict[str, object] = {
-            "timestamp": timestamp,
-            "conversation_id": conversation_id,
-            "event": event,
-        }
-        if metadata:
-            payload["metadata"] = metadata
-        return payload
+        """Канонический payload — делегирует модульной функции (одна формула на всех)."""
+        return canonical_payload(
+            timestamp=timestamp,
+            conversation_id=conversation_id,
+            event=event,
+            metadata=metadata,
+        )
 
     def _compute_current_hash(self, previous_hash: str, payload: dict[str, object]) -> str:
-        payload_json = json.dumps(
-            payload,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=False,
-        )
-        return hashlib.sha256(f"{previous_hash}{payload_json}".encode()).hexdigest()
+        return compute_current_hash(previous_hash, payload)
 
     def _compute_integrity_mac(self, current_hash: str) -> str | None:
         if not self.hmac_secret:
@@ -258,7 +367,14 @@ class AuditChainLogger:
             raise AuditChainIntegrityError(str(exc)) from exc
         normalized_ts = _normalize_timestamp(timestamp)
 
-        with self._lock:
+        # Лок берётся до чтения хвоста: read-modify-write без него — это две записи с
+        # одинаковым previous_hash, если второй писатель (хук редактора) вклинился
+        # между чтением и записью. Файловый лок поверх threading.Lock, потому что
+        # threading.Lock не виден другому процессу.
+        # При аварийном redirect на temp (read_only mount) лок остаётся на прежнем пути;
+        # следующий append возьмёт лок уже нового файла — fallback-путь всё равно
+        # уникален для процесса.
+        with self._lock, _cross_process_lock(chain_lock_path(self.file_path)):
             previous_hash = self._read_last_current_hash()
             payload = self._canonical_payload(
                 timestamp=normalized_ts,
@@ -347,7 +463,7 @@ class AuditChainLogger:
             )
         except AuditChainIntegrityError:
             raise
-        except OSError:
+        except (OSError, AuditWriteDegradedError) as exc:
             global _AUDIT_WRITE_FAILURES_TOTAL
             _AUDIT_WRITE_FAILURES_TOTAL += 1
             agent_metrics.record_audit_write_failure()
@@ -363,6 +479,9 @@ class AuditChainLogger:
                 event=event,
                 metadata=metadata,
             )
+            if isinstance(exc, AuditWriteDegradedError):
+                # Лок не был взят за таймаут: событие сохранено в dead-letter, ход продолжается.
+                raise
             raise AuditWriteDegradedError(
                 f"Audit chain write failed for event={event!r}; event preserved in dead-letter"
             ) from None
@@ -398,20 +517,30 @@ class AuditChainLogger:
                 metadata,
             )
 
-    def verify_chain(self, *, limit: int | None = None) -> list[str]:
+    def last_hash(self) -> str:
+        """``current_hash`` последней записи (публичная обёртка для ротации и верификатора).
+
+        ``GENESIS_HASH`` для пустого/отсутствующего файла. Ошибка чтения — исключение, а не
+        genesis: «не смог прочитать» и «цепочка начинается с нуля» — разные факты, и второй
+        молча стёр бы историю из проверки.
+        """
+        return self._read_last_current_hash()
+
+    def verify_chain(self, *, limit: int | None = None, anchor: str = GENESIS_HASH) -> list[str]:
         """Проверяет целостность цепочки; возвращает список ошибок.
 
-        Пустой список = chain валиден от genesis (или от начала файла,
-        если он был ротирован — тогда first-line chain break ожидаем).
+        Пустой список = цепочка валидна от ``anchor``. ``anchor`` — это ``current_hash``
+        последней записи холодного файла после ротации: без него первый же блок горячего
+        файла читался бы как «chain break», то есть как подделка, которой не было (040).
 
-        Использует тот же _canonical_payload, что и append() — расхождение
-        невозможно по построению.
+        ``limit`` считает записи от начала файла — это отладочный режим, а не tail-проверка:
+        повреждение хвоста при нём остаётся невидимым.
         """
         errors: list[str] = []
         if not self.file_path.exists():
             return errors
 
-        previous = GENESIS_HASH
+        previous = anchor
         with self.file_path.open("r", encoding="utf-8") as f:
             for line_no, line in enumerate(f, 1):
                 if limit is not None and line_no > limit:

@@ -25,7 +25,10 @@ _KEEPER_PAYLOAD = json.dumps(
             {
                 "text": "User prefers meeting agendas as tables",
                 "kind": "preference",
+                "scope": "user",
                 "confidence": 0.9,
+                "evidence_quote": "Дай в виде таблицы",
+                "source_role": "user",
                 "key_hint": "pref-tables",
             }
         ],

@@ -1,0 +1,133 @@
+{
+  "measured_at": "2026-11-26",
+  "method": "scripts/measure_intent_latency.py --series <cache-free captures>",
+  "cache_bypass": "extra_body={'cache': {'no-cache': True}} (scenario_experiments.install_cache_bypass); RESPONSE_CACHE_ENABLED=false in the runner",
+  "model": "tier-small",
+  "model_tier": "small",
+  "series": [
+    "nc-t00-first",
+    "nc-t00-name",
+    "nc-t00-turn2",
+    "nc-t04-first",
+    "nc-t04-name",
+    "nc-t04-turn2",
+    "nc-t06-first",
+    "nc-t06-name",
+    "nc-t06-turn2",
+    "nc-t08-first",
+    "nc-t08-name",
+    "nc-t08-turn2",
+    "d10-capability-nc"
+  ],
+  "turns": 1640,
+  "judged_series": "d10-capability-judged-nc — 40 forced judged turns (scenarios/capability/02-capability-judged.yaml, --experiment judged-turn=0.6 + cache-bypass, run_meta.json carries both markers). Forced on purpose: no natural capture in this repository contains a Critic judge call.",
+  "note": "Per-node p95 as the turn actually spends it: 'agents' is the model call of the node, 'render' is the deterministic writer with no request. Discarded --warmup turns are excluded. Latency through the gateway's Redis cache is not in here at all (29 ms classifier p50 vs 1220 ms cache-free). The `critic` node of the natural captures is the deterministic passthrough (p95 8 ms); the judge is only in `critic_judge`, from the forced series.",
+  "nodes": {
+    "intent_classifier": {
+      "p50_ms": 1220,
+      "p95_ms": 1571,
+      "max_ms": 8434,
+      "samples": 1640,
+      "measured_on": "12 social series (cache-free)"
+    },
+    "intent_classifier_capability": {
+      "p50_ms": 1214,
+      "p95_ms": 1228,
+      "max_ms": 1237,
+      "samples": 40,
+      "measured_on": "d10-capability-nc (the row's own turns: shorter prompt than social)"
+    },
+    "researcher_reason_only": {
+      "p50_ms": 1746,
+      "p95_ms": 2162,
+      "max_ms": 2667,
+      "samples": 40,
+      "measured_on": "d10-capability-nc"
+    },
+    "formatter_llm": {
+      "p50_ms": 245,
+      "p95_ms": 350,
+      "max_ms": 7147,
+      "samples": 1640,
+      "measured_on": "12 social series (the writer sends a request)"
+    },
+    "formatter_render": {
+      "p50_ms": 4,
+      "p95_ms": 5,
+      "max_ms": 6,
+      "samples": 40,
+      "measured_on": "d10-capability-nc (draft rendered, no writer request)"
+    },
+    "intent_classifier_judged": {
+      "p50_ms": 1212.5,
+      "p95_ms": 1230.0,
+      "max_ms": 1232.0,
+      "samples": 40,
+      "measured_on": "d10-capability-judged-nc (same prompt as the pass series; kept separate so the judged sum comes from one capture)"
+    },
+    "researcher_reason_only_judged": {
+      "p50_ms": 1602.0,
+      "p95_ms": 1995.5,
+      "max_ms": 2144.0,
+      "samples": 40,
+      "measured_on": "d10-capability-judged-nc"
+    },
+    "critic_judge": {
+      "p50_ms": 591.5,
+      "p95_ms": 646.6,
+      "max_ms": 668.0,
+      "samples": 40,
+      "measured_on": "d10-capability-judged-nc (the Critic really asked the model: not a passthrough)"
+    },
+    "formatter_llm_capability": {
+      "p50_ms": 1469.5,
+      "p95_ms": 1832.5,
+      "max_ms": 2024.0,
+      "samples": 40,
+      "measured_on": "d10-capability-judged-nc (the writer composes the registry card; social replies cost 350)"
+    }
+  },
+  "rows": {
+    "social_conversation": {
+      "path": ["intent_classifier", "formatter_llm"],
+      "why": "label + writer, the writer composes the greeting"
+    },
+    "response_formatting": {
+      "path": ["intent_classifier", "formatter_llm"],
+      "why": "label + writer; the transform itself is the writer's request"
+    },
+    "capability_discovery": {
+      "path": ["intent_classifier_capability", "researcher_reason_only", "formatter_render"],
+      "why": "label + researcher draft + deterministic card; the row's own turns carry their own classifier p95",
+      "judged_path": [
+        "intent_classifier_judged",
+        "researcher_reason_only_judged",
+        "critic_judge",
+        "formatter_llm_capability"
+      ],
+      "judged_path_p95_ms": 5704.6,
+      "judged_path_hop_p95_ms": 5674,
+      "judged_route_decision": {
+        "decided_at": "2026-11-26",
+        "decision": "accepted_canonical_card",
+        "why": "The exhausted writer of this row is `deterministic` and `writer.py:413` renders `_capability_blocks` — the same canonical card the pass path ships. Under `enforce` a judged capability turn therefore still answers correctly and in the product's own words; what it loses is the free-form composition it had already paid to attempt (classifier + researcher + judge ≈ 3870 ms). Raising the row would double a capability turn's budget to buy prose that replaces a canonical card, so the owner kept 3500 and accepted the card as the outcome.",
+        "still_open": "Whether to stop paying for the judge and the free-form writer on this row at all (drop them: `max_llm_calls`, routing) is a behaviour change and needs its own ADR — this decision only settles the budget."
+      },
+      "judged_path_gap": "Measured, not inferred: 40 forced judged turns (--experiment judged-turn=0.6, cache bypassed) cost 5704.6 ms as a node-p95 sum and 5674 ms as the hop total p95, against a 3500 ms row. Accepted by the owner as `judged_route_decision` — the row is not raised, a judged turn ends on the canonical capability card."
+    },
+    "knowledge_request": {
+      "path": ["intent_classifier", "researcher_reason_only", "formatter_llm"],
+      "why": "label + worker + writer; the 25 s row has no measured retrieval tail here"
+    }
+  },
+  "unmeasured": {
+    "tool_execution": {
+      "why": "No measured path: the row's healthy route spends an MCP tool call and a worker, and neither the tool hop nor the worker tier has a cache-free p95 in this repository. The 20 s budget is a ceiling the plan sized by design, not by this fixture — it still has no derivation (docs/hardening/MASTER_PLAN.md §3.2.7 п.9, the revision seam).",
+      "owner": "D12 / §3.2.7 п.9 (revision budget) — not part of D10"
+    },
+    "multi_step_workflow": {
+      "why": "No measured path: no capture in this repository drives a multi-step workflow, so there is no per-node p95 to sum. The 30 s budget stays a design ceiling, not a measurement.",
+      "owner": "no calibration series yet"
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "probe_namespace": "rerank-probe-16f139024bb5",
+  "iterations": 50,
+  "warmup": 5,
+  "rows_per_namespace": 24,
+  "cold_every": 10,
+  "per_namespace": {
+    "0": {
+      "namespace": "chat/thread/rerank-probe-16f139024bb5",
+      "plain": {
+        "n": 50,
+        "p50_ms": 172.07,
+        "p95_ms": 211.43,
+        "max_ms": 229.56
+      },
+      "rerank": {
+        "n": 50,
+        "p50_ms": 920.59,
+        "p95_ms": 1040.77,
+        "max_ms": 1246.76
+      },
+      "ratio_p95": 4.923
+    },
+    "1": {
+      "namespace": "user/rerank-probe-16f139024bb5",
+      "plain": {
+        "n": 50,
+        "p50_ms": 174.48,
+        "p95_ms": 200.38,
+        "max_ms": 206.43
+      },
+      "rerank": {
+        "n": 50,
+        "p50_ms": 906.52,
+        "p95_ms": 1111.42,
+        "max_ms": 1129.45
+      },
+      "ratio_p95": 5.547
+    },
+    "2": {
+      "namespace": "org/rerank-probe-16f139024bb5",
+      "plain": {
+        "n": 50,
+        "p50_ms": 169.47,
+        "p95_ms": 201.69,
+        "max_ms": 206.61
+      },
+      "rerank": {
+        "n": 50,
+        "p50_ms": 902.11,
+        "p95_ms": 1103.11,
+        "max_ms": 1118.59
+      },
+      "ratio_p95": 5.469
+    }
+  },
+  "per_turn": {
+    "plain": {
+      "n": 50,
+      "p50_ms": 523.07,
+      "p95_ms": 583.9,
+      "max_ms": 601.3
+    },
+    "rerank": {
+      "n": 50,
+      "p50_ms": 2757.12,
+      "p95_ms": 3035.93,
+      "max_ms": 3169.55
+    },
+    "delta_p95_ms": 2452.02,
+    "ratio_p95": 5.199
+  }
+}

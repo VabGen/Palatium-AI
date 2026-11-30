@@ -11,6 +11,7 @@ import { IconButton } from './ui/IconButton';
 import {
   INTENT_TEXT_LIMIT,
   deleteAttachment,
+  downloadDocumentDocx,
   downloadDocumentPdf,
   ensureAccessToken,
   fetchDialogTurns,
@@ -49,6 +50,7 @@ import { markFirstVisualStart, measureFirstVisual } from '../lib/firstVisual';
 import { pendingPhaseForNode } from '../lib/pendingOrb';
 import { useStreamAnnouncer } from '../lib/useStreamAnnouncer';
 import { isArtifactWorthy } from '../lib/artifactDocument';
+import { attachmentMatchesSourceRef, resolveAnswerFiles } from '../lib/answerFiles';
 import {
   buildDialogueNavEntries,
   dialogueTurnDomId,
@@ -91,6 +93,7 @@ import {
   writePinnedThreadIds,
 } from '../lib/pinnedThreads';
 import { cleanHistorySnippet } from '../lib/historyPreview';
+import { scrollContainerTo } from '../lib/scrollContainer';
 import { mapSessionsToShelf, mergeShelfWithLiveThread } from '../lib/sessionShelf';
 import {
   hashForProject,
@@ -218,6 +221,12 @@ const LOGO_VIEWS: ReadonlySet<ShellView> = new Set<ShellView>(['chat', 'deep-res
  */
 const COUNTER_WARN_THRESHOLD = 2_000;
 
+/**
+ * Допуск «лента прижата к низу» (px). Меньше — кнопка «к последнему» не нужна;
+ * больше — палец/трекпад уже отвёл ленту на строку, и кнопка обязана появиться.
+ */
+const TRANSCRIPT_END_SLACK_PX = 8;
+
 type AssistantChatMessage = {
   id: string;
   role: 'assistant';
@@ -229,6 +238,11 @@ type AssistantChatMessage = {
    */
   revision?: DocumentRevision | null;
   hitlCards?: HITLCardView[];
+  /**
+   * Declared form of the answer body (C2b), from the server's `result` frame or the
+   * persisted turn payload. The artifact affordance reads it; absent = no axis declared.
+   */
+  responseShape?: string | null;
   _requiresReview?: boolean;
   _pendingReview?: boolean;
   _feedbackLike?: boolean;
@@ -295,19 +309,31 @@ function parseAssistantPayload(
   requiresReview: boolean;
   hitlCards: HITLCardView[];
   revision: DocumentRevision | null;
+  responseShape: string | null;
 } {
   if (payload && typeof payload === 'object') {
     const record = payload as Record<string, unknown>;
     const requiresReview = Boolean(record.requires_review) || false;
+    // C2b: the same axis the live frame carries; a non-string value is "no axis".
+    const responseShape =
+      typeof record.response_shape === 'string' && record.response_shape.trim()
+        ? record.response_shape.trim()
+        : null;
     const rawCards = Array.isArray(record.hitl_cards)
       ? record.hitl_cards.filter(isHitlCardView)
       : [];
     const revision = isDocumentRevision(record.revision) ? record.revision : null;
     if (isContentDocument(record.document)) {
-      return { document: record.document, requiresReview, hitlCards: rawCards, revision };
+      return {
+        document: record.document,
+        requiresReview,
+        hitlCards: rawCards,
+        revision,
+        responseShape,
+      };
     }
     if (isContentDocument(payload)) {
-      return { document: payload, requiresReview, hitlCards: rawCards, revision };
+      return { document: payload, requiresReview, hitlCards: rawCards, revision, responseShape };
     }
   }
   return {
@@ -315,6 +341,7 @@ function parseAssistantPayload(
     requiresReview: false,
     hitlCards: [],
     revision: null,
+    responseShape: null,
   };
 }
 
@@ -451,12 +478,17 @@ export function ChatShell() {
       wasNarrow = next.narrow;
     };
 
-    apply(node.getBoundingClientRect().width);
-
+    // The first measurement arrives from the observer itself (RO emits once on observe) or
+    // from the next frame in the no-RO fallback. Calling `apply` synchronously here would be
+    // a setState in an effect body — the cascading render `set-state-in-effect` forbids (084).
     if (typeof ResizeObserver === 'undefined') {
       const onResize = () => apply(node.getBoundingClientRect().width);
+      const frame = window.requestAnimationFrame(onResize);
       window.addEventListener('resize', onResize);
-      return () => window.removeEventListener('resize', onResize);
+      return () => {
+        window.cancelAnimationFrame(frame);
+        window.removeEventListener('resize', onResize);
+      };
     }
 
     const ro = new ResizeObserver(entries => {
@@ -608,6 +640,12 @@ export function ChatShell() {
   const [pendingNode, setPendingNode] = useState<string | null>(null);
   const pendingPhase = pendingPhaseForNode(pendingNode);
   /**
+   * Ранний `lead`-кадр: детерминированная строка «что понял / что делаю»,
+   * приходит до воркера. Это подпись ожидания, а не ответ: первый контентный
+   * кадр заменяет её документом (A5, layout shift = 0).
+   */
+  const [pendingLead, setPendingLead] = useState<string | null>(null);
+  /**
    * Канал озвучивания (084, W2). Лента — `role="log"` с `aria-live="off"`, поэтому
    * прогресс объявляется отдельно: ровно один раз на закрытый блок.
    */
@@ -621,7 +659,6 @@ export function ChatShell() {
   const [streamSourceRefs, setStreamSourceRefs] = useState<string[]>([]);
   /** Preserves bubble height across preview → BlockRenderer to avoid layout jump. */
   const [streamBubbleMinHeight, setStreamBubbleMinHeight] = useState<number | undefined>();
-  const messageEndRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const dialogueNavEntries = useMemo(() => buildDialogueNavEntries(messages), [messages]);
   const showDialogueNav = shouldShowDialogueNav(dialogueNavEntries);
@@ -635,19 +672,50 @@ export function ChatShell() {
   const streamBubbleRef = useRef<HTMLDivElement | null>(null);
   const streamingAssistantIdRef = useRef<string | null>(null);
 
-  /* The «scroll to latest» control is a stateful affordance, not permanent chrome:
-     it only floats above the composer while the transcript is scrolled up. */
+  /**
+   * Прокрутка ленты — только внутри `.transcript`.
+   *
+   * `Element.scrollIntoView()` прокручивает ВСЕ скроллируемые предки, включая
+   * страницу хоста. В СЭД панель ассистента выше своего окна, поэтому появление
+   * карточки выбора утаскивало страницу: шапка уезжала за верхний край, композер
+   * уходил ниже сгиба, а лента выглядела «пустым белым листом» и после
+   * уменьшения масштаба «вставала вверху». Лента — единственный скролл-контейнер
+   * сообщений (kimi.ai parity), документ хоста не двигаем.
+   */
+  const scrollTranscriptToEnd = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const transcript = transcriptRef.current;
+    if (!transcript) return;
+    scrollContainerTo(transcript, transcript.scrollHeight, behavior);
+  }, []);
+
+  /*
+   * The «scroll to latest» control is a stateful affordance, not permanent chrome:
+   * it only floats above the composer while the transcript is scrolled up.
+   *
+   * Метрика скролла, а не IntersectionObserver: наблюдаемый сентинел нулевой
+   * высоты стоял ровно на границе content-box ленты, а пересечение нулевой
+   * площади не считается пересечением — кнопка висела над композером даже
+   * на дне ленты.
+   */
   useEffect(() => {
-    const sentinel = messageEndRef.current;
-    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
-    const root = sentinel.closest('.transcript');
+    const root = transcriptRef.current;
     if (!root) return;
-    const observer = new IntersectionObserver(
-      entries => setIsAtThreadEnd(entries[0]?.isIntersecting ?? true),
-      { root, threshold: 0 }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
+    const sync = () => {
+      setIsAtThreadEnd(
+        root.scrollHeight - root.clientHeight - root.scrollTop <= TRANSCRIPT_END_SLACK_PX
+      );
+    };
+    root.addEventListener('scroll', sync, { passive: true });
+    // Первый замер — кадром: setState в теле эффекта React 19 не разрешает.
+    const frame = window.requestAnimationFrame(sync);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => sync());
+    observer?.observe(root);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      root.removeEventListener('scroll', sync);
+      observer?.disconnect();
+    };
   }, [threadId, messages.length, shellView]);
 
   /* Kimi subpages that hand work to the composer (Scheduled / product landing). */
@@ -1064,10 +1132,8 @@ export function ChatShell() {
             });
             continue;
           }
-          const { document, requiresReview, hitlCards, revision } = parseAssistantPayload(
-            turn.payload,
-            turn.content
-          );
+          const { document, requiresReview, hitlCards, revision, responseShape } =
+            parseAssistantPayload(turn.payload, turn.content);
           const hydratedCards = await hydratePendingHitlCards(hitlCards, userId, orgId);
           const feedback = (turn.payload as { feedback?: { like?: boolean; dislike?: boolean } })
             ?.feedback;
@@ -1076,6 +1142,7 @@ export function ChatShell() {
             role: 'assistant',
             document,
             revision,
+            responseShape,
             hitlCards: hydratedCards,
             _requiresReview: requiresReview,
             _pendingReview: false,
@@ -1102,11 +1169,11 @@ export function ChatShell() {
   }, [orgId, refreshSessionShelf, threadId, userId]);
 
   useEffect(() => {
-    messageEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, busy]);
+    scrollTranscriptToEnd();
+  }, [messages, busy, scrollTranscriptToEnd]);
 
   const handleHitlResolved = useCallback((messageId: string, event: HitlResolvedEvent) => {
-    const { card, resumed, revision } = event;
+    const { card, resumed, revision, responseShape } = event;
     setMessages(prev =>
       prev.map(msg => {
         if (msg.id !== messageId || msg.role !== 'assistant') return msg;
@@ -1120,6 +1187,9 @@ export function ChatShell() {
               // The resume envelope carries the diff for the answer that replaced this
               // one; without it (a plain choice resume) no marks apply.
               revision: revision ?? null,
+              // C2b: the resumed answer is a new body — judge it by the declared form
+              // the envelope carries, not by the form of the answer it replaced.
+              responseShape: responseShape ?? null,
               hitlCards,
               _pendingReview: false,
               _requiresReview: resumed.requires_review,
@@ -1191,6 +1261,7 @@ export function ChatShell() {
     setStreamSourceRefs(attachmentNames);
     a11y.reset();
     setPendingNode(null);
+    setPendingLead(null);
     clearStreamBubbleHeight();
     streamAbortRef.current?.abort();
     const abort = new AbortController();
@@ -1217,6 +1288,7 @@ export function ChatShell() {
       let hasTextDelta = false;
       let hasTypedPreview = false;
       let liveRevision: DocumentRevision | null = null;
+      let liveResponseShape: string | null = null;
       const result = await processIntentStream(text, threadId, userId, orgId, attachmentIds, {
         signal: abort.signal,
         composerMode: effectiveComposerMode,
@@ -1248,8 +1320,15 @@ export function ChatShell() {
         onRevision: revision => {
           liveRevision = revision;
         },
+        // C2b: объявленная форма тела ответа — тот же кадр, что и диф. Клиент решает
+        // по ней, открывать ли артефакт, а не только по массе блоков.
+        onResponseShape: shape => {
+          liveResponseShape = shape;
+        },
         // Единственный сигнал «что сейчас делает граф» — узел LangGraph.
         onHop: node => setPendingNode(node),
+        // Что понято — детерминированная строка сервера, до первого контента.
+        onLead: text => setPendingLead(text),
       });
       const hydratedCards = await hydratePendingHitlCards(
         fieldsFromFormatterResult(result).hitlCards,
@@ -1260,6 +1339,7 @@ export function ChatShell() {
       const assistant: AssistantChatMessage = {
         ...buildAssistantMessage({ ...result, hitl_cards: hydratedCards }, assistantId),
         revision: liveRevision,
+        responseShape: liveResponseShape,
       };
       // Document first, then drop preview in the same turn so UI never flashes empty.
       setMessages(prev =>
@@ -1351,6 +1431,7 @@ export function ChatShell() {
       setStreamSourceRefs(userMessage.attachmentNames ?? []);
       a11y.reset();
       setPendingNode(null);
+      setPendingLead(null);
       clearStreamBubbleHeight();
       streamingAssistantIdRef.current = placeholderId;
       streamAbortRef.current?.abort();
@@ -1360,6 +1441,7 @@ export function ChatShell() {
       try {
         let hasTextDelta = false;
         let hasTypedPreview = false;
+        let liveResponseShape: string | null = null;
         const result = await processIntentStream(
           userMessage.text,
           threadId,
@@ -1393,6 +1475,10 @@ export function ChatShell() {
               a11y.announceMarkdown(accumulated);
             },
             onHop: node => setPendingNode(node),
+            onLead: text => setPendingLead(text),
+            onResponseShape: shape => {
+              liveResponseShape = shape;
+            },
           }
         );
         const hydratedCards = await hydratePendingHitlCards(
@@ -1401,10 +1487,10 @@ export function ChatShell() {
           orgId
         );
         lockStreamBubbleHeight();
-        const assistant = buildAssistantMessage(
-          { ...result, hitl_cards: hydratedCards },
-          placeholderId
-        );
+        const assistant: AssistantChatMessage = {
+          ...buildAssistantMessage({ ...result, hitl_cards: hydratedCards }, placeholderId),
+          responseShape: liveResponseShape,
+        };
         setMessages(prev =>
           prev.map(msg => (msg.id === placeholderId && msg.role === 'assistant' ? assistant : msg))
         );
@@ -1882,10 +1968,16 @@ export function ChatShell() {
       });
     };
 
-    apply();
+    // Same rule as the density effect: let the observer (or the next frame) deliver the
+    // first measurement instead of setting state synchronously in the effect body (084).
     if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', apply);
-      return () => window.removeEventListener('resize', apply);
+      const onResize = () => apply();
+      const frame = window.requestAnimationFrame(onResize);
+      window.addEventListener('resize', onResize);
+      return () => {
+        window.cancelAnimationFrame(frame);
+        window.removeEventListener('resize', onResize);
+      };
     }
     const ro = new ResizeObserver(() => apply());
     ro.observe(node);
@@ -2284,25 +2376,22 @@ export function ChatShell() {
                       const citationAnchors = message.document?.meta.citations ?? [];
                       const documentIsArtifact =
                         Boolean(message.document) &&
-                        isArtifactWorthy(message.document as ContentDocument);
+                        isArtifactWorthy(
+                          message.document as ContentDocument,
+                          message.responseShape
+                        );
                       const answerSourceNames = sourceChips.length
                         ? sourceChips
                         : citationAnchors.map(citation => citation.source_ref);
-                      const primaryAnswerFile =
-                        answerSourceNames
-                          .map(ref => {
-                            const refFp = sourceRefFingerprint(ref);
-                            return threadAttachments.find(file => {
-                              const fileFp = sourceRefFingerprint(file.filename);
-                              return (
-                                file.filename === ref ||
-                                (Boolean(refFp) && refFp === fileFp) ||
-                                ref.endsWith(file.filename) ||
-                                file.filename.endsWith(ref)
-                              );
-                            });
-                          })
-                          .find(Boolean) ?? null;
+                      /* The answer stands on a thread row only when a citation names it
+                         (same-file spellings collapse via fingerprint). «Все файлы» is
+                         gated by the same fact — sticky attachments from earlier turns
+                         must not paint a card that claims sources this turn never read. */
+                      const answerFiles = resolveAnswerFiles({
+                        answerSourceNames,
+                        threadAttachments,
+                      });
+                      const primaryAnswerFile = answerFiles.primaryFile;
                       /* Source chips already open the same files — skip primary card duplicate. */
                       const primaryAlreadyChipped =
                         primaryAnswerFile != null &&
@@ -2338,7 +2427,7 @@ export function ChatShell() {
                           }
                         >
                           {isWaiting ? (
-                            <ThinkingIndicator phase={pendingPhase} />
+                            <ThinkingIndicator phase={pendingPhase} lead={pendingLead} />
                           ) : (
                             <>
                               <AssistantAvatar />
@@ -2384,16 +2473,9 @@ export function ChatShell() {
                                         aria-label={t('attach.sources')}
                                       >
                                         {sourceChips.map((ref, index) => {
-                                          const refFp = sourceRefFingerprint(ref);
-                                          const matched = threadAttachments.find(file => {
-                                            const fileFp = sourceRefFingerprint(file.filename);
-                                            return (
-                                              file.filename === ref ||
-                                              (Boolean(refFp) && refFp === fileFp) ||
-                                              ref.endsWith(file.filename) ||
-                                              file.filename.endsWith(ref)
-                                            );
-                                          });
+                                          const matched = threadAttachments.find(file =>
+                                            attachmentMatchesSourceRef(file, ref)
+                                          );
                                           return (
                                             <li
                                               key={ref}
@@ -2466,7 +2548,7 @@ export function ChatShell() {
                                           filesRail.id === primaryAnswerFile.id
                                         }
                                         onOpenPrimary={openAttachmentPreview}
-                                        showAllFiles={threadAttachments.length > 0}
+                                        showAllFiles={answerFiles.showAllFilesCard}
                                         allFilesActive={filesRail?.mode === 'list'}
                                         onOpenAllFiles={openAttachmentsList}
                                       />
@@ -2521,7 +2603,6 @@ export function ChatShell() {
                         </div>
                       );
                     })}
-                    <div ref={messageEndRef} />
                   </MessageList>
                 </div>
               ) : null}
@@ -2537,9 +2618,7 @@ export function ChatShell() {
                     className="scroll-bottom-fab"
                     aria-label={t('thread.scrollBottom')}
                     title={t('thread.scrollBottom')}
-                    onClick={() =>
-                      messageEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-                    }
+                    onClick={() => scrollTranscriptToEnd()}
                   >
                     <IconChevronDown size={16} />
                   </IconButton>
@@ -2784,6 +2863,15 @@ export function ChatShell() {
                 void downloadDocumentPdf(artifactMessage.document, threadId, userId, orgId).catch(
                   (err: unknown) => {
                     toast.error(t('toast.pdfFailed'));
+                    console.error(err);
+                  }
+                );
+              }}
+              onExportDocx={() => {
+                if (!artifactMessage.document) return;
+                void downloadDocumentDocx(artifactMessage.document, threadId, userId, orgId).catch(
+                  (err: unknown) => {
+                    toast.error(t('toast.docxFailed'));
                     console.error(err);
                   }
                 );

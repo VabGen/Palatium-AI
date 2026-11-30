@@ -35,7 +35,7 @@ export function SideConsoleResizer({
 }: SideConsoleResizerProps) {
   const hitRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
-  const dragOrigin = useRef<{ startX: number; startPct: number; width: number } | null>(null);
+  const dragOriginRef = useRef<{ startX: number; startPct: number; width: number } | null>(null);
 
   const applyClientX = useCallback(
     (clientX: number, origin: { startX: number; startPct: number; width: number }) => {
@@ -51,13 +51,13 @@ export function SideConsoleResizer({
     if (!dragging) return;
 
     function onMove(event: PointerEvent) {
-      const origin = dragOrigin.current;
+      const origin = dragOriginRef.current;
       if (!origin) return;
       applyClientX(event.clientX, origin);
     }
 
     function onUp() {
-      dragOrigin.current = null;
+      dragOriginRef.current = null;
       setDragging(false);
       document.body.classList.remove('is-side-console-resizing');
     }
@@ -79,7 +79,7 @@ export function SideConsoleResizer({
     if (width <= 0) return;
     event.preventDefault();
     hitRef.current?.setPointerCapture(event.pointerId);
-    dragOrigin.current = {
+    dragOriginRef.current = {
       startX: event.clientX,
       startPct: widthPercent,
       width,

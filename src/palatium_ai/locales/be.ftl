@@ -1,0 +1,30 @@
+# Belarusian catalog — draft copy, not reviewed by a native speaker yet.
+# needs-review: 2026-11-23
+#
+# Keys missing here fall back to the script family's shipped language (Cyrillic → ru).
+
+budget_exhausted_greeting =
+    { $formality ->
+        [informal] Прывітанне! Я на сувязі.
+       *[formal] Вітаю! Я на сувязі.
+    }
+
+budget_exhausted_greeting_named =
+    { $formality ->
+        [informal] Прывітанне, { $name }! Я на сувязі.
+       *[formal] Вітаю, { $name }! Я на сувязі.
+    }
+
+social_continuation = Я на сувязі.
+
+identity_name_stated =
+    { $formality ->
+        [formal] Вас завуць { $name }.
+       *[informal] Цябе завуць { $name }.
+    }
+
+provenance_unverified = Адказ без пацверджання ў знешніх крыніцах.
+assumption_based_on = Адказ заснаваны на дапушчэнні.
+assumption_basis_optional_retrieval_empty = Пошук па даступных крыніцах нічога не знайшоў.
+assumption_basis_grounding_none_empty = Праверка па знешніх крыніцах для гэтага пытання не выконвалася.
+assumption_basis_clarify_demoted_unjustified = Адказ дадзены без удакладняльнага пытання.

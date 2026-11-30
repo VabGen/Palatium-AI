@@ -233,8 +233,6 @@ def test_answer_rehydrates_on_user_turn_needle() -> None:
         dialog=window,
         prior_context="вот обращение",
         trust_prior_for_workers=True,
-        grounding="optional",
-        adaptive_grounding_enabled=True,
     )
     assert decision.attachment_ids == (doc_id,)
     assert decision.rehydrate_source == "user_prior"
@@ -254,8 +252,6 @@ def test_answer_binds_uploads_of_the_answer_it_continues() -> None:
         dialog=window,
         prior_context="Цены на иван-чай 3000–5000",
         trust_prior_for_workers=True,
-        grounding="optional",
-        adaptive_grounding_enabled=True,
     )
     assert decision.attachment_ids == (webp_id,)
     assert decision.rehydrate_source == "message_binding"
@@ -281,8 +277,6 @@ def test_no_rehydrate_for_an_older_answer_mention() -> None:
         dialog=window,
         prior_context="Сводка по обращению",
         trust_prior_for_workers=True,
-        grounding="optional",
-        adaptive_grounding_enabled=True,
     )
     assert decision.attachment_ids == ()
 
@@ -309,8 +303,6 @@ def test_no_rehydrate_when_continued_answer_had_no_upload_turn() -> None:
         dialog=window,
         prior_context="Отпуск — это про график",
         trust_prior_for_workers=True,
-        grounding="optional",
-        adaptive_grounding_enabled=True,
     )
     assert decision.attachment_ids == ()
     assert decision.rehydrate_source == "none"
@@ -333,8 +325,6 @@ def test_answer_binds_the_only_file_of_the_thread() -> None:
         dialog=window,
         prior_context="Ответ по файлу",
         trust_prior_for_workers=True,
-        grounding="optional",
-        adaptive_grounding_enabled=True,
     )
     assert decision.attachment_ids == (doc_id,)
     assert decision.rehydrate_source == "message_binding"
@@ -350,15 +340,18 @@ def test_no_rehydrate_when_prior_matches_no_turn() -> None:
         dialog=window,
         prior_context="совсем другой текст без совпадений",
         trust_prior_for_workers=True,
-        grounding="optional",
-        adaptive_grounding_enabled=True,
     )
     assert decision.attachment_ids == ()
     assert decision.rehydrate_source == "none"
 
 
-def test_rehydrate_skips_when_grounding_required() -> None:
-    """Adaptive required must not re-fence sticky OCR (wrong-file echo)."""
+def test_rehydrate_runs_on_required_grounding() -> None:
+    """I6: ``grounding="required"`` re-reads the file — the skip branch is deleted.
+
+    The old branch returned ``grounding_required_skip_rehydrate`` exactly here, so the
+    turn that needed the document's text got an answer without it (18/18 turns).
+    The decision binds the upload's dialog turn; the caller re-reads it from storage.
+    """
     doc_id = uuid4()
     window = DialogTurnWindow(
         thread_id="t1",
@@ -385,12 +378,11 @@ def test_rehydrate_skips_when_grounding_required() -> None:
         dialog=window,
         prior_context="Цены на иван-чай 3000–5000",
         trust_prior_for_workers=True,
-        grounding="required",
-        adaptive_grounding_enabled=True,
     )
-    assert decision.attachment_ids == ()
+    assert decision.attachment_ids == (doc_id,), "I6: a required turn must bind the upload it continues"
     assert decision.clear_pending is False
-    assert decision.reason == "grounding_required_skip_rehydrate"
+    assert decision.reason == "rehydrate_prior_attachments"
+    assert decision.rehydrate_source == "message_binding"
 
 
 def test_rehydrate_format_uses_prior_attachment_ids() -> None:

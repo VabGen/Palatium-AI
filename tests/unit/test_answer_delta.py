@@ -9,6 +9,7 @@ from palatium_ai.application.orchestration.nodes import _emit_worker_answer_delt
 from palatium_ai.application.orchestration.state import AgentGraphState
 from palatium_ai.application.services.turn_sse_bridge import TurnSseBridge
 from palatium_ai.domain.agents.researcher import ResearcherOutput, ResearcherTaskResult
+from palatium_ai.domain.memory.tool_output import wrap_untrusted_tool_output
 
 
 def test_emit_answer_deltas_noop_without_bridge() -> None:
@@ -84,6 +85,30 @@ def test_emit_worker_answer_deltas_from_success_result() -> None:
     ):
         _emit_worker_answer_deltas(AgentGraphState(presentation_owner="worker"), result)
     assert bridge.queue.get_nowait()["delta"] == "Worker prose ready."
+
+
+def test_emit_worker_answer_deltas_never_paints_an_envelope() -> None:
+    """The early worker paint is a preview too: a quoted tool envelope must not leak."""
+    bridge = TurnSseBridge()
+    fenced = wrap_untrusted_tool_output("Текст файла.", source="mcp:platform.read_file")
+    result = ResearcherTaskResult(
+        task_id="t1",
+        agent_role="researcher",
+        status="success",
+        confidence=0.9,
+        requires_review=False,
+        output=ResearcherOutput(summary=fenced, confidence=0.9),
+    )
+    with patch(
+        "palatium_ai.application.agents.formatter.answer_delta.get_turn_sse_bridge",
+        return_value=bridge,
+    ):
+        _emit_worker_answer_deltas(AgentGraphState(presentation_owner="worker"), result)
+    painted = ""
+    while not bridge.queue.empty():
+        painted += str(bridge.queue.get_nowait().get("delta") or "")
+    assert "<<" not in painted
+    assert "Текст файла." in painted
 
 
 def test_emit_worker_answer_deltas_skips_failure() -> None:

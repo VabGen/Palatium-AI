@@ -4,12 +4,17 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from palatium_ai.domain.llm.models import DocumentPart, ImagePart
+
+#: The Harness writes its timeout failure as ``Agent timed out after <n>s``. The marker is
+#: shared by the writer and by the D9-2 retry that must recognise a timeout as retryable:
+#: two literals would drift and a timeout would silently become "unknown failure".
+AGENT_TIMEOUT_MARKER: Final[str] = "Agent timed out after"
 
 
 class AgentInput(BaseModel):

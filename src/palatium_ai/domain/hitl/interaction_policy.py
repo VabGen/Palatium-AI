@@ -73,7 +73,9 @@ class HitlInteractionPolicy:
     #: capability or small-talk enumeration is content, not an exclusive menu:
     #: promoting it to a required card swallowed the answer the user asked for
     #: (live UI: «Что ты умеешь?» became "choose one of 5 capabilities").
-    _INFORMATIONAL_TASK_KINDS: frozenset[str] = frozenset({"capability_discovery", "social_conversation"})
+    _INFORMATIONAL_TASK_KINDS: frozenset[str] = frozenset(
+        {"capability_discovery", "social_conversation", "identity_question"},
+    )
     #: Explicit ``response_shape`` whose structure *is* the answer body (W10 p1_list).
     #: A catalogue ListBlock must not be rewritten into exclusive HITL options —
     #: that axis lives on Intent ``response_shape``, not phrase lists (055).

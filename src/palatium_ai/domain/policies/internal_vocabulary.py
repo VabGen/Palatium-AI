@@ -48,6 +48,7 @@ from palatium_ai.domain.content.page_markers import (
     strip_page_markers,
 )
 from palatium_ai.domain.policies.assistant_identity import ASSISTANT_NAME, agent_role_labels
+from palatium_ai.domain.policies.payload_prune import DROP_KEY, prune_payload
 from palatium_ai.domain.policies.types import FORMATTER_STYLE_HINTS
 
 if TYPE_CHECKING:
@@ -91,12 +92,13 @@ INTERNAL_TERM_REPLACEMENTS: Mapping[str, str] = {
     "route_plan": "план",
     "user_text": "запрос пользователя",
     "final_text": "текст ответа",
+    "formatter_input": "контекст диалога",
     **_STYLE_TERM_REPLACEMENTS,
 }
 
 #: Blocks whose payload is machine text, not prose — sanitizing them would
 #: silently rewrite the user's code (055).
-_VERBATIM_BLOCK_TYPES = frozenset({"code", "formula"})
+VERBATIM_BLOCK_TYPES = frozenset({"code", "formula"})
 
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 _TERM_ALTERNATION = "|".join(re.escape(term) for term in INTERNAL_TERM_REPLACEMENTS)
@@ -142,12 +144,6 @@ _EMPTY_BULLET_RE = re.compile(r"^[ \t]*[-*•][ \t]*$")
 #: The only field that carries an emphasis *label*; a formatting keyword there is
 #: never content (see ``_EMPHASIS_STYLE_VALUES``).
 _EMPHASIS_FIELD = "emphasis"
-#: In-place marker set by the walker and consumed by :func:`_prune`.
-_DROP_KEY = "__palatium_drop__"
-_DROPPED = object()
-#: Typed blocks whose entries the contract requires (min_length=1): a block that
-#: lost all of them has no shape left and must not reach the validator.
-_CONTAINER_FIELDS: tuple[str, ...] = ("blocks", "items", "rows", "series", "labels", "columns")
 #: Trailing fragment of such a span; held so a split stream cannot paint half of it.
 _STYLE_SPAN_TAIL_RE = re.compile(r"\*\*[ \t]*(?P<kw>[A-Za-z]*)[ \t]*:?[ \t]*(?P<closed>\*\*)?[ \t]*(?P<sep>[:—–-])?[ \t]*$")
 _MAX_STYLE_TAIL = 40
@@ -378,7 +374,7 @@ class InternalVocabularyPolicy:
         payload = document.model_dump(mode="json")
         if not cls._sanitize_node(payload):
             return document
-        pruned = _prune(payload)
+        pruned = prune_payload(payload)
         if not isinstance(pruned, dict):
             return document
         return type(document).model_validate(pruned)
@@ -396,7 +392,7 @@ class InternalVocabularyPolicy:
         payload = block.model_dump(mode="json")
         if not cls._sanitize_node(payload):
             return block
-        pruned = _prune(payload)
+        pruned = prune_payload(payload)
         if not isinstance(pruned, dict):
             return None
         return _BLOCK_ADAPTER.validate_python(pruned)
@@ -405,7 +401,7 @@ class InternalVocabularyPolicy:
     def _sanitize_node(cls, node: object) -> bool:
         """Walk a dumped document in place; True when any string was rewritten."""
         if isinstance(node, dict):
-            if node.get("type") in _VERBATIM_BLOCK_TYPES:
+            if node.get("type") in VERBATIM_BLOCK_TYPES:
                 return False
             return cls._sanitize_mapping(node)
         if isinstance(node, list):
@@ -438,7 +434,7 @@ class InternalVocabularyPolicy:
             elif isinstance(value, dict | list):
                 changed = cls._sanitize_node(value) or changed
         if emptied:
-            node[_DROP_KEY] = True
+            node[DROP_KEY] = True
         return changed
 
     @classmethod
@@ -465,30 +461,9 @@ def _attachment_ref_replacement(match: re.Match[str]) -> str:
     return name if name and not _BARE_UUID_RE.fullmatch(name) else "файл"
 
 
-def _prune(node: object) -> object:
-    """Rebuild a sanitized payload without entries that lost all their content.
-
-    A block or item whose text was only a page address (or a printed style
-    keyword) has nothing left to show; the contract forbids empty text, so the
-    entry is removed instead of being padded with whitespace (050 — no fake data).
-    A container left with no entries goes with them.
-    """
-    if isinstance(node, dict):
-        if node.get(_DROP_KEY):
-            return _DROPPED
-        pruned: dict[str, Any] = {}
-        for key, value in node.items():
-            if key == _DROP_KEY:
-                continue
-            child = _prune(value)
-            if child is not _DROPPED:
-                pruned[key] = child
-        if "type" in pruned and any(not pruned.get(field) for field in _CONTAINER_FIELDS if field in pruned):
-            return _DROPPED
-        return pruned
-    if isinstance(node, list):
-        return [child for child in map(_prune, node) if child is not _DROPPED]
-    return node
-
-
-__all__ = ["FORMATTING_KEYWORDS", "INTERNAL_TERM_REPLACEMENTS", "InternalVocabularyPolicy"]
+__all__ = [
+    "FORMATTING_KEYWORDS",
+    "INTERNAL_TERM_REPLACEMENTS",
+    "VERBATIM_BLOCK_TYPES",
+    "InternalVocabularyPolicy",
+]

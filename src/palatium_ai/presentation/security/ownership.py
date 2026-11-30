@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
+from palatium_ai.domain.sessions.context_privacy import session_tenant
 from palatium_ai.domain.sessions.models import SessionRecord
-from palatium_ai.domain.sessions.ownership import evaluate_session_access
+from palatium_ai.domain.sessions.ownership import evaluate_org_access, evaluate_session_access
 from palatium_ai.presentation.security.deps import principal_is_admin
 from palatium_ai.presentation.security.principal import AuthPrincipal
 
@@ -99,6 +100,37 @@ async def ensure_session_for_principal(
     return await session_service.touch_session(
         thread_id=thread_id,
         user_id=principal.subject,
-        context_patch={"last_operation": last_operation},
+        # Tenant rides along with the owner: a thread whose first action is an
+        # attachment upload must still be scoped for the manager compliance export
+        # (``session_tenant``), and ``org_id`` is a server-control key clients cannot
+        # write through the session PATCH.
+        context_patch={"last_operation": last_operation, "org_id": (principal.org_id or "").strip()},
         status="active",
     )
+
+
+def assert_thread_tenant_access(
+    *,
+    request: Request,
+    principal: AuthPrincipal,
+    thread_context: dict[str, object],
+    thread_owner_id: str | None,
+) -> None:
+    """Refuse a cross-tenant manager read (compliance export) with 403.
+
+    Role alone is not scope: a manager of org-A must not list org-B's attachment
+    metadata by guessing a thread id. The thread's tenant is the server-stamped
+    ``context["org_id"]``; unknown tenant is denied unless the caller owns the thread.
+    """
+    decision = evaluate_org_access(
+        thread_org_id=session_tenant(thread_context),
+        thread_owner_id=thread_owner_id,
+        caller_org_id=principal.org_id,
+        caller_user_id=principal.subject,
+        is_admin=principal_is_admin(request, principal),
+    )
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not allowed to export another tenant's thread",
+        )

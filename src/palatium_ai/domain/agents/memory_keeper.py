@@ -27,6 +27,9 @@ class MemoryFactCandidate(BaseModel):
     #: Namespace tier chosen by the extractor; ``None`` = legacy payload, kind-based routing.
     scope: MemoryScope | None = None
     confidence: float = Field(ge=0.0, le=1.0)
+    #: Verbatim user span the extractor cited (S-06). ``None`` = legacy payload without
+    #: one; the extractor gate drops such facts before they reach persistence.
+    evidence_quote: str | None = Field(default=None, max_length=600)
     key_hint: str | None = Field(default=None, max_length=128)
 
 

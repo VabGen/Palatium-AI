@@ -23,9 +23,11 @@ from palatium_ai.application.orchestration.agent_bridge import (
     memory_keeper_to_agent_input,
 )
 from palatium_ai.core.logging import get_logger
+from palatium_ai.core.observability.error_report import sanitize_error
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
 from palatium_ai.domain.agents.memory_keeper import MemoryKeeperInput
+from palatium_ai.domain.dialog.history import history_messages, render_history_block
 from palatium_ai.domain.memory.extract_queue import (
     DEFAULT_LEASE_SECONDS,
     ExtractEnqueueResult,
@@ -41,10 +43,13 @@ if TYPE_CHECKING:
     from palatium_ai.application.services.memory_fact_persistence import MemoryFactPersistenceService
     from palatium_ai.domain.memory.extract_queue import ExtractJobQueuePort
     from palatium_ai.domain.memory.ports import DialogTurnStore, MemoryPort
+    from palatium_ai.domain.memory.turns import DialogTurnWindow
 
 logger = get_logger(__name__)
 
 _DEFAULT_POLL_SECONDS = 0.5
+#: Предел выдержки для memory_keeper: extract читает окно реплик, а не документ.
+_EXCERPT_MAX_CHARS = 12_000
 # Heartbeat cadence: three renewals fit inside one lease, so a single missed beat is survivable.
 _LEASE_RENEW_DIVISOR = 3
 # Floor for tests / tiny leases: an expired lease still costs one interval, not a hot loop.
@@ -94,6 +99,10 @@ class MemoryExtractJob:
     user_id: str | None = None
     org_id: str | None = None
     job_id: UUID | None = None
+
+
+class MemoryExtractStageError(RuntimeError):
+    """The extractor returned ``failure`` — the job must retry, not complete (S-06)."""
 
 
 class MemoryExtractService:
@@ -182,7 +191,9 @@ class MemoryExtractService:
                             "memory_extract.worker_stopped",
                             reason="schema_error",
                             error_type=type(exc).__name__,
-                            error=str(exc),
+                            # Code + class, never ``str(exc)``: 020 forbids carrying the
+                            # offending value (a secret, a user quote) into a log line.
+                            error=sanitize_error(exc, detail="type"),
                             consecutive=schema_failures,
                         )
                         return
@@ -221,9 +232,10 @@ class MemoryExtractService:
                 task_id=job.task_id,
                 job_id=str(record.id),
                 error_type=type(exc).__name__,
-                error=str(exc),
+                error=sanitize_error(exc, detail="type"),
             )
-            await self._job_queue.fail(record.id, error=str(exc))
+            # Durable column read by operators and by the next worker: a code, no text.
+            await self._job_queue.fail(record.id, error=sanitize_error(exc))
 
     async def _process_with_lease(self, job: MemoryExtractJob, job_id: UUID) -> None:
         """Run the job while renewing its lease; abort if another worker took it (M3 E2).
@@ -271,7 +283,7 @@ class MemoryExtractService:
             logger.error(
                 "memory_extract.schema_error",
                 error_type=error_type,
-                error=str(exc),
+                error=sanitize_error(exc, detail="type"),
                 consecutive=step,
                 backoff_seconds=delay,
             )
@@ -282,12 +294,12 @@ class MemoryExtractService:
             logger.error(
                 "memory_extract.operational_error",
                 error_type=error_type,
-                error=str(exc),
+                error=sanitize_error(exc, detail="type"),
                 consecutive=step,
                 backoff_seconds=delay,
             )
             return delay
-        logger.error("memory_extract.worker_error", error_type=error_type, error=str(exc))
+        logger.error("memory_extract.worker_error", error_type=error_type, error=sanitize_error(exc, detail="type"))
         return self._poll_seconds
 
     @traceable(name="memory_extract.process_job")
@@ -321,6 +333,10 @@ class MemoryExtractService:
             task_id=job.task_id,
             agent_role=self._memory_keeper.config.role,
         )
+        if result.status == "failure":
+            # S-06: refusal ≠ success. Completing the job here would drop the transcript
+            # forever; raising lets ``fail()`` apply backoff and eventually dead-letter.
+            raise MemoryExtractStageError(result.error or "memory_keeper_failed")
         if result.output is None or not result.output.facts:
             return
         # E2b: renew right before the writes, not only in the heartbeat. A stalled loop can
@@ -358,21 +374,13 @@ class MemoryExtractService:
         if self._dialog_turn_store is None:
             return ""
         window = await self._dialog_turn_store.list_recent_turns(thread_id=thread_id, limit=8)
-        body = window.as_prompt_block()[:12000]
-        # SB2: attachment UUID refs + titles in extract (not full OCR) so L3 knows
-        # which documents were discussed without dumping fences into medium.
-        meta_lines = _attachment_meta_lines(window)
-        if not meta_lines:
-            return body
-        meta = "\n".join(meta_lines)
-        combined = f"{body}\n\n[attachment_refs]\n{meta}"
-        return combined[:12000]
+        return build_extract_excerpt(window)
 
     async def _record_queue_metrics(self) -> None:
         try:
             stats = await self._job_queue.stats()
         except Exception as exc:  # noqa: BLE001  # queue stats are telemetry-only; must not break the worker
-            logger.debug("memory_extract.stats_failed", error=str(exc))
+            logger.debug("memory_extract.stats_failed", error=sanitize_error(exc, detail="type"))
             return
         agent_metrics.record_memory_extract_queue(
             depth=stats.depth,
@@ -381,8 +389,38 @@ class MemoryExtractService:
         )
 
 
+def build_extract_excerpt(
+    window: DialogTurnWindow,
+    *,
+    max_chars: int = _EXCERPT_MAX_CHARS,
+) -> str:
+    """Текст окна для memory_keeper: целые реплики + справочник вложений (I5).
+
+    Один владелец окна → сообщения (SPEC-003): протокольные маркеры не попадают в extract,
+    текст не режется по символам. Раньше здесь были ``as_prompt_block()[:12000]`` и
+    ``combined[:12000]`` — два разреза посреди предложения, из которого легко вывести факт,
+    которого пользователь не утверждал.
+
+    Справочник вложений (SB2: refs + titles, не OCR) добавляется только целиком: обрезка
+    оторвала бы ref от title. Если он не помещается — отдаётся один диалог.
+    """
+    body = render_history_block(history_messages(window), max_chars=max_chars)
+    meta_lines = _attachment_meta_lines(window)
+    if not meta_lines:
+        return body
+    meta = "[attachment_refs]\n" + "\n".join(meta_lines)
+    if len(meta) > max_chars:
+        return body
+    combined = f"{body}\n\n{meta}" if body else meta
+    return combined if len(combined) <= max_chars else body
+
+
 def _attachment_meta_lines(window: object) -> list[str]:
-    from palatium_ai.domain.memory.turns import ATTACHMENT_IDS_PAYLOAD_KEY, parse_turn_attachment_ids
+    from palatium_ai.domain.memory.turns import (
+        ATTACHMENT_IDS_PAYLOAD_KEY,
+        ATTACHMENT_NAMES_PAYLOAD_KEY,
+        parse_turn_attachment_ids,
+    )
 
     turns = getattr(window, "turns", ()) or ()
     lines: list[str] = []
@@ -395,7 +433,9 @@ def _attachment_meta_lines(window: object) -> list[str]:
         title = ""
         payload = getattr(turn, "payload", None)
         if isinstance(payload, dict):
-            raw_title = payload.get("attachment_titles") or payload.get("title")
+            # Канонический ключ — тот, который пишет attachment_ids_payload
+            # (ATTACHMENT_NAMES_PAYLOAD_KEY). Остальные — чтение старых строк.
+            raw_title = payload.get(ATTACHMENT_NAMES_PAYLOAD_KEY) or payload.get("attachment_titles") or payload.get("title")
             if isinstance(raw_title, str) and raw_title.strip():
                 title = raw_title.strip()[:120]
             elif isinstance(raw_title, list):

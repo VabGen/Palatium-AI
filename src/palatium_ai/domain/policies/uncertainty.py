@@ -18,12 +18,11 @@ Composes ClarificationGatePolicy + GroundingPolicy; does not re-implement their 
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Final, cast, get_args
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.agents.intent import IntentClassifierOutput
-from palatium_ai.domain.content.content_document import VerbosityBudget
+from palatium_ai.domain.content.content_document import AssumptionBasis
 from palatium_ai.domain.policies.clarification import CLARIFY_MIN_CONFIDENCE, ClarificationGatePolicy
 from palatium_ai.domain.policies.grounding import GroundingPolicy
 from palatium_ai.domain.policies.types import (
@@ -33,12 +32,14 @@ from palatium_ai.domain.policies.types import (
     UncertaintyDisposition,
     UnderspecificationKind,
 )
+from palatium_ai.domain.types import IntentClassifierOutput
 
-#: Structural assumption marker for ``default_with_mark``. Not subject to
-#: ``verbosity_budget`` trimming — honesty > brevity (Formatter contract).
-ASSUMPTION_MARK: Final[str] = "Предположение:"
-
+#: Machine code prefix for a residual ``unknown`` resolved into ``honest_refusal``.
 _UNKNOWN_FALLBACK_REASON: Final[str] = "unknown_fallback"
+
+#: The closed set of assumption basis codes, derived from the type itself so the type,
+#: the coercion predicate and the renderer's catalog map cannot drift (ADR 0023).
+ASSUMPTION_BASIS_CODES: Final[frozenset[str]] = frozenset(get_args(AssumptionBasis))
 
 #: Reasons that make ``honest_refusal`` a Critic passthrough (policy success).
 #: Bare disposition without one of these is unjustified → Critic must invoke.
@@ -225,44 +226,36 @@ class UncertaintyPolicy:
 
     @classmethod
     def requires_assumption_mark(cls, disposition: UncertaintyDisposition | None) -> bool:
+        """True when the turn proceeds on an explicit policy assumption (ADR 0023).
+
+        This is the only assumption API: the notice is server-rendered chrome, so there
+        is no body prefix to build, stream or verify (I21).
+        """
         return disposition == "default_with_mark"
 
     @classmethod
-    def stream_prefix(cls, disposition: UncertaintyDisposition | None) -> str | None:
-        """Text that must be painted *before* the first LLM stream chunk (or None).
+    def assumption_basis(
+        cls,
+        disposition: UncertaintyDisposition | None,
+        reason: str | None,
+    ) -> AssumptionBasis | None:
+        """Coerce the turn's machine reason into the closed basis code, or ``None``.
 
-        Ends with a blank line so CommonMark ATHeading markers (``## …``) in the
-        following body stay at column 0. Same-line glue
-        (``Предположение: ## Title``) leaves ``##`` as literal text in preview
-        and collapses the heading when worker GFM is parsed.
+        This is the seam that used to be a free ``str`` (ADR 0023, I21). The caller may
+        hand us anything that flowed through ``uncertainty_reason``; only one of
+        ``ASSUMPTION_BASIS_CODES`` may become user-facing copy, because the renderer
+        maps a code to a catalog line. An unknown value is *dropped*, not sanitized or
+        logged: the guarantee stays, the explanation does not, and the caller counts the
+        miss (``palatium_assumption_basis_unknown_total``).
+
+        No assumption mark → no basis, even for a known code: the axis is off.
         """
         if not cls.requires_assumption_mark(disposition):
             return None
-        return f"{ASSUMPTION_MARK}\n\n"
-
-    @classmethod
-    def mark_exempt_from_verbosity(
-        cls,
-        *,
-        disposition: UncertaintyDisposition | None,
-        verbosity_budget: VerbosityBudget | str | None,
-    ) -> bool:
-        """Assumption mark is structural — ``minimal`` budget must not strip it."""
-        _ = verbosity_budget
-        return cls.requires_assumption_mark(disposition)
-
-    @classmethod
-    def assumption_mark_preserved(
-        cls,
-        body: str,
-        *,
-        disposition: UncertaintyDisposition | None,
-        mark: str = ASSUMPTION_MARK,
-    ) -> bool:
-        """True when mark is present if required; True when mark not required."""
-        if not cls.requires_assumption_mark(disposition):
-            return True
-        return mark in body
+        code = (reason or "").strip()
+        if code not in ASSUMPTION_BASIS_CODES:
+            return None
+        return cast("AssumptionBasis", code)
 
     @classmethod
     def with_disposition(
@@ -280,23 +273,3 @@ class UncertaintyPolicy:
                 "uncertainty_reason": decision.reason,
             },
         )
-
-    @classmethod
-    def ensure_assumption_mark(
-        cls,
-        body: str,
-        *,
-        disposition: UncertaintyDisposition | None,
-        mark: str = ASSUMPTION_MARK,
-    ) -> str:
-        """Prepend structural mark when required and missing (verbosity-safe).
-
-        Mark is its own paragraph (blank line after). Inline glue would break
-        ATHeading / list / fence constructs that must start at column 0.
-        """
-        text = body.strip()
-        if not text or not cls.requires_assumption_mark(disposition):
-            return body
-        if mark in text:
-            return body
-        return f"{mark}\n\n{text}"

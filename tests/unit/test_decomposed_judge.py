@@ -58,6 +58,22 @@ def test_missing_axis_is_review_not_silent_pass() -> None:
     assert verdict.missing == ("tone",)
 
 
+def test_a_zero_score_is_a_measurement_not_a_missing_axis() -> None:
+    """``0.0`` means "judged as terrible", not "the call failed" — the difference is review.
+
+    The policy reads a measurement with ``is None``, so a zero score is reported as low
+    instead of being counted a missing axis: a missing axis blocks the answer, a low
+    ungated axis only raises the divergence signal. Conflating them would either hide a
+    broken judge or block a turn that was measured just fine.
+    """
+    verdict = JudgePolicy.evaluate(_scores(completeness=0.0))
+
+    assert verdict.missing == ()
+    assert verdict.requires_review is False
+    assert verdict.below_floor == ()
+    assert verdict.divergence is True
+
+
 def test_accuracy_below_040_floor_requires_review() -> None:
     verdict = JudgePolicy.evaluate(_scores(correctness=0.59))
 

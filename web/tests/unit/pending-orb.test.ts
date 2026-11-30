@@ -44,6 +44,7 @@ describe('pendingPhaseForNode', () => {
       'intent_classifier',
       'attachment_selection',
       'memory_mutation',
+      'identity_reply',
       'supervisor',
       'researcher',
       'coder',

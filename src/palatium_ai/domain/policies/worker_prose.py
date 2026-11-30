@@ -42,8 +42,8 @@ class WorkerProsePolicy:
 
         Returns ``None`` when the text is ordinary prose (no envelope). Nested
         envelopes (summary value is itself a JSON object string with ``summary``)
-        are unwrapped once. A leading prose prefix (disclaimer / assumption mark)
-        is skipped so unwrap still works after those layers.
+        are unwrapped once. A leading prose prefix is skipped so unwrap still works
+        when a caller painted text above the envelope.
         """
         stripped = (text or "").strip()
         if _SUMMARY_KEY.search(stripped) is None:

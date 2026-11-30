@@ -58,5 +58,60 @@ def get_tracer() -> Tracer | None:
     return _TRACER
 
 
+_TRACES_PATH = "/v1/traces"
+_METRICS_PATH = "/v1/metrics"
+
+
+def derive_metrics_endpoint(traces_endpoint: str) -> str | None:
+    """OTLP/HTTP metrics URL from the configured traces URL (``…/v1/traces``).
+
+    ``OTEL_ENDPOINT`` is documented as the full traces URL, so the sibling signal URL is
+    a suffix swap, not a guess. Anything else returns ``None``: appending ``/v1/metrics``
+    to an unknown path would export to a URL the operator never configured (040).
+    """
+    trimmed = (traces_endpoint or "").strip().rstrip("/")
+    if not trimmed.endswith(_TRACES_PATH):
+        return None
+    return trimmed[: -len(_TRACES_PATH)] + _METRICS_PATH
+
+
+def setup_otel_metrics(observability: ObservabilityConfig, *, service_name: str) -> bool:
+    """Configure OTLP/HTTP metric export for ``gen_ai.client.*`` histograms (SPEC-006 §5).
+
+    Metrics live next to traces in the same collector: a histogram with no reader is a
+    number nobody can query, and inventing a second backend would be a new dependency.
+    """
+    endpoint = (observability.otel_endpoint or "").strip()
+    if not endpoint:
+        logger.info("otel.metrics.disabled", reason="OTEL_ENDPOINT unset")
+        return False
+    metrics_endpoint = derive_metrics_endpoint(endpoint)
+    if metrics_endpoint is None:
+        logger.info(
+            "otel.metrics.disabled",
+            reason="OTEL_ENDPOINT is not an OTLP/HTTP traces URL",
+            endpoint=endpoint,
+        )
+        return False
+    try:
+        from opentelemetry import metrics
+        from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+        from opentelemetry.sdk.resources import Resource
+    except ImportError:  # pragma: no cover
+        logger.warning("otel.metrics.disabled", reason="opentelemetry metrics exporter not installed")
+        return False
+
+    reader = PeriodicExportingMetricReader(OTLPMetricExporter(endpoint=metrics_endpoint))
+    provider = MeterProvider(
+        resource=Resource.create({"service.name": service_name}),
+        metric_readers=[reader],
+    )
+    metrics.set_meter_provider(provider)
+    logger.info("otel.metrics.enabled", endpoint=metrics_endpoint, service=service_name)
+    return True
+
+
 def otel_tracing_enabled() -> bool:
     return _OTEL_ENABLED

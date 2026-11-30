@@ -55,3 +55,15 @@ def test_composition_requests_stay_formatter_owned() -> None:
 def test_expand_rewrite_remain_worker_owned() -> None:
     for transformation in ("expand", "shorten", "rewrite"):
         assert _decide(transformation=transformation)[0] == "worker"
+
+
+def test_evidence_compositions_stay_worker_owned() -> None:
+    """A-серия (ADR-0014): an analysis/inventory/prose ask is composed of findings, not authored."""
+    for shape in ("auto", "document_analysis", "inventory", "prose"):
+        assert _decide(response_shape=shape) == ("worker", "eligible"), shape
+
+
+def test_authored_layouts_request_the_formatter() -> None:
+    """The two shapes nothing quoted: a side-by-side table and an ordered process."""
+    for shape in ("comparison_table", "plan"):
+        assert _decide(response_shape=shape) == ("formatter", "shape_requested"), shape

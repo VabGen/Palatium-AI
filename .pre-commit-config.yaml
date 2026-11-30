@@ -66,12 +66,39 @@ repos:
         pass_filenames: false
         files: ^src/palatium_ai/.*\.py$
 
+      - id: check-fence-literals
+        name: fence literals (S1 grammar)
+        entry: uv run --no-project python scripts/check_fence_literals.py
+        language: system
+        pass_filenames: false
+        files: ^src/palatium_ai/.*\.py$
+
       - id: lint-observability
         name: lint observability (no raw query in logs/metrics/OTel)
         entry: uv run --no-project python scripts/lint_observability.py
         language: system
         pass_filenames: false
         files: ^src/palatium_ai/.*\.py$
+
+      # Hooks are infra, and infra fails silently: on 2026-11-18 a `beforeReadFile` entry
+      # pointed at a missing script with `failClosed: true` and blocked every file read.
+      # Runs only when the hook suite changes, so its ~60s cost never taxes normal commits.
+      - id: check-hooks-health
+        name: cursor hooks health (schema + behaviour canaries)
+        entry: uv run --no-project python scripts/check_hooks_health.py
+        language: system
+        pass_filenames: false
+        files: ^(\.cursor/hooks\.json|\.cursor/hooks/.*|scripts/check_hooks_health\.py)$
+
+      # The ratchet file is a gate (077/I12): deleting an entry is the cheapest way to a green
+      # run, so the commit stage refuses a weakened or malformed one. Static only — `--run`
+      # starts ~12 pytest processes and belongs to pre-push.
+      - id: invariant-ratchet-file
+        name: invariant ratchet file (shape + monotonicity, I12)
+        entry: uv run --no-project python scripts/check_invariant_ratchet.py --check-file
+        language: system
+        pass_filenames: false
+        files: ^(tests/invariants/.*|scripts/check_invariant_ratchet\.py)$
 
       - id: mypy-strict
         name: mypy --strict (src/palatium_ai)
@@ -93,6 +120,18 @@ repos:
         language: system
         pass_filenames: false
         files: \.py$
+        stages: [pre-push]
+
+      # Ratified invariants must be green before the branch leaves the machine (077). `--run`
+      # spawns pytest from `sys.executable`, so this one needs the project env: plain
+      # `uv run python`, not `--no-project` (that interpreter has no pytest and every
+      # invariant would report RED for the wrong reason).
+      - id: invariant-ratchet-run
+        name: invariant ratchet (ratified invariants, I1..I12)
+        entry: uv run python scripts/check_invariant_ratchet.py --run
+        language: system
+        pass_filenames: false
+        files: ^(src/palatium_ai/.*\.py|tests/invariants/.*)$
         stages: [pre-push]
 
 

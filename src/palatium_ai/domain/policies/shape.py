@@ -28,7 +28,11 @@ from palatium_ai.domain.policies.types import (
 
 _VALID: Final[frozenset[str]] = frozenset({"auto", "comparison_table", "document_analysis", "inventory", "plan", "prose"})
 #: Outcomes that have no substantive body — a shape would only create a false mismatch.
-_BODYLESS_KINDS: Final[frozenset[str]] = frozenset({"social_conversation", "clarification_needed"})
+#: ``identity_question`` is one sentence from the profile store: it is not a document with
+#: a layout, so a shape label there would only fail validation (SPEC-004 §4).
+_BODYLESS_KINDS: Final[frozenset[str]] = frozenset(
+    {"social_conversation", "identity_question", "clarification_needed"},
+)
 
 # Verification floor for comparison: an attribute column plus two compared objects.
 _MIN_COMPARISON_COLUMNS = 3

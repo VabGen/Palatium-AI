@@ -14,6 +14,12 @@ from .base import BaseConfig
 #                  directly (no Markdown, no regex heuristics, no repair).
 FormatterMode = Literal["legacy", "schema_first"]
 
+# V2/D1 prose enforcement. ``observe`` (default) leaves unproven prose addresses in
+# place and only counts them, so the false-positive rate is known before prose
+# enforcement is switched on. The domain type is ``policies.link_safety.ProseMode``;
+# this is the same closed set, declared here because ``core`` must not import ``domain``.
+LinkProseMode = Literal["enforce", "observe"]
+
 
 class FormatterConfig(BaseConfig):
     """Runtime switches for the Formatter agent."""
@@ -46,5 +52,16 @@ class FormatterConfig(BaseConfig):
             "buffer generation (no block_delta), validate ShapeRecipePolicy, regenerate "
             "at most once on mismatch, then emit_content_document. Off by default — "
             "post-stream repair stays forbidden (response-shapes §8)."
+        ),
+    )
+    formatter_link_prose_mode: LinkProseMode = Field(
+        default="observe",
+        validation_alias="FORMATTER_LINK_PROSE_MODE",
+        description=(
+            "V2/D1 prose enforcement. observe = unproven addresses in prose stay, the "
+            "counter records them as observed (the false-positive rate is measured "
+            "before enforce); enforce = they are removed. Images, a non-http(s)/mailto "
+            "scheme, a credential-carrying URL, WidgetBlock.href and CitationRef."
+            "source_ref are controlled by no mode and are always removed."
         ),
     )

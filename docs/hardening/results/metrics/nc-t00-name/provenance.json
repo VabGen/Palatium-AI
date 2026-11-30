@@ -1,0 +1,64 @@
+{
+  "label": "nc-t00-name",
+  "artifact_source": "artifacts\\scenarios\\nc-t00-name",
+  "cache_bypass": "extra_body={'cache': {'no-cache': True}}",
+  "gateway_cache": "bypassed per request; RESPONSE_CACHE_ENABLED=false in the runner",
+  "temperature": 0.0,
+  "prompt_ablation": {
+    "applied": false
+  },
+  "run_window": {
+    "started_at_utc": "2026-11-26T14:06:16.944765+00:00",
+    "finished_at_utc": "2026-11-26T14:09:09.706462+00:00",
+    "local_offset": "+0300",
+    "local_time": "2026-11-26 17:06:16",
+    "local_hour": 17,
+    "weekday": "Thursday",
+    "duration_seconds": 172.8
+  },
+  "wire_params_observed": {
+    "calls": 200,
+    "max_tokens_values": [
+      512,
+      768
+    ],
+    "temperature_values": [
+      "0.0"
+    ],
+    "seed_sent": false,
+    "top_p_sent": false,
+    "user_field_sent": false
+  },
+  "own_max_inflight": 1,
+  "background_load": {
+    "external_concurrency_observable": false,
+    "reason": "gateway build exposes no Prometheus /metrics (404 for admin key)",
+    "load_probe_before": {
+      "label": "before",
+      "samples": 5,
+      "latency_median_ms": 127,
+      "latency_max_ms": 400,
+      "cache_headers_seen": []
+    },
+    "load_probe_after": {
+      "label": "after",
+      "samples": 5,
+      "latency_median_ms": 120,
+      "latency_max_ms": 156,
+      "cache_headers_seen": []
+    },
+    "gateway_container_before": {
+      "available": true,
+      "cpu_percent": "0.15%",
+      "mem_usage": "640.6MiB / 1.25GiB",
+      "pids": "22"
+    },
+    "gateway_container_after": {
+      "available": true,
+      "cpu_percent": "0.17%",
+      "mem_usage": "640.9MiB / 1.25GiB",
+      "pids": "22"
+    }
+  },
+  "note": "Written by _run_probe.py at run time."
+}

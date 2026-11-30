@@ -90,6 +90,66 @@ async def test_revise_after_quality_reject_passes_feedback_to_graph() -> None:
 
 
 @pytest.mark.asyncio()
+async def test_the_human_note_wins_over_the_critic_summary() -> None:
+    """«Переработать» + «что изменить» must reach the graph as the revision instruction.
+
+    Live defect (2026-11-23): the review card had no channel for the user's reason, so the
+    revision re-ran on the critic summary alone and produced the same answer — the card was
+    a Choice with one real outcome. The human's words are the newest evidence; they win.
+    """
+    captured: dict[str, Any] = {}
+
+    async def fake_ainvoke(graph_input: object, config: object = None) -> dict[str, object]:
+        _ = config
+        captured["input"] = graph_input
+        return {
+            "formatted": FormatterTaskResult(
+                task_id="t-rev1",
+                agent_role="formatter",
+                status="success",
+                confidence=0.9,
+                requires_review=False,
+                output=_doc(),
+            ),
+            "effective_user_text": "analyze the claim",
+        }
+
+    graph = MagicMock()
+    graph.ainvoke = AsyncMock(side_effect=fake_ainvoke)
+    session_service = MagicMock()
+    session_service.get_session = AsyncMock(
+        return_value=SimpleNamespace(
+            context={
+                "effective_user_text": "analyze the claim",
+                "last_critic_summary": "Answer ignored prior user document",
+                "quality_revision_count": "0",
+            }
+        )
+    )
+    session_service.touch_session = AsyncMock()
+    session_service.assert_thread_access = AsyncMock()
+
+    service = IntentService(
+        cast("Any", graph),
+        session_service=session_service,
+        hitl_service=MagicMock(),
+        kill_switch=KillSwitchService(),
+        cost_budget=CostBudgetService(turn_budget_usd=0.0, daily_budget_usd=0.0),
+        dialog_turn_store=None,
+    )
+    await service.revise_after_quality_reject(
+        thread_id="thread-1",
+        task_id="task-1",
+        user_id="u1",
+        feedback="  Добавь срок оплаты и сделай тон строже  ",
+    )
+
+    graph_input = captured["input"]
+    assert isinstance(graph_input, dict)
+    assert graph_input["revision_feedback"] == "Добавь срок оплаты и сделай тон строже"
+
+
+@pytest.mark.asyncio()
 async def test_revise_prefers_dialog_turn_over_context_preview() -> None:
     """Full utterance lives in DialogTurnStore; session.context may hold only a preview."""
     from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow

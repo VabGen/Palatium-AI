@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from palatium_ai.domain.memory.clear_payload import MAX_CLEAR_THREADS
 from palatium_ai.domain.sessions.errors import SessionOwnershipError
 from palatium_ai.domain.sessions.models import SessionRecord
 from palatium_ai.domain.sessions.ownership import evaluate_session_access
@@ -49,14 +50,20 @@ class SessionService:
         title: str | None = None,
         context_patch: dict[str, object] | None = None,
         status: str = "active",
+        expected_turn_state_version: int | None = None,
     ) -> SessionRecord:
-        """Create or update a session based on the incoming conversation context."""
+        """Create or update a session based on the incoming conversation context.
+
+        ``expected_turn_state_version`` пробрасывается в хранилище без изменений: CAS обязан
+        выполняться там, где есть транзакция и замок треда, а не в сервисе.
+        """
         return await self._store.touch_session(
             thread_id=thread_id,
             user_id=user_id,
             title=title,
             context_patch=context_patch,
             status=status,
+            expected_turn_state_version=expected_turn_state_version,
         )
 
     async def list_sessions(
@@ -78,6 +85,10 @@ class SessionService:
     async def get_session(self, *, thread_id: str) -> SessionRecord | None:
         """Return a single session by its stable thread ID."""
         return await self._store.get_by_thread_id(thread_id=thread_id)
+
+    async def list_thread_ids(self, *, user_id: str, limit: int = MAX_CLEAR_THREADS) -> list[str]:
+        """Every thread id owned by ``user_id`` (archived included)."""
+        return await self._store.list_thread_ids(user_id=user_id, limit=limit)
 
     async def set_project_id(
         self,

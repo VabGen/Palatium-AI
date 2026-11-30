@@ -39,7 +39,7 @@ cost/context ratio). Остаётся дыра: нет эвалов на **ка�
    hash пишется ниже; судья не оценивает свои же выходы; провайдер судьи ≠ генератор
    (040 / `assert_provider_independence`).
 
-w9_judge_prompts_sha256: a7c1a50a4938fdea7e164fed30ab18811bedb0140fdcc43c8c6e1af2cac3f2c1
+w9_judge_prompts_sha256: 3edb90d57733d288f9788423361873cbc09f90c2ab46e653e08b02828dbe77b3
 
 ### Baseline management
 

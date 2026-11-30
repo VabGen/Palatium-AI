@@ -7,25 +7,42 @@ from __future__ import annotations
 import json
 import math
 
+from dataclasses import dataclass
+
 from palatium_ai.application.agents.formatter.cleanup import mechanical_cleanup
 from palatium_ai.application.agents.formatter.config import (
     FORMATTER_ATTACHMENT_MAX_CHARS,
     FORMATTER_DIALOG_MAX_CHARS,
-    FORMATTER_DIALOG_PER_TURN_MAX_CHARS,
+    FORMATTER_SOCIAL_PRIOR_MAX_CHARS,
     FORMATTER_SOURCE_MAX_CHARS,
     MIN_PIPELINE_CONFIDENCE,
     REVIEW_CONFIDENCE_CAP,
     FormatterStyleHint,
 )
-from palatium_ai.application.agents.formatter.icon_sanitizer import coerce_icon_fields
+from palatium_ai.application.agents.formatter.icon_sanitizer import (
+    coerce_icon_fields,
+    strip_hitl_document_payload,
+)
+from palatium_ai.application.services.turn_context import TurnContext
 from palatium_ai.core.logging import get_logger
-from palatium_ai.domain.agents.formatter import FormatterInput
+from palatium_ai.core.observability.metrics import agent_metrics
+from palatium_ai.domain.agents.evidence import WorkerResult
+from palatium_ai.domain.agents.formatter import FormatterInput, expected_action_kinds
 from palatium_ai.domain.content import ContentDocument
 from palatium_ai.domain.content.markdown_blocks import plain_paragraph_count
+from palatium_ai.domain.dialog.history import history_messages, limit_history_messages
+from palatium_ai.domain.dialog.messages import Message
 from palatium_ai.domain.llm.json_codec import JSONCodec
+from palatium_ai.domain.llm.models import DocumentPart, ImagePart
 from palatium_ai.domain.llm.response_parser import parse_llm_payload
+from palatium_ai.domain.memory.profile_facts import ProfileFact
+from palatium_ai.domain.memory.recent_notes import classify_recent_notes
 from palatium_ai.domain.memory.turns import DialogTurnWindow
+from palatium_ai.domain.policies.dialog_correction import DialogCorrectionPolicy
+from palatium_ai.domain.policies.internal_vocabulary import InternalVocabularyPolicy
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
+from palatium_ai.domain.policies.phatic import PhaticOpeningKind
+from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts
 from palatium_ai.domain.policies.transform import TransformPolicy
 from palatium_ai.domain.policies.types import (
     CONTENT_GENERATION_CAPABILITY,
@@ -36,7 +53,9 @@ from palatium_ai.domain.policies.untrusted_content import (
     budget_untrusted_text,
     count_fence_blocks,
 )
+from palatium_ai.domain.policies.untrusted_envelope import UntrustedEnvelopePolicy
 from palatium_ai.domain.policies.verbosity import VerbosityPolicy
+from palatium_ai.domain.turn.state import TurnState
 
 logger = get_logger(__name__)
 
@@ -79,6 +98,15 @@ def parse_formatter_document(raw_content: str) -> ContentDocument:
     payload, layout_fixes = coerce_layout_fields(payload)
     if layout_fixes:
         logger.info("formatter.layout.coerced", count=layout_fixes)
+    # Two boundaries, one rule (S4/V1): the markdown parser strips ``<hitl-*>`` before it
+    # blockifies, the deterministic builder does the same for 0-LLM drafts — and the
+    # schema-first contract carries ``actions[]`` in its own field, so nothing removed a
+    # tag the model still wrote into a paragraph. The tag is our notation, never answer
+    # text; ``code``/``formula`` bodies are exempt inside the walker (they are data).
+    if isinstance(payload, dict):
+        payload, stripped_markup = strip_hitl_document_payload(payload)
+        if stripped_markup:
+            logger.warning("formatter.hitl.markup_stripped", surface="document")
     return parse_llm_payload(
         payload,
         ContentDocument,
@@ -93,19 +121,114 @@ def parse_formatter_document(raw_content: str) -> ContentDocument:
     )
 
 
+def gate_document_actions(document: ContentDocument, task_input: FormatterInput) -> ContentDocument:
+    """Drop model-authored actions the turn's server policy did not ask for (S-03).
+
+    ``schema_first`` carries ``actions`` as document JSON, so a document pasted into
+    the prompt could claim an "Approve" button just as a Markdown tag could. The
+    allowlist is the same policy call as the tag gate, and a ``confirm`` frame that
+    lost its only action falls back to ``"none"`` instead of rendering an empty row.
+    """
+    if not document.actions:
+        return document
+    allowed = expected_action_kinds(task_input)
+    kept = tuple(action for action in document.actions if action.kind in allowed)
+    if len(kept) == len(document.actions):
+        return document
+    for action in document.actions:
+        if action.kind not in allowed:
+            agent_metrics.record_hitl_tag_dropped(kind=action.kind)
+    logger.warning(
+        "formatter.hitl.action_dropped",
+        dropped=len(document.actions) - len(kept),
+        task_id=str(task_input.task_id),
+    )
+    meta = document.meta
+    if not kept and meta.interaction != "none":
+        meta = meta.model_copy(update={"interaction": "none"})
+    return document.model_copy(update={"actions": kept, "meta": meta})
+
+
+def _strip_hitl_document_markup(document: ContentDocument) -> tuple[ContentDocument, int]:
+    """Remove ``<hitl-*>`` from a finished document; ``0`` means it was already clean.
+
+    Thin alias over the domain walk: the Formatter boundary and the publish boundary
+    must not be two ideas of where a tag ends (050 / C14).
+    """
+    from palatium_ai.domain.policies.hitl_markup import clean_document
+
+    return clean_document(document)
+
+
 def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) -> ContentDocument:
     """Синхронизирует meta/locale с пайплайном (locale pin — source of truth)."""
+    from palatium_ai.application.services.turn_link_allowlist import (
+        get_turn_link_allowlist,
+        get_turn_link_prose_mode,
+    )
     from palatium_ai.domain.attachments.citations import sanitize_source_refs
     from palatium_ai.domain.content.citations.markers import strip_citation_markers
     from palatium_ai.domain.policies.internal_vocabulary import InternalVocabularyPolicy
+    from palatium_ai.domain.policies.link_safety import LinkSafetyPolicy
 
     # Last user-facing boundary of every Formatter path (LLM, fast path, deterministic
     # fallback): internal contract vocabulary the model mirrored from our payload/prompts
     # must not reach blocks, card labels or the persisted transcript (020, 055).
     document = InternalVocabularyPolicy.sanitize_document(document)
+    # V1/S4 rides the same boundary: ``<hitl-*>`` is our notation, never answer text. The
+    # parsers strip it in the payload they build, but a document that never sees a parser
+    # — ``grounded_render`` projects a worker ``Finding.claim`` verbatim — carried the raw
+    # tag into ``block_delta`` and ``result``: the user reads our grammar and the client
+    # hides it only on the markdown preview path, so the two carriers disagreed. The walk
+    # is the one ``parse_formatter_document`` already uses, applied to the finished
+    # document instead of the raw payload (050: one rule, no second copy).
+    document, hitl_stripped = _strip_hitl_document_markup(document)
+    if hitl_stripped:
+        logger.warning("formatter.hitl.markup_stripped", surface="aligned")
+    # V2/D1: a link, image or bare URL is content only when this turn's own inputs
+    # spelled it out (user words / attachment fences / previous answer). Runs at the
+    # same boundary as the vocabulary scrub, so fast path, worker writer, grounded
+    # render and the LLM path cannot drift apart. The mode is the turn's, read here
+    # rather than defaulted per call: a preview that enforced while the document
+    # observed would repaint the answer on ``result`` (040).
+    document, link_events = LinkSafetyPolicy.sanitize_document(
+        document,
+        get_turn_link_allowlist(),
+        prose_mode=get_turn_link_prose_mode(),
+    )
+    for event in link_events:
+        agent_metrics.record_urls_stripped(
+            reason=event.reason,
+            surface="document",
+            outcome=event.outcome,
+        )
+    document = gate_document_actions(document, task_input)
+    from palatium_ai.domain.policies.motive_attribution import MotiveAttributionPolicy
+
+    motive_edit = MotiveAttributionPolicy.strip(document)
+    if motive_edit.changed:
+        # C6: a fabricated motive ("я просто не хочу быть навязчивым") is not a fact
+        # about the turn. The sentence is removed here — the same boundary where the
+        # false «current session» frame is rewritten — so no prompt request is the
+        # only thing standing between the model and the user (020, I10).
+        document = motive_edit.document
+        agent_metrics.record_motive_attribution(outcome="emptied" if motive_edit.emptied_blocks else "stripped")
+        logger.warning(
+            "formatter.motive_attribution.stripped",
+            sentences=motive_edit.stripped_sentences,
+            emptied_blocks=motive_edit.emptied_blocks,
+            blocks=list(motive_edit.changed_blocks),
+        )
     from palatium_ai.domain.content.content_document import normalize_document_list_nesting
     from palatium_ai.domain.policies.presentation_icons import PresentationIconPolicy
+    from palatium_ai.domain.policies.section_labels import SectionLabelsPolicy
 
+    # Authored labels inside one paragraph are sections, not prose (comparison takeaway
+    # + recommendation arrive fused as ``**Вывод:** … **Рекомендация:** …``). Runs before
+    # icon chrome so the recovered lead heading gets the kind icon — and only while no
+    # typed block is on screen: restructuring painted blocks would snap the answer (040).
+    if not _structured_blocks_already_painted():
+        document = SectionLabelsPolicy.apply(document)
     # Nesting + TokenIcon chrome — global for every shape, after vocabulary scrub.
     document = PresentationIconPolicy.enrich(normalize_document_list_nesting(document))
 
@@ -161,8 +284,24 @@ def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) 
     )
     # Medium recall into a fresh thread must not be framed as dialog-window context
     # (W10.1 P0.2). Pure post-process — no prompt change.
+    # Provenance and assumption are measurements, not copy (ADR 0022/0023): the turn's
+    # trust state becomes localized callouts here, at the boundary every renderer passes
+    # through. Doing it at the document — not in ``worker_summary`` or the draft body — is
+    # what keeps the model out of the guarantee: it can neither drop, reword nor expand a
+    # notice into disclaimer prose.
+    from palatium_ai.application.agents.formatter.notices import TrustNotices
     from palatium_ai.domain.policies.attribution import AttributionPolicy
 
+    trust = TrustNotices.turn_state(task_input)
+    aligned = TrustNotices.apply(
+        aligned,
+        unverified=trust.unverified,
+        assumed=trust.assumed,
+        basis=trust.basis,
+        basis_unknown=trust.basis_unknown,
+        user_text=trust.user_text,
+        formality=trust.formality,
+    )
     return AttributionPolicy.rewrite_false_current_session(
         aligned,
         memory_hints=task_input.memory_hints,
@@ -221,24 +360,29 @@ def _promote_label_lists_to_kv(document: ContentDocument) -> ContentDocument:
     return document.model_copy(update={"blocks": promoted})
 
 
-def build_formatter_user_payload(task_input: FormatterInput) -> dict[str, object]:
-    """Minimal hot payload: final_text + style_hint + task_kind (+ gated extras).
+@dataclass(frozen=True)
+class _PromptFlags:
+    """Одно решение о содержимом промпта: пейлоад и история не могут разойтись.
 
-    When worker ``final_text`` is present it is authoritative — do NOT re-dump the
-    attachment fence (065). Attachment prose is included only when there is no
-    worker source (format_only / social+file), and then clipped.
-
-    Social without a worker draft must NOT put ``user_text`` into ``final_text``:
-    that made Formatter echo the greeting as a card instead of replying (055).
+    ``source`` решает, что главное в этом ходе (черновик воркера или речь пользователя),
+    ``social_synthesis`` — что ответ надо сочинить. Оба признака раньше считались внутри
+    ``build_formatter_user_payload``; теперь их читают и payload, и сборка истории сообщений,
+    иначе «какой ход считается социальным» имел бы двух владельцев (050).
     """
-    locale = ReplyLocalePolicy.normalize(task_input.response_locale) or "und"
+
+    source: str
+    user_text: str
+    has_attachments: bool
+    social_synthesis: bool
+    content_transform: bool
+
+
+def _prompt_flags(task_input: FormatterInput) -> _PromptFlags:
     has_attachments = bool((task_input.context_packet.untrusted_context or "").strip())
     source = _clip(
         mechanical_cleanup((task_input.worker_summary or "").strip()),
         FORMATTER_SOURCE_MAX_CHARS,
     )
-    user_text = (task_input.context_packet.user_text or "").strip()
-    task_kind = task_input.context_packet.task_kind
     content_transform = TransformPolicy.needs_reason_over_prior(task_input.transformation)
     if content_transform and not source:
         # The target of expand/shorten/rewrite is the prior answer, never the ask:
@@ -248,7 +392,197 @@ def build_formatter_user_payload(task_input: FormatterInput) -> dict[str, object
             mechanical_cleanup((task_input.prior_context or "").strip()),
             FORMATTER_SOURCE_MAX_CHARS,
         )
-    social_synthesis = _needs_social_synthesis(task_kind=task_kind, source=source)
+    return _PromptFlags(
+        source=source,
+        user_text=(task_input.context_packet.user_text or "").strip(),
+        has_attachments=has_attachments,
+        social_synthesis=_needs_social_synthesis(
+            task_kind=task_input.context_packet.task_kind,
+            source=source,
+        ),
+        content_transform=content_transform,
+    )
+
+
+def build_formatter_dialog_messages(task_input: FormatterInput) -> tuple[Message, ...]:
+    """История хода для formatter — живыми репликами, а не строкой в JSON (SPEC-003 §5).
+
+    Четыре свойства, которые нельзя потерять:
+
+    * история нужна **на каждом** ходе, а не только там, где нет черновика воркера:
+      писатель обязан знать, о чём диалог, даже когда воркер уже дал материал. Прежнее
+      ``if source`` давало модели полный ответ без единой реплики истории — отсюда
+      «не помнит, о чём мы говорили» и ответы мимо уточняющего вопроса;
+    * при вложениях остаются только реплики пользователя: прежние ответы ассистента о
+      других файлах не должны становиться задачей этого хода;
+    * социальный синтез (``source`` пуст) видит только речь пользователя — прошлое
+      уточнение ассистента не превращается в задание (055);
+    * лимит применяется к **целым** репликам от новых к старым — реплика не режется посреди
+      текста (I5), в отличие от прежнего ``as_prompt_block(per_turn_max_chars=…)``. Если
+      самый новый ход больше всего окна (длинный ответ), окно не обнуляется: остаются
+      целые реплики пользователя, чтобы тема треда не исчезла.
+    """
+    flags = _prompt_flags(task_input)
+    window = task_input.dialog_window
+    if window is None or not window.turns:
+        return ()
+    messages = history_messages(window)
+    if flags.has_attachments:
+        # Unchanged: a turn about files must not inherit an answer about another file.
+        messages = tuple(message for message in messages if message.role == "user")
+    elif flags.social_synthesis:
+        # A spoken turn owes an answer to the *thread*, so it must see that the thread is
+        # already open. Dropping every assistant replica made the writer blind to its own
+        # «Привет!» and it greeted again (live 2026-11-26: 20/20 second turns re-opened).
+        # Only the newest answer comes back — the thread fact, not a stale clarification
+        # that could become this turn's task (055).
+        messages = _with_last_assistant_answer(messages, window)
+    limited = limit_history_messages(messages, max_chars=FORMATTER_DIALOG_MAX_CHARS)
+    if not limited:
+        return _whole_user_turns(messages)
+    # A kept window with no assistant reply while the thread has one means the budget
+    # dropped the referent: the writer then sees a lone ask and answers as if the thread
+    # had just started (live 2026-11-25: a follow-up arrived with «Теперь про штрафы.»
+    # and nothing else). Dropping the oversized answer is allowed (a message is never
+    # clipped, I5); dropping the topic is not, so the asks become the spine instead.
+    if any(message.role == "assistant" for message in messages) and not any(message.role == "assistant" for message in limited):
+        return _whole_user_turns(messages) or limited
+    return limited
+
+
+def _with_last_assistant_answer(
+    messages: tuple[Message, ...],
+    window: DialogTurnWindow,
+) -> tuple[Message, ...]:
+    """User asks plus the newest assistant answer, in thread order.
+
+    A spoken turn must know the thread is already open; without its own last replica the
+    writer re-greeted on every second turn (20/20 live). Older assistant replicas stay
+    out, and so does an answer followed by a newer ask: a stale clarification read as this
+    turn's material is the same defect as a stale ``prior_context`` (055). The rule is
+    positional, not phrased — the newest answer is the thread's state.
+
+    The answer is read from the raw window, not from ``history_messages``: that translator
+    drops any replica carrying a service envelope (I4), which is exactly the field case —
+    an answer that quoted a fence would otherwise erase the thread fact again.
+    """
+    asks = tuple(message for message in messages if message.role == "user")
+    turns = DialogCorrectionPolicy.redact_superseded(window.turns)
+    last = next((index for index in range(len(turns) - 1, -1, -1) if turns[index].role == "assistant"), None)
+    if last is None:
+        return asks
+    asks_after = sum(1 for turn in turns[last + 1 :] if turn.role == "user")
+    if asks_after:
+        # A newer ask sits between the answer and this turn: that answer is material for
+        # the newer ask, not a thread fact (055 — the stale clarification became the job).
+        return asks
+    answer = _safe_prior_answer(turns[last].content)
+    if not answer:
+        # Nothing a human may see survived (the replica was pure protocol): the state
+        # fact ``phatic_opening`` still opens the thread, and no empty message is built.
+        return asks
+    prior = Message(role="assistant", origin="history", content=answer)
+    return (*asks, prior)
+
+
+def _safe_prior_answer(content: str) -> str:
+    """Own answer as the writer may re-read it: unwrapped, de-jargoned, elided, non-empty.
+
+    Envelopes come from our own plumbing (a worker may have answered with a copied
+    fence); internal field names are our vocabulary, not speech (020). A long answer is
+    elided with a measured marker rather than dropped — a dropped answer is the blindness
+    that made the next turn re-greet.
+    """
+    text = UntrustedEnvelopePolicy.unwrap(content)
+    if not text:
+        return ""
+    text = InternalVocabularyPolicy.sanitize_text(text).strip()
+    if not text:
+        return ""
+    return _clip(text, FORMATTER_SOCIAL_PRIOR_MAX_CHARS)
+
+
+def _whole_user_turns(messages: tuple[Message, ...]) -> tuple[Message, ...]:
+    """Fallback when the window lost every assistant reply: keep the asks whole.
+
+    ``limit_history_messages`` returns nothing when the newest message does not fit, and
+    it can return a lone ask when an oversized answer sits between two asks; either way a
+    long assistant message erased the thread (live 2026-11-25). Dropping that answer is
+    allowed (a message is never clipped, I5), but dropping the user's asks makes the
+    writer blind to the topic. When the window is user-only already, returning nothing is
+    the honest outcome and the caller handles it.
+    """
+    asks = tuple(message for message in messages if message.role == "user")
+    if not asks or asks == messages:
+        return ()
+    return limit_history_messages(asks, max_chars=FORMATTER_DIALOG_MAX_CHARS)
+
+
+def build_formatter_prompt_parts(
+    task_input: FormatterInput,
+    *,
+    system_identity: str,
+    user_content: str,
+    project_agents_md: str = "",
+    image_parts: tuple[ImagePart, ...] = (),
+    document_parts: tuple[DocumentPart, ...] = (),
+) -> PromptAssemblyParts:
+    """Собрать промпт formatter через единственного владельца контекста хода (SPEC-003 §4).
+
+    До этой волны форматер собирал ``PromptAssemblyParts`` сам: история клалась в JSON-пейлоад
+    строкой, а блоки ``KNOWN FACTS``/``ACTIVE DOCUMENT`` не попадали в промпт вообще — то есть
+    «как зовут пользователя» и «с каким файлом идёт ход» форматер узнавал только из черновика
+    воркера или из обрезков истории. Теперь порядок блоков и роли — у ``TurnContext``.
+
+    Пейлоад и wire не меняются: ``user_content`` остаётся тем же
+    ``<formatter_input>{...}</formatter_input>``, а новые блоки приходят секциями context-тира.
+    Пустой профиль/неизмеренное состояние — блок не рисуется (молчание, а не догадка).
+    """
+    context = TurnContext(
+        persona_text=system_identity,
+        user_text=(task_input.context_packet.user_text or "").strip(),
+        facts=task_input.profile_facts,
+        recent_notes=task_input.recent_notes,
+        history=build_formatter_dialog_messages(task_input),
+        state=task_input.turn_state,
+    )
+    parts = context.to_prompt_parts(
+        project_agents_md=project_agents_md,
+        user_content=user_content,
+        image_parts=image_parts,
+        document_parts=document_parts,
+    )
+    notes_outcome = classify_recent_notes(task_input.recent_notes)
+    if notes_outcome is not None:
+        # D4b-3: the outcome is classified from the same predicate that renders the block,
+        # so a rendered block cannot hide a pin withheld by the I4 marker guard. ``None``
+        # (no pins at all) calls nothing: a drop label is not "an ordinary turn".
+        agent_metrics.record_memory_notes_block(outcome=notes_outcome)
+    return parts
+
+
+def build_formatter_user_payload(task_input: FormatterInput) -> dict[str, object]:
+    """Minimal hot payload: final_text + user_text + style_hint + task_kind (+ gated extras).
+
+    When worker ``final_text`` is present it is authoritative *for facts* — do NOT
+    re-dump the attachment fence (065). The user's ask travels in ``user_text`` on
+    **every** turn, including a turn with a worker draft: without it the writer
+    presented the draft without knowing the question, so a follow-up («а второй
+    пункт?», «почему?») was answered as if the thread had just started (live
+    2026-11-25). ``final_text`` stays the answer body — it never absorbs the ask,
+    which is what made the old echo bug (055).
+
+    Social without a worker draft must NOT put ``user_text`` into ``final_text``:
+    that made Formatter echo the greeting as a card instead of replying (055).
+    """
+    locale = ReplyLocalePolicy.normalize(task_input.response_locale) or "und"
+    flags = _prompt_flags(task_input)
+    source = flags.source
+    user_text = flags.user_text
+    task_kind = task_input.context_packet.task_kind
+    content_transform = flags.content_transform
+    social_synthesis = flags.social_synthesis
+    has_attachments = flags.has_attachments
     # Empty final_text signals "compose a reply". NEVER fall back to user_text:
     # when the worker failed/empty that made Formatter echo the ask as the answer
     # (live chat 2026-11-11; same class as social echo — 055). Stimulus stays in
@@ -267,6 +601,9 @@ def build_formatter_user_payload(task_input: FormatterInput) -> dict[str, object
 
     payload: dict[str, object] = {
         "final_text": final_text,
+        # The ask is context, not the body: present on every turn, including one where
+        # the worker draft is the answer. Empty stays empty (never a fabricated ask).
+        "user_text": user_text,
         "style_hint": resolve_style_hint(task_input),
         "task_kind": task_kind,
         "response_shape": task_input.context_packet.response_shape,
@@ -281,25 +618,24 @@ def build_formatter_user_payload(task_input: FormatterInput) -> dict[str, object
             "revision_feedback": task_input.revision_feedback,
         },
     }
+    if task_input.phatic_opening is not None and task_kind == "social_conversation":
+        # Server fact, not a wording hint: ``opening`` licenses a greeting, ``prior`` says
+        # the thread is already open. Only a phatic turn pays for it in the payload.
+        payload["phatic_opening"] = task_input.phatic_opening
     if content_transform:
         # Explicit intent for the composer: transform this text, do not answer a topic.
         payload["transformation"] = task_input.transformation
-    if not source:
-        payload["user_text"] = user_text
-        payload["dialog_history"] = _formatter_dialog_block(
-            task_input.dialog_window,
-            has_attachments=has_attachments,
-            social_synthesis=social_synthesis,
+    if not source and has_attachments:
+        # История хода больше не поле пейлоада: она приходит живыми репликами перед
+        # <formatter_input> (``build_formatter_dialog_messages``, SPEC-003 §5).
+        # Budget per fence, never by head+tail on the joined blob: that dropped the
+        # second file's ``source=attachment:<id>:<name>`` header while keeping an
+        # unlabeled text tail, so the model reported "only one document" and asked
+        # the user to re-upload a file that was already there (055, 020, 065).
+        payload["attached_files"] = budget_untrusted_text(
+            task_input.context_packet.untrusted_context or "",
+            max_chars=FORMATTER_ATTACHMENT_MAX_CHARS,
         )
-        if has_attachments:
-            # Budget per fence, never by head+tail on the joined blob: that dropped the
-            # second file's ``source=attachment:<id>:<name>`` header while keeping an
-            # unlabeled text tail, so the model reported "only one document" and asked
-            # the user to re-upload a file that was already there (055, 020, 065).
-            payload["attached_files"] = budget_untrusted_text(
-                task_input.context_packet.untrusted_context or "",
-                max_chars=FORMATTER_ATTACHMENT_MAX_CHARS,
-            )
     if memory_block:
         # Provenance label (Anthropic/Copilot Memory 2026): facts are about the
         # *user*, never assistant self-identity. Structural, not a phrase list.
@@ -382,19 +718,31 @@ def _style_hint_from_transform(task_input: FormatterInput) -> FormatterStyleHint
     return None
 
 
+def seals_verbatim_body(task_input: FormatterInput) -> bool:
+    """Single SoT call: the worker body *is* the answer (OCR / extract / «дай текст»).
+
+    Thin adapter over ``FileReferencePolicy.seals_thread_file_body`` so the Formatter's
+    three readers (style hint, fast-path signals, deterministic emit) ask the same
+    question of the same axes. The rule itself — Intent ``verbatim_extraction`` ∩ a
+    non-synthesis ``response_shape`` — stays in the domain policy (055); this function
+    must not restate it, or one reader can drift from the others.
+    """
+    from palatium_ai.domain.policies.file_reference import FileReferencePolicy
+
+    return FileReferencePolicy.seals_thread_file_body(
+        candidate_capabilities=task_input.context_packet.candidate_capabilities,
+        response_shape=task_input.context_packet.response_shape,
+    )
+
+
 def _style_hint_from_capabilities_and_shape(
     task_input: FormatterInput,
     source: str,
 ) -> FormatterStyleHint:
     """Capability tags and worker body shape — last resort after turn/transform axes."""
-    from palatium_ai.domain.policies.file_reference import FileReferencePolicy
-
     # Extract / full-text asks: worker body is the deliverable — do not brand-restructure.
     # Shared seal SoT (capability ∩ response_shape); analysis shapes never seal (055).
-    if FileReferencePolicy.seals_thread_file_body(
-        candidate_capabilities=task_input.context_packet.candidate_capabilities,
-        response_shape=task_input.context_packet.response_shape,
-    ):
+    if seals_verbatim_body(task_input):
         return "plain_text"
     caps = {cap.strip().lower() for cap in task_input.context_packet.candidate_capabilities}
     if DOCUMENT_GENERATION_CAPABILITY in caps:
@@ -441,30 +789,6 @@ def _needs_social_synthesis(*, task_kind: str, source: str) -> bool:
     return task_kind == "social_conversation" and not source.strip()
 
 
-def _formatter_dialog_block(
-    window: DialogTurnWindow | None,
-    *,
-    has_attachments: bool,
-    social_synthesis: bool = False,
-) -> str:
-    if window is None or not window.turns:
-        return "(no prior turns)"
-    # File-grounded turns: prior assistant answers about other uploads must not
-    # compete with the current fence (cross-file bleed). Social synthesis: prior
-    # assistant clarification agendas must not become this turn's job («привет»
-    # answered as a lingering name ask). Keep user turns only; prefs come from
-    # user_facts (055, same class as attachment strip).
-    if has_attachments or social_synthesis:
-        user_turns = tuple(turn for turn in window.turns if turn.role == "user")
-        window = window.model_copy(update={"turns": user_turns}) if user_turns else None
-        if window is None or not window.turns:
-            return "(no prior turns)"
-    return window.as_prompt_block(
-        max_chars=FORMATTER_DIALOG_MAX_CHARS,
-        per_turn_max_chars=FORMATTER_DIALOG_PER_TURN_MAX_CHARS,
-    )
-
-
 def _clip(text: str, max_chars: int) -> str:
     if max_chars <= 0 or len(text) <= max_chars:
         return text
@@ -473,6 +797,86 @@ def _clip(text: str, max_chars: int) -> str:
     head = max_chars // 2
     tail = max_chars - head - 15
     return f"{text[:head]}\n…[truncated]…\n{text[-tail:]}"
+
+
+def _decode_phatic_opening(raw: str | None) -> PhaticOpeningKind | None:
+    """Wire value → thread fact; anything else is ``None`` (the wording check still runs).
+
+    Unknown values are not coerced: a typo must not license a greeting, and the closed set
+    lives in the domain policy (one owner, no drift).
+    """
+    if raw == "opening":
+        return "opening"
+    if raw == "prior":
+        return "prior"
+    return None
+
+
+def _decode_profile_facts(raw: str | None) -> tuple[ProfileFact, ...]:
+    """Профиль из контекста: битая запись отбрасывается поштучно, а не целиком.
+
+    ``ProfileFact`` строгий (потолок доверия ADR 0008 §2), поэтому одна испорченная запись
+    не должна отменять остальные факты хода — и не должна превращаться в догадку.
+    """
+    try:
+        parsed = json.loads(raw or "[]")
+    except ValueError, TypeError:
+        return ()
+    if not isinstance(parsed, list):
+        return ()
+    facts: list[ProfileFact] = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        try:
+            facts.append(ProfileFact.model_validate(item))
+        except ValueError:
+            continue
+    return tuple(facts)
+
+
+def _decode_turn_state(raw: str | None, *, task_id: str) -> TurnState | None:
+    """Состояние хода из контекста; испорченное — не блок, а отсутствие подсказки."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        return TurnState.model_validate_json(text)
+    except ValueError:
+        # Состояние хода — подсказка о документе, а не данные ответа: без него ход идёт как
+        # раньше (блок ACTIVE DOCUMENT не рисуется), догадка не подставляется.
+        logger.warning("formatter.turn_state.invalid", task_id=task_id)
+        return None
+
+
+def _decode_worker_result(raw: str | None, *, task_id: str) -> WorkerResult | None:
+    """Измеренный ``WorkerResult`` хода; испорченная запись — «не измерено», не догадка.
+
+    ``None`` (пустая строка / сбой разбора) означает «замера нет» — третье состояние,
+    отличное от «findings = 0» (I7/I19). Подставлять пустой результат нельзя: grounded-рендер
+    тогда честно уйдёт в LLM-путь, а не нарисует пустой документ.
+    """
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        return WorkerResult.model_validate_json(text)
+    except ValueError:
+        logger.warning("formatter.worker_result.invalid", task_id=task_id)
+        return None
+
+
+def _decode_str_tuple(raw: str | None) -> tuple[str, ...]:
+    """Tuple of strings from a JSON array; a malformed value becomes "nothing named"."""
+    if not raw:
+        return ()
+    try:
+        parsed = json.loads(raw)
+    except ValueError, TypeError:
+        return ()
+    if not isinstance(parsed, list):
+        return ()
+    return tuple(str(item) for item in parsed)
 
 
 def decode_formatter_input(input_context: dict[str, str]) -> FormatterInput:
@@ -509,10 +913,16 @@ def decode_formatter_input(input_context: dict[str, str]) -> FormatterInput:
     except ValueError, TypeError:
         memory_hint_kinds = ()
 
+    profile_facts = _decode_profile_facts(input_context.get("profile_facts_json"))
+    turn_state = _decode_turn_state(input_context.get("turn_state_json"), task_id=packet.task_id)
+    worker_result = _decode_worker_result(input_context.get("worker_result_json"), task_id=packet.task_id)
+
     return FormatterInput(
         task_id=input_context.get("_task_id", packet.task_id),
         context_packet=packet,
         worker_summary=input_context.get("worker_summary") or "",
+        worker_result=worker_result,
+        worker_missing=_decode_str_tuple(input_context.get("worker_missing_json")),
         critic_summary=input_context.get("critic_summary") or "",
         requires_review=input_context.get("requires_review", "false").lower() == "true",
         requires_user_choice=input_context.get("requires_user_choice", "false").lower() == "true",
@@ -522,7 +932,11 @@ def decode_formatter_input(input_context: dict[str, str]) -> FormatterInput:
         dialog_window=dialog_window,
         memory_hints=memory_hints,
         memory_hint_kinds=memory_hint_kinds,
+        recent_notes=_decode_str_tuple(input_context.get("recent_notes_json")),
         transformation=TransformPolicy.coerce(input_context.get("transformation")),
         prior_context=input_context.get("prior_context") or None,
+        phatic_opening=_decode_phatic_opening(input_context.get("phatic_opening")),
         allow_worker_fallback=input_context.get("allow_worker_fallback", "true").lower() != "false",
+        profile_facts=profile_facts,
+        turn_state=turn_state,
     )

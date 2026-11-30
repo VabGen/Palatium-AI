@@ -1,0 +1,34 @@
+# scenarios/capability/01-capability-registry.yaml
+#
+# «Что ты умеешь?» — ответ из закрытого реестра возможностей, который рендерит writer
+# (детерминированный `_capability_blocks`), а не свободная проза. Сценарий снят для
+# калибровки D10: он показывает, какие узлы реально стоят на пути capability-хода и
+# сколько стоит каждый из них, когда кеш шлюза выключен.
+#
+# Ожидания намеренно узкие: маршрут и язык. Формулировку карточки проверяют юнит-тесты
+# writer'а, а сценарий не должен падать от смены одного слова в перечне.
+
+id: capability-what-can-you-do
+title: Вопрос о возможностях ассистента
+category: capability
+locale: ru-RU
+synthetic: true
+description: >
+  Синтетический ход: пользователь спрашивает, что ассистент умеет. Продукт обязан
+  распознать capability_discovery и ответить по-русски карточкой возможностей,
+  не приписывая пользователю имя и не уходя в общий small talk.
+tags:
+  - capability
+  - registry
+  - latency-calibration
+max_llm_calls: 3
+latency_budget_ms: 4000
+max_cost_usd: 0.03
+
+turns:
+  - user: что ты умеешь?
+    expected:
+      kind: capability_discovery
+      locale: cyrillic
+      min_chars: 20
+      spoken: false

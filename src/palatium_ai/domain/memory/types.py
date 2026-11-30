@@ -23,6 +23,12 @@ MEMORY_TRUST_KEY = "trust"
 MemoryTrust = Literal["verified", "inferred", "quarantined"]
 _VALID_TRUSTS: frozenset[str] = frozenset({"verified", "inferred", "quarantined"})
 
+#: Start of the current *verification period* (ISO-8601 UTC, stored inside the value).
+#: The absolute ceiling on a verified fact's life is measured from here, not from
+#: ``created_at``: only a human confirmation («запомни …» / HITL «подтвердить») may start
+#: a new period, so activity and plain re-saves cannot extend the row indefinitely.
+MEMORY_VERIFIED_ANCHOR_KEY = "verified_at"
+
 
 def coerce_memory_origin(raw: object) -> MemoryOrigin | None:
     """Return a closed origin or None when absent/garbage."""

@@ -1,21 +1,20 @@
-import { forwardRef, type ReactNode } from 'react';
+import { type ReactNode, type Ref } from 'react';
 import { Avatar, type AvatarKind } from './ui/Avatar';
 
 export type MessageListProps = {
   label: string;
   children: ReactNode;
   empty?: ReactNode;
+  ref?: Ref<HTMLDivElement>;
 };
 
 /**
  * [ZONE_BODY] лента сообщений.
  * Data Visualization: нейтральный canvas; акцент только на данных/CTA через токены.
  * ``ref`` — scroll root для DialogueNav (IntersectionObserver + jump).
+ * React 19 passes ``ref`` as a normal prop, so ``forwardRef`` is not needed.
  */
-export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function MessageList(
-  { label, children, empty },
-  ref
-) {
+export function MessageList({ label, children, empty, ref }: MessageListProps) {
   return (
     <div
       ref={ref}
@@ -29,7 +28,7 @@ export const MessageList = forwardRef<HTMLDivElement, MessageListProps>(function
       {children}
     </div>
   );
-});
+}
 
 export type MessageRowProps = {
   role: 'user' | 'assistant';

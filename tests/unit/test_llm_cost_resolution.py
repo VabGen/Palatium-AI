@@ -47,11 +47,12 @@ class _CostReportingLLM:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: object = None,
+        response_schema: object = None,
         timeout_seconds: float | None = None,
         verbosity: object = None,
         reasoning_effort: object = None,
     ) -> LLMCompletion:
-        _ = messages, temperature, max_tokens, response_format, response_model, timeout_seconds
+        _ = messages, temperature, max_tokens, response_format, response_model, response_schema, timeout_seconds
         _ = verbosity, reasoning_effort
         self.calls += 1
         return LLMCompletion(
@@ -70,11 +71,12 @@ class _CostReportingLLM:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: object = None,
+        response_schema: object = None,
         timeout_seconds: float | None = None,
         verbosity: object = None,
         reasoning_effort: object = None,
     ) -> AsyncIterator[LLMStreamDelta]:  # pragma: no cover - unused by these tests
-        _ = messages, model, temperature, max_tokens, response_format, response_model, timeout_seconds
+        _ = messages, model, temperature, max_tokens, response_format, response_model, response_schema, timeout_seconds
         _ = verbosity, reasoning_effort
         yield LLMStreamDelta(content="ok")
 

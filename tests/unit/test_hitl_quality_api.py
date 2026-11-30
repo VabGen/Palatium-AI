@@ -166,3 +166,39 @@ async def test_quality_approve_respond_acks_without_resumed(
     assert payload["resumed"] is None
     revise.assert_not_awaited()
     acknowledge.assert_awaited_once()
+
+
+@pytest.mark.asyncio()
+async def test_off_graph_approve_without_service_is_a_visible_503(
+    hitl_api_client: tuple[TestClient, HitlService, AsyncMock, AsyncMock],
+) -> None:
+    """Plan 2(a) at the HTTP edge: the user sees the failure, the card stays pending."""
+    client, hitl_service, revise, _acknowledge = hitl_api_client
+    card = await hitl_service.create_tool_approval_card(
+        thread_id="th-1",
+        task_id="att-index-000000000001",
+        server_name="platform",
+        tool_name="ingest_document",
+        side_effect="write",
+        risk_score=0.85,
+        argument_preview="attachment=1; chunks=2",
+        owner_user_id="anonymous",
+        org_id="org-1",
+    )
+    approve = next(opt for opt in card.options if opt.action_id == "approve")
+
+    response = client.post(
+        f"/api/hitl/{card.card_id}/respond",
+        json={
+            "action_id": "approve",
+            "action_token": approve.action_token,
+            "idempotency_key": "idem-off-graph-503",
+        },
+    )
+
+    assert response.status_code == 503
+    assert "still pending" in response.json()["detail"]
+    stored = await hitl_service.get_card(card.card_id)
+    assert stored is not None
+    assert stored.status == "pending"
+    revise.assert_not_awaited()

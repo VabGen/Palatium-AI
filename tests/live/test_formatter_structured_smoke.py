@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import os
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import pytest
@@ -242,6 +243,7 @@ class _GarbageThenReal:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: type[BaseModel] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None = None,
     ) -> LLMCompletion:
         self.calls += 1
@@ -255,6 +257,7 @@ class _GarbageThenReal:
             max_tokens=max_tokens,
             response_format=response_format,
             response_model=response_model,
+            response_schema=response_schema,
             timeout_seconds=timeout_seconds,
         )
 

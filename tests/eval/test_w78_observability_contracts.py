@@ -398,7 +398,7 @@ def test_w8_log_schema() -> None:
 @pytest.mark.asyncio()
 async def test_w8_agent_span_hierarchy() -> None:
     """Nested agent.run under a parent span — child.parent_id == parent.context.span_id."""
-    pytest.importorskip("opentelemetry.sdk")
+    pytest.importorskip("opentelemetry.sdk", reason="[optional-dependency] opentelemetry.sdk is not installed")
     from opentelemetry import trace
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor

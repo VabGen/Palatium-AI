@@ -1,5 +1,6 @@
 import { ApiError, fetchHitlCard } from '../api/client';
 import { t } from '../i18n';
+import type { MessageKey } from '../i18n/messages';
 import type { FormatterTaskResult, HITLCardView } from '../types/contentDocument';
 
 export function pendingHitlCards(cards: HITLCardView[] | null | undefined): HITLCardView[] {
@@ -70,15 +71,14 @@ export function fieldsFromFormatterResult(result: FormatterTaskResult): Assistan
   const hasHitl = hitlCards.length > 0;
   const document = result.output;
   const emptyFailure = document === null && !hasHitl;
-  const rawError = result.error?.trim() || undefined;
-  const humanError = humanizeFormatterError(rawError);
-  // A pending choice/review card is the turn outcome — never paint a machine
-  // error under a usable picker (live clarify + formatter_output_invalid).
-  const error = hasHitl
-    ? undefined
-    : emptyFailure
-      ? humanError || t('msg.emptyResponse')
-      : humanError;
+  // A pending choice/review card is the turn outcome, and so is a document: never paint a
+  // machine code under a usable answer. `result.error` is a *reason code* for the server
+  // (logs, `last_error`, the repeat fuse) — `str(exc)` and English sentences used to ride
+  // in it and showed up as a red line under a good Russian answer (F25).
+  const error =
+    hasHitl || document !== null
+      ? undefined
+      : humanizeFormatterError(result.error?.trim() || undefined) || t('msg.emptyResponse');
   return {
     document,
     hitlCards,
@@ -90,11 +90,20 @@ export function fieldsFromFormatterResult(result: FormatterTaskResult): Assistan
   };
 }
 
-/** Map known machine error codes to locale-safe copy; leave unknown text intact. */
+/**
+ * Closed code → copy map for a turn that produced no answer.
+ *
+ * The server field is a machine code, not prose: unknown text is deliberately *not* shown
+ * (it used to be passed through verbatim, so an internal message or an English sentence
+ * became the answer body). A code we cannot speak falls back to the generic honest line.
+ */
+const MACHINE_CODE_COPY: Record<string, MessageKey> = {
+  formatter_output_invalid: 'msg.formatterOutputInvalid',
+  formatter_output_missing: 'msg.formatterOutputInvalid',
+};
+
 function humanizeFormatterError(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  if (raw === 'formatter_output_invalid') {
-    return t('msg.formatterOutputInvalid');
-  }
-  return raw;
+  const key = MACHINE_CODE_COPY[raw];
+  return key ? t(key) : undefined;
 }

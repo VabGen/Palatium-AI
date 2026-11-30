@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from palatium_ai.domain.hitl.cards import HITLOption
+from palatium_ai.domain.policies.hitl_markup import strip_hitl_markup
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +42,20 @@ class HitlToolApprovalCopy:
 @dataclass(frozen=True, slots=True)
 class HitlToolPausedCopy:
     """Framing document shown in chat while MCP tool approval is pending."""
+
+    title: str
+    heading: str
+    body: str
+
+
+@dataclass(frozen=True, slots=True)
+class HitlTurnRefusalCopy:
+    """Framing document for a turn the user asked for and the server cannot deliver.
+
+    Same shape as ``HitlToolPausedCopy`` so the caller builds one typed document out of a
+    bound catalog line. The sentence lives here, not at the call site: a refusal is a chat
+    answer and owes the turn's locale like any other (ADR 0020, 055).
+    """
 
     title: str
     heading: str
@@ -288,7 +303,11 @@ class HitlCopyPolicy:
         prose_hint: str | None = None,
     ) -> HitlToolApprovalCopy:
         """Consequence-first tool card; never dump MCP wire names or raw args by default."""
-        preview = argument_preview.strip()[:500]
+        # A tool argument is model text: ``<hitl-*/>`` inside it is our grammar, and the
+        # quote helper cuts the field at its own ``"`` — a tag in a quoted arg showed up as
+        # the fragment «"<hitl-action» on the card body (V1/S4). Strip before quoting, so
+        # the card never prints notation and never prints half of it.
+        preview = strip_hitl_markup(argument_preview.strip())[:500]
         cyrillic = _use_cyrillic_copy(locale, prose_hint, argument_preview)
         intent = _TOOL_INTENTS.get((server_name.strip().lower(), tool_name.strip().lower()))
         if intent is not None:
@@ -355,6 +374,36 @@ class HitlCopyPolicy:
         )
 
     @classmethod
+    def tool_approval_unavailable(
+        cls,
+        *,
+        locale: str | None,
+        prose_hint: str | None = None,
+    ) -> HitlToolPausedCopy:
+        """Framing document when the approval card itself could not be minted.
+
+        The branch used to paint English literals at the call site: a Russian turn got
+        «Tool approval unavailable» while every other HITL card was localized (055). The
+        consequence stays explicit — the tool did not run — and no MCP wire name is shown.
+        """
+        if _use_cyrillic_copy(locale, prose_hint):
+            return HitlToolPausedCopy(
+                title="Нужно подтверждение",
+                heading="Подтверждение недоступно",
+                body=(
+                    "Высокорисковый вызов инструмента заблокирован: в сессии нет организации, "
+                    "чтобы согласовать его с руководителем. Инструмент не выполнен."
+                ),
+            )
+        return HitlToolPausedCopy(
+            title="Confirmation needed",
+            heading="Approval unavailable",
+            body=(
+                "A high-risk tool call was blocked: the session has no organisation for manager escalation. The tool did not run."
+            ),
+        )
+
+    @classmethod
     def choice_fallback_title(
         cls,
         *,
@@ -365,6 +414,85 @@ class HitlCopyPolicy:
         if _use_cyrillic_copy(locale, prose_hint):
             return "Выберите один вариант"
         return "Choose an option"
+
+    # --- Turn refusals (F25) -------------------------------------------------------------
+    #
+    # A refusal the user triggered themselves («Переработать», a resumed turn whose graph
+    # returned no document) used to be ``FormatterTaskResult(output=None, error=<English
+    # sentence>)``. Three carriers then printed the machine text as if it were the answer:
+    # the live bubble (the client paints ``result.error``), the hydrated body (the turn's
+    # ``content`` was the same string) and the next turn's dialog window (the model read it
+    # as the assistant's last words). A refusal is an *answer*, so it is built here like one.
+
+    @classmethod
+    def revision_source_missing(
+        cls,
+        *,
+        locale: str | None,
+        prose_hint: str | None = None,
+    ) -> HitlTurnRefusalCopy:
+        """«Переработать» on a thread that stored no request to revise."""
+        if _use_cyrillic_copy(locale, prose_hint):
+            return HitlTurnRefusalCopy(
+                title="Переработка недоступна",
+                heading="Нечего перерабатывать",
+                body=(
+                    "В этом диалоге не сохранился исходный запрос, поэтому переработать нечего. "
+                    "Задайте задачу заново — отвечу с чистого листа."
+                ),
+            )
+        return HitlTurnRefusalCopy(
+            title="Revision unavailable",
+            heading="Nothing to revise",
+            body=("This dialog has no stored request, so there is nothing to revise. Ask again and I will answer from scratch."),
+        )
+
+    @classmethod
+    def revision_limit_reached(
+        cls,
+        *,
+        locale: str | None,
+        limit: int,
+        prose_hint: str | None = None,
+    ) -> HitlTurnRefusalCopy:
+        """The per-turn revision allowance is spent; the next answer is where the fix goes."""
+        if _use_cyrillic_copy(locale, prose_hint):
+            return HitlTurnRefusalCopy(
+                title="Лимит доработок",
+                heading="Доработки в этом ходе исчерпаны",
+                body=(
+                    f"Ответ уже переработан {limit} раз — это предел на один запрос. "
+                    "Напишите, что именно изменить, и я учту это в следующем ответе."
+                ),
+            )
+        return HitlTurnRefusalCopy(
+            title="Revision limit reached",
+            heading="No revisions left in this turn",
+            body=(
+                f"This answer has already been revised {limit} times — the limit per request. "
+                "Tell me what to change and I will apply it in the next answer."
+            ),
+        )
+
+    @classmethod
+    def answer_unavailable(
+        cls,
+        *,
+        locale: str | None,
+        prose_hint: str | None = None,
+    ) -> HitlTurnRefusalCopy:
+        """The graph produced no formatted answer: say so instead of returning a raw code."""
+        if _use_cyrillic_copy(locale, prose_hint):
+            return HitlTurnRefusalCopy(
+                title="Ответ не сформирован",
+                heading="Не удалось собрать ответ",
+                body="В этом ходе не получилось сформировать ответ. Повторите запрос — попробую снова.",
+            )
+        return HitlTurnRefusalCopy(
+            title="No answer produced",
+            heading="The answer was not assembled",
+            body="I could not assemble an answer this turn. Send the request again and I will retry.",
+        )
 
 
 def _review_options_ru() -> tuple[HITLOption, ...]:
@@ -430,4 +558,5 @@ __all__ = [
     "HitlReviewCopy",
     "HitlToolApprovalCopy",
     "HitlToolPausedCopy",
+    "HitlTurnRefusalCopy",
 ]

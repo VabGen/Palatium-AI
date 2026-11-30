@@ -333,4 +333,6 @@ export type HitlRespondResponse = {
   resolve: HITLResolveResult;
   resumed?: FormatterTaskResult | null;
   revision?: DocumentRevision | null;
+  /** Declared form of the resumed answer body (C2b) — absent on older turns. */
+  response_shape?: string | null;
 };

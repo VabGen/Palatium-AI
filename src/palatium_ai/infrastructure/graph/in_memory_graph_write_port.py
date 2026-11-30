@@ -10,8 +10,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from palatium_ai.domain.graph.temporal import is_fact_active_as_of
-from palatium_ai.domain.graph.write_port import GraphFactRecord, GraphFactUpsert
+from palatium_ai.domain.graph.write_port import REDACTED_FACT_TEXT, GraphFactRecord, GraphFactUpsert
 from palatium_ai.domain.memory.hebbian import bump_hebbian_weight
+from palatium_ai.domain.memory.types import MemoryTrust
 from palatium_ai.domain.policies.graph_fact import GraphFactPolicy
 
 
@@ -29,6 +30,8 @@ class _StoredFact:
     contains_pii: bool
     valid_at: datetime
     created_at: datetime
+    #: ADR 0008 provenance, written by the same rule as the Neo4j adapter.
+    trust: MemoryTrust = "inferred"
     invalid_at: datetime | None = None
     expired_at: datetime | None = None
     superseded_by: str | None = None
@@ -58,9 +61,20 @@ class InMemoryGraphWritePort:
         if action == "refresh" and active is not None:
             active.importance = float(command.importance)
             active.confidence = float(command.confidence)
+            # Provenance travels with an explicit label only: re-saving the same text is
+            # not a re-confirmation, so an unlabelled refresh keeps the stored trust
+            # (mirrors ``coalesce($trust, f.trust)`` in the Neo4j adapter).
+            if command.trust is not None:
+                active.trust = GraphFactPolicy.resolve_trust(explicit=command.trust, inherited=active.trust)
             self.facts[active.node_id] = command
             return active.node_id
 
+        # Resolved before a supersede mutates ``active``: the replaced fact is the source of
+        # the inherited label, and after ``invalid_at`` is set it is no longer "active".
+        trust = GraphFactPolicy.resolve_trust(
+            explicit=command.trust,
+            inherited=active.trust if active is not None else None,
+        )
         if active is None:
             # Historical versions survive a forget, so the next fact is max+1, never 1:
             # version 1 would reuse an expired node's deterministic id (same hazard the
@@ -86,6 +100,7 @@ class InMemoryGraphWritePort:
             contains_pii=command.contains_pii,
             valid_at=valid_at,
             created_at=now,
+            trust=trust,
         )
         if action == "supersede" and active is not None:
             # Valid-time cut, not wall clock (M5 audit F2): the old fact stops being true
@@ -119,15 +134,24 @@ class InMemoryGraphWritePort:
         return active.hebbian_weight
 
     async def expire_fact(self, *, user_id: str, entry_key: str) -> bool:
+        """Neutralise the text of every version of the key; ``True`` if any node matched.
+
+        The return value means «matched», not «changed»: a repeated forget of an already
+        marked key matches again (and is idempotent on the text). This is deliberate — the
+        in-memory adapter answers the same way, so a parity test can compare them.
+        """
         now = datetime.now(UTC)
         key = (user_id.strip(), entry_key.strip())
-        acted = False
+        matched = False
         for node_id in self._index.get(key, []):
             row = self._by_node[node_id]
-            if row.expired_at is None:
-                row.expired_at = now
-                acted = True
-        return acted
+            # Parity with the Neo4j adapter: the text is replaced, not just hidden, and no
+            # version is skipped. A fake that keeps the text after a forget would pass every
+            # green test while production leaks the statement through the temporal Select.
+            row.text = REDACTED_FACT_TEXT
+            row.expired_at = row.expired_at or now
+            matched = True
+        return matched
 
     def get_active_fact(
         self,
@@ -201,6 +225,7 @@ def _to_record(row: _StoredFact) -> GraphFactRecord:
         invalid_at=row.invalid_at,
         expired_at=row.expired_at,
         superseded_by=row.superseded_by,
+        trust=row.trust,
     )
 
 

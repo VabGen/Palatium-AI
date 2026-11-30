@@ -1,0 +1,16 @@
+{
+  "suite_id": "contextualizer",
+  "prompt_source": "ref",
+  "prompt_sha256": "e94ad5dace84b7dc7db51fcea7ba1ed19c5443d89ad27196e087e6e7b35ffb3b",
+  "gateway_version": "1.103.0",
+  "calls": 4,
+  "calls_with_expected": 4,
+  "calls_with_forbidden": 0,
+  "expected_present": true,
+  "calls_with_system_expected": 4,
+  "calls_with_system_forbidden": 0,
+  "witness_ok": true,
+  "spent_usd": 0.0013185000000000002,
+  "call_count": 4,
+  "blocked_reason": null
+}

@@ -65,7 +65,12 @@ SoT слоёв не меняется (ADR 0003/0004): short = Postgres checkpoin
   not a separate container; `--all-users` unions `promotion_owner_ids` ∪
   `corroboration_owner_ids` (migration `l2a3b4c5d6e7`).
 - Inferred TTL: `RETENTION_MEMORY_INFERRED_DAYS` (default 7) + sticky `LEAST` on upsert.
-- Status remains **`proposed`** until the soak checklist below is signed off on staging.
+- Graph provenance (2026-11-27, plan §16 «провенанс в графе»): `:MemoryFact` now carries
+  `trust`; promote states the medium row's trust explicitly, an unlabelled supersede inherits
+  the replaced fact's trust, and a node without the field reads as `inferred`. Recall passes
+  it into `MemoryHit`, so a confirmed L4 fact may shape a rewritten ask (I22) and a
+  `quarantined` node is excluded from prompts. Status remains **`proposed`** until the soak
+  checklist below is signed off on staging.
 
 ## Soak checklist (staging → accepted)
 

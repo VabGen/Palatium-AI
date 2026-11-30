@@ -19,7 +19,7 @@ classification lands here too, so an LLM hiccup never surfaces as a HITL card.
 
 from __future__ import annotations
 
-from palatium_ai.domain.agents.intent import IntentClassifierOutput
+from palatium_ai.domain.types import IntentClassifierOutput
 
 # Same floor as AgentConfig.confidence_threshold default (030.7): below it a label
 # is a guess, and a guessed clarify costs the user a round-trip.

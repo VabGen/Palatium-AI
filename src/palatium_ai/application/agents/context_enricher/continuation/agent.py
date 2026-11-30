@@ -11,18 +11,21 @@ from typing import TYPE_CHECKING
 
 from palatium_ai.application.agents.context_enricher.continuation.parsing import parse_contextualizer_output
 from palatium_ai.application.agents.context_enricher.continuation.prompts import CONTEXTUALIZER_SYSTEM_PROMPT
+from palatium_ai.application.agents.context_enricher.continuation.schema import ContinuationWire
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
 from palatium_ai.domain.agents.base import BaseAgent
 from palatium_ai.domain.agents.intent import TaskKind
 from palatium_ai.domain.agents.messages import AgentInput, AgentOutput
+from palatium_ai.domain.dialog.history import history_messages, limit_history_messages
 from palatium_ai.domain.hitl.choice_resume import ChoiceResumePolicy, ParsedHitlChoiceResume
 from palatium_ai.domain.memory.budget import MemoryPromptBudget, clip_memory_hints
 from palatium_ai.domain.memory.contextualizer import ContextualizerOutput
 from palatium_ai.domain.memory.turns import DialogTurnWindow
 from palatium_ai.domain.policies import ContextualizerPolicy, ContinuityPolicy
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
@@ -153,17 +156,15 @@ class ContextualizerAgent(BaseAgent):
             max_items=prompt_budget.memory_max_items,
             max_chars=prompt_budget.memory_max_chars,
         )
-        # Scratchpad / recall hints double as identity pins when the last-K window
-        # has already dropped the intro turn (065 — Select ≠ dump).
-        dialog_history = dialog_window.as_prompt_block(
+        # History reaches the model as real messages (SPEC-003 §5/I4): a role per turn,
+        # whole turns only (I5). Scratchpad/recall hints are already in ``memory_hints``
+        # below, so they are not duplicated as fake ``user:`` lines inside the dialog.
+        dialog_messages = limit_history_messages(
+            history_messages(dialog_window),
             max_chars=prompt_budget.dialog_max_chars,
-            per_turn_max_chars=prompt_budget.per_turn_max_chars,
-            user_turn_max_chars=prompt_budget.user_turn_max_chars,
-            pinned_user_texts=clipped_hints,
         )
         user_payload = {
             "user_text": input.instruction,
-            "dialog_history": dialog_history,
             "memory_hints": list(clipped_hints),
             "has_attachment_context": has_attachment_context,
         }
@@ -176,11 +177,11 @@ class ContextualizerAgent(BaseAgent):
             user_payload=user_payload,
             output=None,
         )
-        # Stable system + cache hint; dialog/memory stay in user JSON (prompt contract).
-        # Identity pins ride inside dialog_history via pinned_user_texts (065).
+        # Stable system + cache hint; dialog rides as typed messages (SPEC-003 §5).
         assembled = PromptAssemblyPolicy.assemble(
             PromptAssemblyParts(
                 system_identity=CONTEXTUALIZER_SYSTEM_PROMPT,
+                dialog_messages=dialog_messages,
                 user_content=json.dumps(user_payload, ensure_ascii=False),
             )
         )
@@ -190,8 +191,11 @@ class ContextualizerAgent(BaseAgent):
             completion = await self._harness.call_llm(
                 self._config,
                 messages,
-                response_format="json_object",
+                response_format="json_schema",
+                response_model=ContinuationWire,
             )
+        except BudgetExhaustedError:
+            raise
         except Exception:
             logger.exception("context enricher continuation LLM failed", task_id=str(input.task_id))
             agent_metrics.record_error(self._config.role, "continuation_llm_failure")

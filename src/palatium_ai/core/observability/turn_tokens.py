@@ -1,6 +1,13 @@
 # src/palatium_ai/core/observability/turn_tokens.py
 
-"""Per-turn LLM token collector (ContextVar, complements hop_timings)."""
+"""Per-turn model-call collector (ContextVar, complements hop_timings).
+
+The unit is the *request*, not the answer: SPEC-004 §10 п.4 counts every chat request of
+the turn — classifier, routing agents, worker, writer, retries, repair repeats and the
+vision tier. Embedding requests are model calls too, but they get their own counter
+(``embedding_calls``): a recall session that fires 115 embeds must be visible, while
+merging them into ``llm_calls`` would make a document turn's budget unreadable.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +15,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
+
+from palatium_ai.core.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 @dataclass(slots=True)
@@ -26,6 +37,21 @@ class TurnTokenCollector:
     """Mutable token totals for the active turn."""
 
     usages: list[AgentTokenUsage] = field(default_factory=list)
+    #: Chat requests that were started but produced no usage sample — a failed attempt
+    #: that will be retried, or a provider that answered without token counts. Without
+    #: them ``llm_calls`` would silently count only *successful* calls, and the retry a
+    #: budget is supposed to see would disappear (SPEC-004 §10 п.4, 050).
+    attempts: int = 0
+    #: Embedding requests of the turn (own counter, never part of ``llm_calls``).
+    embedding_calls: int = 0
+
+    def note_attempt(self) -> None:
+        """Count one chat request that is about to leave the process."""
+        self.attempts += 1
+
+    def note_embedding_call(self) -> None:
+        """Count one embedding request (batched texts are one request)."""
+        self.embedding_calls += 1
 
     def record(
         self,
@@ -57,12 +83,28 @@ class TurnTokenCollector:
         by_agent: dict[str, int] = {}
         for item in self.usages:
             by_agent[item.agent] = by_agent.get(item.agent, 0) + item.prompt_tokens + item.completion_tokens
+        # ``llm_calls`` has one source only: the attempt hook on the request boundary.
+        # A usage sample cannot exist without a request, so ``successful > attempts`` is a
+        # meter bypass (some path calls the model without ``note_attempt``), not a normal
+        # state — ``max()`` across two counters would hide exactly that defect (050).
+        successful = len(self.usages)
+        if successful > self.attempts:
+            logger.error(
+                "turn_tokens.meter_bypass",
+                successful_calls=successful,
+                attempts=self.attempts,
+            )
         return {
             "token_prompt_total": prompt_total,
             "token_completion_total": completion_total,
             "token_total": prompt_total + completion_total,
             "token_by_agent": by_agent,
-            "llm_calls": len(self.usages),
+            # Every chat request the turn started, failed attempts included (§10 п.4).
+            "llm_calls": self.attempts,
+            # The pre-fix axis: calls that came back with a usage sample. Kept side by side
+            # so the "before → after" table compares like with like after the guard lands.
+            "llm_calls_successful": successful,
+            "embedding_calls": self.embedding_calls,
             "cost_usd_total": round(cost_total, 6),
         }
 

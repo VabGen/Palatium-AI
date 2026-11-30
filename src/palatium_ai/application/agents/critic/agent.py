@@ -35,6 +35,7 @@ from palatium_ai.domain.policies.constitution import Constitution, ConstitutionV
 from palatium_ai.domain.policies.file_reference import FileReferencePolicy
 from palatium_ai.domain.policies.hop_budget import HopBudgetPolicy
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
@@ -181,6 +182,8 @@ class CriticAgent(BaseAgent):
                 response_model=CriticOutput,
             )
             output = parse_llm_response(completion.content, CriticOutput)
+        except BudgetExhaustedError:
+            raise
         except (ValidationError, LLMJSONError) as exc:
             # Model-side defect: worth a distinct series, and no traceback — this is a
             # prompt/provider signal, not an unexpected crash (040).

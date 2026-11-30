@@ -9,6 +9,8 @@ import json
 from collections.abc import AsyncIterator
 from uuid import UUID
 
+import structlog
+
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -24,12 +26,23 @@ from palatium_ai.domain.attachments.errors import (
     AttachmentThreadRequiredError,
 )
 from palatium_ai.domain.policies.composer_mode import ComposerModePolicy
+from palatium_ai.domain.policies.turn_input import EmptyTurnInputError
 from palatium_ai.domain.policies.types import ComposerMode
 from palatium_ai.domain.sessions.errors import SessionOwnershipError
+from palatium_ai.presentation.api.refusal_reasons import (
+    ATTACHMENT_NOT_FOUND,
+    ATTACHMENT_NOT_USABLE,
+    ATTACHMENT_REFUSED,
+    ATTACHMENT_THREAD_REQUIRED,
+    SESSION_ACCESS_DENIED,
+    TURN_BLOCKED_BY_KILL_SWITCH,
+    TURN_COST_BUDGET_EXCEEDED,
+)
 from palatium_ai.presentation.resources import get_app_resources
 from palatium_ai.presentation.security.deps import get_principal, principal_is_admin
 
 router = APIRouter()
+logger = structlog.get_logger(__name__)
 
 
 class ClassifyIntentRequest(BaseModel):
@@ -57,21 +70,44 @@ class ClassifyIntentRequest(BaseModel):
     )
 
 
+def _refuse(exc: Exception, *, http_status: int, code: str) -> HTTPException:
+    """Typed refusal: the status is a fact of the class, the body is a token (F29).
+
+    The message of the exception is *operator* text — it can carry a tenant key, a cost
+    figure, an attachment UUID or the internal state of a row, and the client paints the
+    turn failure inside the assistant's bubble. So it is logged (bounded) instead of sent,
+    and the person reads the catalog sentence for ``code``.
+    """
+    logger.info(
+        "turn.request_rejected",
+        code=code,
+        status=http_status,
+        reason=str(exc)[:200],
+        exc_type=type(exc).__name__,
+    )
+    return HTTPException(status_code=http_status, detail=code)
+
+
 def _map_runtime_error(exc: Exception) -> HTTPException:
     if isinstance(exc, KillSwitchEngagedError):
-        return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+        return _refuse(exc, http_status=status.HTTP_503_SERVICE_UNAVAILABLE, code=TURN_BLOCKED_BY_KILL_SWITCH)
     if isinstance(exc, CostBudgetExceededError):
-        return HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=str(exc))
+        return _refuse(exc, http_status=status.HTTP_402_PAYMENT_REQUIRED, code=TURN_COST_BUDGET_EXCEEDED)
     if isinstance(exc, SessionOwnershipError):
-        return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+        return _refuse(exc, http_status=status.HTTP_403_FORBIDDEN, code=SESSION_ACCESS_DENIED)
     if isinstance(exc, AttachmentNotFoundError):
-        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+        return _refuse(exc, http_status=status.HTTP_404_NOT_FOUND, code=ATTACHMENT_NOT_FOUND)
     if isinstance(exc, AttachmentNotUsableError):
-        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+        return _refuse(exc, http_status=status.HTTP_409_CONFLICT, code=ATTACHMENT_NOT_USABLE)
     if isinstance(exc, AttachmentThreadRequiredError):
-        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
+        return _refuse(exc, http_status=status.HTTP_422_UNPROCESSABLE_CONTENT, code=ATTACHMENT_THREAD_REQUIRED)
+    if isinstance(exc, EmptyTurnInputError):
+        # F27: the message carried no words. ``str(exc)`` is the machine reason
+        # (``empty_turn_text``), never a sentence — the client owns the localized copy
+        # (``error.emptyMessage``), the same rule F25 set for every server string.
+        return _refuse(exc, http_status=status.HTTP_422_UNPROCESSABLE_CONTENT, code=str(exc))
     if isinstance(exc, AttachmentError):
-        return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        return _refuse(exc, http_status=status.HTTP_400_BAD_REQUEST, code=ATTACHMENT_REFUSED)
     raise exc
 
 
@@ -95,6 +131,7 @@ async def classify_intent(body: ClassifyIntentRequest, request: Request) -> Inte
         KillSwitchEngagedError,
         CostBudgetExceededError,
         SessionOwnershipError,
+        EmptyTurnInputError,
         AttachmentError,
     ) as exc:
         raise _map_runtime_error(exc) from exc
@@ -120,6 +157,7 @@ async def process_intent(body: ClassifyIntentRequest, request: Request) -> Forma
         KillSwitchEngagedError,
         CostBudgetExceededError,
         SessionOwnershipError,
+        EmptyTurnInputError,
         AttachmentError,
     ) as exc:
         raise _map_runtime_error(exc) from exc
@@ -156,6 +194,7 @@ async def process_intent_stream(body: ClassifyIntentRequest, request: Request) -
             KillSwitchEngagedError,
             CostBudgetExceededError,
             SessionOwnershipError,
+            EmptyTurnInputError,
             AttachmentError,
         ) as exc:
             mapped = _map_runtime_error(exc)

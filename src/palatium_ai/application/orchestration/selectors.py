@@ -4,10 +4,15 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Literal
+
+from palatium_ai.application.orchestration.policy import TurnPolicy
 from palatium_ai.application.orchestration.state import AgentGraphState
 from palatium_ai.application.services.context_packet_factory import ContextPacketFactory
 from palatium_ai.core.logging import get_logger
 from palatium_ai.domain.agents.context_packet import ContextPacket
+from palatium_ai.domain.agents.evidence import WorkerResult
 from palatium_ai.domain.agents.execution import ExecutionStrategy
 from palatium_ai.domain.agents.intent import IntentTaskResult, TaskKind
 from palatium_ai.domain.agents.supervisor import SupervisorTaskResult, WorkerRoute
@@ -16,6 +21,7 @@ from palatium_ai.domain.llm.models import DocumentPart, ImagePart
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
 from palatium_ai.domain.memory.budget import MemoryPromptBudget
 from palatium_ai.domain.memory.contextualizer import ContinuationKind
+from palatium_ai.domain.memory.recall import MemoryHint
 from palatium_ai.domain.memory.tool_output import compress_worker_context
 from palatium_ai.domain.policies import (
     RESPONSE_SHAPE_DEFAULT,
@@ -32,9 +38,22 @@ from palatium_ai.domain.policies.types import (
     ResolvedUncertaintyDisposition,
     TransformationKind,
 )
+from palatium_ai.domain.turn.state import AddressFormality
 
 _CONTEXT_PACKET_FACTORY = ContextPacketFactory()
 logger = get_logger(__name__)
+
+#: Источник подсказки, который живёт столько же, сколько тред: пин пользователя.
+_SCRATCHPAD_SOURCE = "scratchpad"
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryChannels:
+    """Два канала подсказок для форматера (D4b-2): долгосрочное и заметки треда."""
+
+    hints: tuple[str, ...] = ()
+    kinds: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
 
 
 def _prompt_budget(state: AgentGraphState) -> MemoryPromptBudget:
@@ -79,24 +98,53 @@ def resolved_user_text(state: AgentGraphState) -> str:
     return raw
 
 
-def memory_hints(state: AgentGraphState) -> tuple[str, ...]:
-    """Извлекает hint_texts из memory_recall в state.
+def resolved_profile_slot_answer(state: AgentGraphState) -> dict[str, str]:
+    """Slot value this turn carried when it answered the assistant's own slot question.
 
-    Возвращает пустой tuple, если recall отсутствует или не содержит подсказок.
-    Используется в node_inputs для Formatter / Researcher / ContextWeaver.
-    W10 2b: drops scratchpad/medium claims the dialog already corrected.
+    Empty when the turn is not an answer to a slot question. Read by the Formatter to
+    confirm the stored fact instead of greeting or asking again (owner hypothesis, X1).
     """
+    raw = state.get("profile_slot_answer")
+    if not isinstance(raw, dict):
+        return {}
+    slot = raw.get("slot")
+    value = raw.get("value")
+    if not isinstance(slot, str) or not slot.strip():
+        return {}
+    if not isinstance(value, str) or not value.strip():
+        return {}
+    return {"slot": slot.strip(), "value": value.strip()}
+
+
+def _recall_records(state: AgentGraphState) -> tuple[MemoryHint, ...]:
+    """Подсказки recall после фильтра коррекции — единственный проход.
+
+    Один проход нужен, чтобы ``memory_hints``, ``memory_hint_kinds`` и канал заметок
+    (D4b-2) не разошлись на обрезанной строке: бюджет тратится здесь и только здесь.
+    W10 2b: отменённые диалогом утверждения сюда не попадают.
+    """
+    from palatium_ai.domain.memory.recall import MemoryRecallBundle
+
     recall = state.get("memory_recall")
-    if recall is None:
+    if not isinstance(recall, MemoryRecallBundle):
         return ()
-    hints = tuple(getattr(recall, "hint_texts", ()) or ())
+    records = recall.hint_records()
     window = state.get("dialog_window")
     turns = getattr(window, "turns", None) if window is not None else None
     if not turns:
-        return hints
+        return records
     from palatium_ai.domain.policies.dialog_correction import DialogCorrectionPolicy
 
-    return DialogCorrectionPolicy.filter_superseded_texts(hints, turns)
+    kept = set(DialogCorrectionPolicy.filter_superseded_texts(tuple(record.text for record in records), turns))
+    return tuple(record for record in records if record.text.strip() in kept)
+
+
+def memory_hints(state: AgentGraphState) -> tuple[str, ...]:
+    """Тексты подсказок recall — все источники (Formatter / Researcher / ContextWeaver).
+
+    Возвращает пустой tuple, если recall отсутствует или не содержит подсказок.
+    """
+    return tuple(record.text for record in _recall_records(state))
 
 
 def memory_hint_kinds(state: AgentGraphState) -> tuple[str, ...]:
@@ -105,20 +153,24 @@ def memory_hint_kinds(state: AgentGraphState) -> tuple[str, ...]:
     Consumers that personalise (Formatter) must tell a preference from a pinned ask;
     empty means "kind unknown", which keeps the legacy first-N slice.
     """
-    from palatium_ai.domain.memory.recall import MemoryRecallBundle
+    return tuple(record.kind for record in _recall_records(state))
 
-    recall = state.get("memory_recall")
-    if not isinstance(recall, MemoryRecallBundle):
-        return ()
-    items = recall.hint_items()
-    window = state.get("dialog_window")
-    turns = getattr(window, "turns", None) if window is not None else None
-    if not turns:
-        return tuple(kind for _text, kind in items)
-    from palatium_ai.domain.policies.dialog_correction import DialogCorrectionPolicy
 
-    kept = set(DialogCorrectionPolicy.filter_superseded_texts(tuple(t for t, _ in items), turns))
-    return tuple(kind for text, kind in items if text.strip() in kept)
+def formatter_memory_channels(state: AgentGraphState) -> MemoryChannels:
+    """Два канала форматера из одного прохода recall (D4b-2).
+
+    Пин scratchpad — просьба пользователя в этом треде, а не факт о нём: он уходит
+    в ``notes`` и рисуется блоком ``RECENT NOTES``. Остальное — ``hints``/``kinds``
+    для ``### Memory hints``. Пересечения быть не может: каналы — дополнения.
+    """
+    records = _recall_records(state)
+    durable = tuple(record for record in records if record.source != _SCRATCHPAD_SOURCE)
+    notes = tuple(record.text for record in records if record.source == _SCRATCHPAD_SOURCE)
+    return MemoryChannels(
+        hints=tuple(record.text for record in durable),
+        kinds=tuple(record.kind for record in durable),
+        notes=notes,
+    )
 
 
 def resolved_response_locale(state: AgentGraphState) -> str:
@@ -131,6 +183,19 @@ def resolved_response_locale(state: AgentGraphState) -> str:
         if normalized is not None:
             return normalized
     return ReplyLocalePolicy.resolve(user_text=resolved_user_text(state))
+
+
+def resolved_address_formality(state: AgentGraphState) -> AddressFormality:
+    """Register the user's own words proved this turn, or ``unset`` (C4).
+
+    One accessor for every deterministic renderer: the writer's greeting/identity cards and
+    the graph's identity node must read the same ``TurnState`` field the prompt block reads,
+    so a copy variant can never disagree with ``ADDRESS FORMALITY``.
+    """
+    turn_state = state.get("turn_state")
+    if turn_state is None:
+        return "unset"
+    return turn_state.address_formality
 
 
 def routing_intent(state: AgentGraphState) -> EffectiveRoutingIntent | None:
@@ -293,6 +358,24 @@ def resolved_task_kind(state: AgentGraphState) -> TaskKind:
     return ensure_routing_intent(state).task_kind
 
 
+def classified_task_kind(state: AgentGraphState) -> TaskKind | None:
+    """Raw Intent label, before Continuity remaps it (post-classifier edges read this)."""
+    classification = state.get("classification")
+    output = classification.output if classification is not None else None
+    return output.task_kind if output is not None else None
+
+
+def turn_policy(state: AgentGraphState) -> TurnPolicy:
+    """The ``policy.yaml`` row governing this turn (SPEC-004 §4).
+
+    One read for writer/grounding/routing: a node that branches on ``if task_kind == …``
+    is the defect this selector removes — the table is the single place a route is edited.
+    """
+    from palatium_ai.application.orchestration import policy
+
+    return policy.turn_policy(resolved_task_kind(state))
+
+
 def resolved_transformation(state: AgentGraphState) -> TransformationKind:
     """Transformation axis from ContinuityPolicy (none/restructure/expand/shorten/rewrite)."""
     return ensure_routing_intent(state).transformation
@@ -337,13 +420,39 @@ def resolved_attachment_scope(state: AgentGraphState) -> str:
 
 
 def resolved_grounding(state: AgentGraphState) -> GroundingMode:
-    """Grounding mode from Continuity (default optional)."""
-    from palatium_ai.domain.policies.types import GROUNDING_DEFAULT
+    """Grounding mode from Continuity, raised to the table's floor (I2, SPEC-004 §4).
+
+    The policy row is a floor, never a ceiling: a classifier that marked the ask
+    ``required`` keeps that even when the row says ``optional``. Lowering it here is how
+    the logged turn reached ``reason_only`` over a document (SPEC-004 §1).
+    """
+    from palatium_ai.application.orchestration import policy
 
     routing = routing_intent(state)
     if routing is None:
+        from palatium_ai.domain.policies.types import GROUNDING_DEFAULT
+
         return GROUNDING_DEFAULT
-    return routing.grounding
+    floor = policy.grounding_floor(routing.task_kind, resolved_attachment=_has_resolved_attachment(state))
+    return _stronger_grounding(routing.grounding, floor)
+
+
+#: ``none < optional < required`` — the one order both the table and Intent are read in.
+_GROUNDING_STRENGTH: dict[GroundingMode, int] = {"none": 0, "optional": 1, "required": 2}
+
+
+def _stronger_grounding(left: GroundingMode, right: GroundingMode) -> GroundingMode:
+    return left if _GROUNDING_STRENGTH[left] >= _GROUNDING_STRENGTH[right] else right
+
+
+def _has_resolved_attachment(state: AgentGraphState) -> bool:
+    """True when the turn targets a file it can read: a fence or a thread-file re-read.
+
+    The overlay needs the *resolved* attachment, not the word «файл» — a chat paste is not
+    a document, and raising grounding for it would send a documentless ask to retrieval.
+    """
+    routing = routing_intent(state)
+    return bool(attachment_blocks(state)) or (routing is not None and routing.file_reference == "thread_file")
 
 
 def resolved_grounding_reason(state: AgentGraphState) -> str:
@@ -410,6 +519,49 @@ def resolved_worker_confidence(state: AgentGraphState) -> float | None:
     if execution is None:
         return None
     return float(execution.confidence)
+
+
+def resolved_worker_result(state: AgentGraphState) -> WorkerResult | None:
+    """The measured worker record on this turn, when the bridge produced one (SPEC-001 §5).
+
+    One owner for the read: the Formatter's refusal path and the terminal budget answer
+    (SPEC-007) both quote ``findings``/``missing`` from it, and a second copy of this
+    ``getattr`` would let one of them quote a different object.
+    """
+    execution = state.get("execution")
+    measured = getattr(execution, "worker_result", None) if execution is not None else None
+    return measured if isinstance(measured, WorkerResult) else None
+
+
+#: What the graph may do with a worker answer (SPEC-001 §4). ``revise`` belongs to the Critic's
+#: bounded loop; this seam never returns it (see ``decide_after_worker``).
+AnswerDisposition = Literal["answer", "revise", "clarify", "honest_refusal"]
+
+
+def decide_after_worker(result: WorkerResult | None, *, grounding: GroundingMode) -> AnswerDisposition:
+    """I2: ``grounding="required"`` with no verified evidence never answers (SPEC-001 §4).
+
+    A branch of the graph, not a sentence in a prompt: "answer only from the file" is an
+    instruction no model call can be trusted to honour, and the failure mode it hides — fluent
+    prose over nothing — is exactly what this invariant forbids.
+
+    Two boundaries are deliberate:
+
+    * ``result is None`` means **not measured**, not "no evidence". Punishing it here would make
+      the seam blame a file it never opened (I7); the turn was either grounded by retrieval (which
+      has its own empty-result gate) or was never attached to a file.
+    * ``revise`` is never returned. A retry without new evidence is the loop SPEC-001 §6 rejects;
+      the Critic's ``max_revisions`` owns the case where a revision can actually add something.
+    """
+    if grounding != "required":
+        return "answer"
+    if result is None:
+        return "answer"
+    if result.findings:
+        return "answer"
+    if result.status == "needs_clarification":
+        return "clarify"
+    return "honest_refusal"
 
 
 def resolved_evidence_excerpts(state: AgentGraphState) -> tuple[str, ...]:
@@ -550,8 +702,21 @@ def resolved_attachment_focus(state: AgentGraphState) -> AttachmentFocus:
 
 def selected_strategy(state: AgentGraphState) -> ExecutionStrategy:
     """Возвращает выбранную execution strategy после ContextWeaver."""
+    from palatium_ai.application.orchestration import policy
+
     context_bundle = state.get("context_bundle")
     if context_bundle is None or context_bundle.output is None:
+        # A turn the table answers without a weaver has no bundle to read the strategy
+        # from. Today that is only ``memory_lookup`` (SPEC-004 §4): labelling it
+        # ``reason_only`` would tell HITL/metrics a worker reasoned over evidence it never
+        # had. Other deterministic rows keep the legacy fallback — their labelling is a
+        # separate contract, not a silent side effect of this adoption.
+        classification = state.get("classification")
+        output = classification.output if classification is not None else None
+        if output is not None:
+            table = policy.shipped_policy()
+            if output.task_kind in table.intents and table.intents[output.task_kind].strategy == "memory_lookup":
+                return "memory_lookup"
         # Fail-open to reason_only; ContinuityPolicy/Supervisor own real clarify.
         return "reason_only"
     return context_bundle.output.execution_bundle.selected_strategy

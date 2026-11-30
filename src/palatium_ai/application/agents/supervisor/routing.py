@@ -18,6 +18,7 @@ _DEFAULT_PLANS: dict[TaskKind, str] = {
     "tool_execution": "Подобрать нужный MCP/tool и выполнить контролируемый вызов по allow-list.",
     "response_formatting": "Преобразовать уже готовые данные в пользовательский ответ.",
     "social_conversation": "Кратко ответить на phatic/social реплику без tools и retrieval.",
+    "identity_question": "Ответить о пользователе из его профиля детерминированно, без LLM.",
     "clarification_needed": "Сформировать уточняющий вопрос до дальнейшего исполнения.",
 }
 

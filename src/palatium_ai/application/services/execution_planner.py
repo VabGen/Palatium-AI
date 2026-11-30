@@ -243,6 +243,14 @@ def _route_local_plan(
             requires_tool_call=False,
             rationale="Phatic/social turn; Formatter LLM reply (no canned ack template).",
         )
+    if executable_kind == "identity_question":
+        # The route normally ends before weaving; the plan is here so the axis is total
+        # (a plan built for this kind must not claim a formatter writes a stored fact).
+        return ToolExecutionPlan(
+            strategy="memory_lookup",
+            requires_tool_call=False,
+            rationale="Question about the user: read the profile deterministically, no model.",
+        )
     return ToolExecutionPlan(
         strategy="format_only",
         requires_tool_call=False,

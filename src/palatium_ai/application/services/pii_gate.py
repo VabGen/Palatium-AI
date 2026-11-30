@@ -21,4 +21,15 @@ def classify_for_write(*, text: str, client_flag: bool = False) -> bool:
     return classification.contains
 
 
-__all__ = ["classify_for_write"]
+def classify_for_read(*, text: str) -> bool:
+    """Same classifier, no write-boundary metric.
+
+    A read path may have to answer "could this row have been written today?" — the
+    scratchpad re-checks a pad stored before its gate existed. Counting that as a
+    *write* detection would mislabel the boundary in ``palatium_pii_detected_total``,
+    so the flag is computed by the same function while the metric stays a write signal.
+    """
+    return classify_pii(text=text).contains
+
+
+__all__ = ["classify_for_read", "classify_for_write"]

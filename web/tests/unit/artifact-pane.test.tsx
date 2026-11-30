@@ -37,6 +37,7 @@ describe('ArtifactPane', () => {
         onDislike={vi.fn()}
         onCopy={vi.fn()}
         onExportPdf={vi.fn()}
+        onExportDocx={vi.fn()}
         onRegenerate={vi.fn()}
       />
     );

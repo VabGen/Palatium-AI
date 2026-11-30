@@ -1,0 +1,26 @@
+{
+  "measured_at_utc": "2026-11-27T05:51:28Z",
+  "duration_seconds": 252.8,
+  "git_rev": "e984631",
+  "python": "3.14.0",
+  "platform": "Windows-11-10.0.22631-SP0",
+  "db_target": "127.0.0.1:55432",
+  "db_target_marker": "_disposable",
+  "settings": {
+    "memory_backend": "postgres",
+    "hybrid_fusion": "rrf",
+    "rrf_k": 60,
+    "embedding_rerank": false,
+    "recall_min_confidence": 0.7,
+    "search_limit": 8,
+    "rerank_overfetch": 3,
+    "namespaces_per_turn": 3
+  },
+  "cache_bypass": {
+    "query_nonce": "uuid4 per iteration (no cache can hit the query)",
+    "candidate_texts": "stable between cold re-seeds → provider embedding cache may serve them; cold_every=10 re-seeds so both readings exist",
+    "note": "warm readings are a lower bound for the rerank side"
+  },
+  "harness": "scripts/measure_rerank_latency.py",
+  "env_file_modified": false
+}

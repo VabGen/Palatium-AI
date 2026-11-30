@@ -1,0 +1,40 @@
+{
+  "suite_id": "memory_keeper",
+  "repo_root": "D:\\project\\palatium-ai",
+  "baseline_ref": "e9846315b08a8b3e20828352d9cce6b1c6f31096",
+  "prompt_path": "src/palatium_ai/application/agents/memory_keeper/prompts.py",
+  "prompt_names": [
+    "MEMORY_KEEPER_SYSTEM_PROMPT"
+  ],
+  "witness_expected": [
+    "org/team incidents → \"incident\"\n- multi-turn narrative → \"episode\"\n- atomic durable statements → \"fact\"\n\nScope mapping (recall tier — an axis of its own, never encoded in kind):\n- \"user\" → stable facts and preferences about this user alone\n"
+  ],
+  "witness_forbidden": [
+    "team incidents → \"incident\"\n- multi-turn narrative → \"episode\"\n- atomic durable statements → \"fact\"\n\nScope mapping (recall tier — an axis of its own, never encoded in kind):\n- \"user\" → stable facts and preferences about this user alone\n- \"t"
+  ],
+  "system_expected": [
+    "org/team incidents → \"incident\"\n- multi-turn narrative → \"episode\"\n- atomic durable statements → \"fact\"\n\nScope mapping (recall tier — an axis of its own, never encoded in kind):\n- \"user\" → stable facts and preferences about this user alone\n"
+  ],
+  "system_forbidden": [
+    "team incidents → \"incident\"\n- multi-turn narrative → \"episode\"\n- atomic durable statements → \"fact\"\n\nScope mapping (recall tier — an axis of its own, never encoded in kind):\n- \"user\" → stable facts and preferences about this user alone\n- \"t"
+  ],
+  "generator_provider": "gateway",
+  "judge_provider": "qwen",
+  "generator_model": "tier-small",
+  "judge_model": "qwen-turbo",
+  "direct_model": "generative-model",
+  "ceiling_usd": 2.0,
+  "prices": {
+    "tier-small": {
+      "input_per_token": 1.5e-07,
+      "output_per_token": 6e-07,
+      "source": "tier_registry"
+    }
+  },
+  "call_log": "D:\\project\\palatium-ai\\evals\\baselines\\hardening-e984631\\runs\\memory_keeper_t1_test_memory_spine_live\\calls.jsonl",
+  "summary_path": "D:\\project\\palatium-ai\\evals\\baselines\\hardening-e984631\\runs\\memory_keeper_t1_test_memory_spine_live\\summary.json",
+  "prompt_source": "ref",
+  "prompt_sha256": "688efab4666d3fa7d19718a1405725a04ef8119838fa5aacb5513db482d58859",
+  "raw_sink": "D:\\project\\palatium-ai\\evals\\baselines\\hardening-e984631\\runs\\memory_keeper_t1_test_memory_spine_live\\responses.jsonl",
+  "gateway_version": "1.103.0"
+}

@@ -47,6 +47,36 @@ groups:
           summary: "HITL denials above baseline"
           description: "Break down by reason (forge/conflict/expired/forbidden) — a spike in `expired` means cards are timing out before users act."
 
+      # V2/D1. A disallowed scheme (javascript:/data:/file:) or a credential-carrying
+      # URL (bank.com@evil.com) can never be proven by any turn text, so the policy
+      # removes it in every mode. Baseline is 0: one occurrence means a document or a
+      # tool result tried to smuggle an executable link into an answer.
+      - alert: PalatiumUrlDangerousSchemeBlocked
+        expr: sum by (reason) (increase(palatium_urls_stripped_total{reason=~"scheme|userinfo"}[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Blocked {{ $labels.reason }} URL shape in an answer"
+          description: "The link guard removed a URL that no turn text can prove (V2/D1): `scheme` = javascript/data/file, `userinfo` = credentials before a foreign host. Inspect the attachment/tool result that produced it; repeated hits are an active injection attempt."
+
+      # A label that advertises one address and points at another is a deliberate
+      # deception, not a model typo. One is worth a look; a sustained rate is a campaign.
+      #
+      # Severity is ``info`` until the threshold is calibrated on the first week of real
+      # traffic (MASTER_PLAN §3.1.1): ``0.05`` is a pre-traffic hypothesis, and an absolute
+      # ``rate(...)`` also rises with load, so it can page on volume alone. The threshold is
+      # deliberately unchanged here — only the severity moved. After calibration the rule
+      # becomes a *fraction* of all checked URLs, and then it may return to ``warning``.
+      - alert: PalatiumUrlLabelMismatchSpike
+        expr: sum(rate(palatium_urls_stripped_total{reason="label_mismatch"}[15m])) > 0.05
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "Link labels pointing at a different address than they show"
+          description: "`[https://bank.example/…](https://evil.example/…)` above 0.05/s over 15m — a pre-calibration signal, not a paging threshold. The target is already dropped; investigate the prompt/source, not the renderer (V2/D1)."
+
   - name: palatium-platform
     interval: 30s
     rules:
@@ -58,6 +88,23 @@ groups:
         annotations:
           summary: "Turns exceeding the hop latency budget"
           description: "More than 5 turns breached TURN_HOP_BUDGET_MS in 15m. Inspect per-node latency (palatium:agent_request_p95_seconds:5m)."
+
+      # D9-2: the Intent retry is closed by design until D10 measures the p95s — but a gate
+      # that stays closed for a whole day *while turns keep degrading* is the state nobody
+      # revisits. ``min_over_time`` answers "closed the entire window" (a reason label on the
+      # gauge would blind this whenever the reason changed inside it); ``increase(...)`` on
+      # the degraded counter supplies the "someone is paying for it" half.
+      - alert: PalatiumIntentRetryGateClosedTooLong
+        expr: |
+          (min_over_time(palatium_intent_retry_gate_closed_state[24h]) == 1)
+          and on()
+          (increase(palatium_intent_degraded_total[24h]) > 0)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Intent retry gate closed > 24h while turns are degrading"
+          description: "The D9-2 retry has been closed for 24h (no fresh `intent_retry` block or a model mismatch) and `palatium_intent_degraded_total` grew in the same window. Run the D10 measurement and ship the calibration, or record the decision in docs/slo.md."
 
       - alert: PalatiumHumanEscalationRate
         expr: sum by (reason) (rate(palatium_agent_human_escalation_total[15m])) > 0.1
@@ -127,6 +174,33 @@ groups:
         annotations:
           summary: "PII fact supersede withheld pending human approval"
           description: "Promote candidates are held back because the flip would change a PII fact (M5 F3). Count is re-incremented every batch until resolved — treat the series as 'stuck facts', not 'events'."
+
+      # The write path degrades *silently*: an unreachable embedding provider stores the row
+      # with embedding=NULL and FTS still answers, so no user-visible error exists. Recall
+      # quality is the only casualty, and this counter is the only place it is recorded.
+      # Scoped to stage="put" on purpose: a future stage (deferred embed_entry) must extend
+      # this rule deliberately rather than inherit an aggregate nobody reviewed.
+      - alert: PalatiumMemoryEmbeddingDegraded
+        expr: sum by (stage, error_type) (rate(palatium_memory_embedding_failed_total{stage="put"}[15m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memory embedding failing — recall degraded to full-text only"
+          description: "Rows are still written (embedding=NULL) and found by FTS, so the turn looks healthy while vector recall silently degrades. ErrorCode in error_type says whether to check the provider/gateway, the network or the config. Sustained >0 for 10m means the backlog of unembedded rows is growing."
+
+      # A degraded graph is invisible to the user: recall loses the long-term tier, answers
+      # still look fine. The counter says *a* build degraded; this rule says the process is
+      # *currently* serving in-memory while neo4j was requested, which is the state that
+      # actually costs recall. ``reason`` lives on the counter — read it for the fix.
+      - alert: PalatiumMemoryGraphBackendDegraded
+        expr: max by (configured) (palatium_memory_graph_backend{configured="neo4j",effective="in_memory"}) == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Graph tier serving in-memory although Neo4j was configured"
+          description: "GRAPH_QUERY_BACKEND=neo4j but the built ports are the in-memory stubs: the API answers, while recall silently loses the long-term tier. Check palatium_memory_graph_fallback_total{reason} for the actual fix — missing_password (secret), import_error (driver), invalid_config (URI), retention_no_transport (retention run without a driver). The gauge is a pair so {configured=\"in_memory\",effective=\"in_memory\"} — a dev box — never fires this rule."
 
   - name: palatium-adaptive-grounding
     interval: 30s

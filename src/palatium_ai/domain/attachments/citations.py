@@ -14,9 +14,12 @@ import re
 
 from collections import defaultdict
 
+from palatium_ai.core.prompting.fences import header_prefix
+
 # ``attachment:<uuid>:<filename>`` (preferred) or legacy ``attachment:<filename>``.
+# The envelope header comes from the one fence grammar (S1), not a local literal.
 _SOURCE_RE = re.compile(
-    r"<<<UNTRUSTED_TOOL_OUTPUT\s+source=attachment:"
+    re.escape(header_prefix("tool_output")) + r"\s+source=attachment:"
     r"(?:(?P<id>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}):)?"
     r"(?P<source>[^\s>]+)",
     re.IGNORECASE,

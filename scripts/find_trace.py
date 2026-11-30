@@ -7,16 +7,21 @@ Usage::
 
 from __future__ import annotations
 
+import os
 import sys
 
 from langgraph.checkpoint.postgres import PostgresSaver
 
-CONN = "postgresql://postgres:1234@localhost:5434/postgres"
+#: Checkpoint DB target from the environment (S-01); unset fails closed in ``main``.
+CONN = os.environ.get("AUDIT_PG_DSN", "")
 
 
 def main(argv: list[str]) -> int:
     if not argv:
         print("usage: find_trace.py <trace-id-prefix>")
+        return 2
+    if not CONN:
+        print("AUDIT_PG_DSN is not set", file=sys.stderr)
         return 2
     prefix = argv[0]
     found = 0

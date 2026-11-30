@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 
 from palatium_ai.application.services.memory_recall import recall_for_thread
+from palatium_ai.domain.dialog.history import history_messages, render_history_block
 from palatium_ai.domain.memory.budget import MemoryPromptBudget, clip_memory_hints
 from palatium_ai.domain.memory.contextualizer import ContextualizerInput
 from palatium_ai.domain.memory.namespaces import org_namespace, thread_namespace
@@ -80,10 +81,11 @@ def test_eval_dialog_prompt_keeps_recent_under_budget() -> None:
         for idx in range(8)
     )
     window = DialogTurnWindow(thread_id="eval-dialog", turns=turns, limit=12)
-    block = window.as_prompt_block(max_chars=2500, per_turn_max_chars=400)
+    block = render_history_block(history_messages(window), max_chars=2500)
     assert len(block) <= 2500
     assert "turn-7-" in block
-    assert "turn-0-" not in block or len(block) <= 2500
+    # Целые реплики: строки не режутся посреди текста (I5).
+    assert "…" not in block
 
 
 def test_eval_clip_memory_hints_respects_budget() -> None:

@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from palatium_ai.application.orchestration import selectors
+from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.analyst import AnalystInput
 from palatium_ai.domain.agents.coder import CoderInput
 from palatium_ai.domain.agents.context_weaver import ContextWeaverInput
@@ -18,11 +19,13 @@ from palatium_ai.domain.agents.researcher import (
     ResearcherInput,
 )
 from palatium_ai.domain.agents.supervisor import SupervisorInput
+from palatium_ai.domain.content import ProvenanceState
 from palatium_ai.domain.policies.uncertainty import UncertaintyPolicy
 
 if TYPE_CHECKING:
     from palatium_ai.application.orchestration.snapshot import OrchestrationSnapshot
     from palatium_ai.application.orchestration.state import AgentGraphState
+    from palatium_ai.domain.memory.profile_facts import ProfileFact
 
 
 def build_supervisor_input(snapshot: OrchestrationSnapshot) -> SupervisorInput:
@@ -161,29 +164,40 @@ def build_critic_input(
 def build_formatter_input(
     snapshot: OrchestrationSnapshot,
     state: AgentGraphState,
+    *,
+    profile_facts: tuple[ProfileFact, ...] = (),
 ) -> FormatterInput:
-    """Собирает вход для Formatter (HITL только от Critic + non-suppressed Intent)."""
+    """Собирает вход для Formatter (HITL только от Critic + non-suppressed Intent).
+
+    ``profile_facts`` — детерминированное чтение профиля (SPEC-005/I8), выполненное узлом
+    (единственное место, где есть порт памяти). ``turn_state`` берётся из канала состояния
+    хода: если его нет, форматер не рисует блок ``ACTIVE DOCUMENT``, а не угадывает файл.
+    """
     critic_result = state.get("critic")
     critic_requires_review = critic_result.requires_review if critic_result is not None else False
     intent_review = snapshot.classification.requires_review and not selectors.suppress_intent_hitl(state)
     from palatium_ai.domain.policies.worker_prose import WorkerProsePolicy
 
-    # Unwrap envelopes before disclaimer/mark — prefixes would hide the leading `{`.
+    # Unwrap a worker envelope before anything else — a prose prefix would hide the `{`.
+    # Trust notices are not painted here (ADR 0022/0023, I21): they live at the document
+    # boundary, so ``worker_summary`` carries the worker's prose only.
     raw_worker = snapshot.worker_summary
     worker_summary = WorkerProsePolicy.user_visible(raw_worker or "") if raw_worker else raw_worker
     execution = state.get("execution")
     policy_refusal = _is_policy_refusal_execution(execution)
-    if (
-        execution is not None
+    # Provenance is data, not a sentence (ADR 0022). A text prefix in ``worker_summary``
+    # made the model the author of the guarantee: it could drop it, reword it, or — the
+    # live defect — expand one banner line into a page of disclaimer prose the user then
+    # reads as our refusal. The document boundary renders the catalog notice instead, so
+    # nothing about provenance enters the model's input channel.
+    provenance: ProvenanceState = (
+        "unverified"
+        if execution is not None
         and getattr(execution, "grounding_degraded", False)
-        and worker_summary
         and not getattr(execution, "cannot_answer_without_source", False)
         and not policy_refusal
-    ):
-        # Provenance: answer was not backed by retrieval hits.
-        disclaimer = "Ответ без подтверждения во внешних источниках.\n\n"
-        if not worker_summary.startswith(disclaimer.strip()):
-            worker_summary = disclaimer + worker_summary
+        else "verified"
+    )
 
     packet = snapshot.context_packet(
         state,
@@ -197,16 +211,27 @@ def build_formatter_input(
     if coerced is not None:
         disposition = UncertaintyPolicy.resolved_disposition(coerced)
         unc_reason = coerced.reason
-    if worker_summary:
-        worker_summary = UncertaintyPolicy.ensure_assumption_mark(
-            worker_summary,
-            disposition=disposition,
-        )
+    # Assumption basis (ADR 0023, seam 3): the reason is a free string on the wire, so it
+    # is coerced to the closed ``AssumptionBasis`` *before* it can reach any renderer. An
+    # unknown code yields ``None`` — the guarantee still renders, the explanation does not
+    # — and increments one label-free counter; the value itself is never logged or labelled.
+    assumption_basis = UncertaintyPolicy.assumption_basis(disposition, unc_reason)
+    if UncertaintyPolicy.requires_assumption_mark(disposition):
+        agent_metrics.record_assumption_turn()
+        if not assumption_basis and unc_reason.strip():
+            agent_metrics.record_assumption_basis_unknown()
+    # No assumption text is glued to ``worker_summary`` (ADR 0023, I21): the boundary
+    # renders the notice from ``uncertainty_disposition``, so the model's prose channel
+    # stays the model's own.
 
+    measured = selectors.resolved_worker_result(state)
+    channels = selectors.formatter_memory_channels(state)
     return FormatterInput(
         task_id=snapshot.task_id,
         context_packet=packet,
         worker_summary=worker_summary,
+        worker_result=measured,
+        worker_missing=measured.missing if measured is not None else (),
         critic_summary=snapshot.critic_summary,
         requires_review=intent_review or critic_requires_review,
         requires_user_choice=selectors.requires_user_choice(state),
@@ -214,14 +239,23 @@ def build_formatter_input(
         revision_feedback=selectors.resolved_revision_feedback(state),
         response_locale=selectors.resolved_response_locale(state),
         dialog_window=state.get("dialog_window"),
-        memory_hints=selectors.memory_hints(state),
-        memory_hint_kinds=selectors.memory_hint_kinds(state),
+        # A greeting is licensed only by the turn that opens the thread: the fact is
+        # computed once pre-graph (``phatic_opening``), not re-derived from the answer.
+        phatic_opening=state.get("phatic_opening"),
+        # Два канала из одного прохода recall (D4b-2): пин треда — не подсказка памяти.
+        memory_hints=channels.hints,
+        memory_hint_kinds=channels.kinds,
+        recent_notes=channels.notes,
         transformation=selectors.resolved_transformation(state),
         prior_context=selectors.resolved_prior_assistant_content(state),
         allow_worker_fallback=_allow_worker_fallback(state),
         policy_refusal=policy_refusal,
         uncertainty_disposition=disposition,
         uncertainty_reason=unc_reason,
+        assumption_basis=assumption_basis,
+        profile_facts=profile_facts,
+        provenance=provenance,
+        turn_state=state.get("turn_state"),
     )
 
 

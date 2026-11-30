@@ -1,0 +1,57 @@
+# Invariant ratchet — I1..I12 of the answer constitution (rules 000 / 075 / 077).
+#
+# tests/invariants/ is contract-first: most modules describe behaviour the code does not have
+# yet, so running the whole directory would be red for months — and a gate that is red for
+# months is switched off in the first week (082). The gate is therefore the *ratchet*:
+# tests/invariants/ratchet.json names the invariants that must pass today, and that set may
+# only grow (I12). Everything else is measured and printed into the job summary, so the
+# remaining work stays visible while the blocking surface stays honest.
+#
+# This job is separate from `ci` on purpose: `scripts/ci_quality.py` ignores
+# `tests/invariants/` (`--ignore`) so a pending invariant cannot fail unrelated PRs, and this
+# workflow is the only place where a ratified invariant can block a merge.
+name: invariants
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: invariants-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ratchet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The monotonicity check reads ratchet.json as it was *before* the PR; a shallow
+          # clone cannot resolve that commit, and `git show` would fail open.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.14"
+
+      - name: Install uv
+        run: pipx install uv
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # One command, one verdict: static check (shape + suite coverage + monotonicity), then
+      # each invariant's own modules. Ratified ones block; the rest are reported as RED (still
+      # missing) or READY (green, ratify it in the same PR). The table lands in the job summary.
+      - name: Invariant ratchet (I1..I12)
+        env:
+          # On a PR: the base commit. On a push: the previous tip (all zeros on a new branch —
+          # the script treats that as "nothing to be monotonic against").
+          RATCHET_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: uv run python scripts/check_invariant_ratchet.py --run --base "$RATCHET_BASE"

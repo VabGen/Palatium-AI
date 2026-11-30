@@ -4,7 +4,7 @@ globs:
   - "src/palatium_ai/application/tools/**/*.py"
   - "src/palatium_ai/infrastructure/mcp/**/*.py"
   - "mcp_servers/**/*.py"
-alwaysApply: true
+alwaysApply: false
 ---
 
 # MCP — единый шлюз
@@ -14,9 +14,15 @@ alwaysApply: true
 `search_knowledge`, `search_memory`, `save_memory`, `forget_memory`,
 `extract_transcript_memories`, `explain_belief`, `memory_audit`,
 `memory_verify`, `ingest_document`, `graph_query`,
-`skill_reference`, `skill_manage`, `web_fallback`, `read_attachment`
+`skill_reference`, `skill_search`, `skill_manage`, `web_fallback`, `read_attachment`
 
 Новый инструмент = правка этого перечня + отдельное обсуждение, не ad-hoc регистрация.
+
+**Семантика `skill_search`:** read-only retrieval по **всему** индексу скиллов (тот же
+скоринг, что у level-1 каталога). Нужен потому, что каталог — ограниченная строка
+промпта: скилл, не влезший в бюджет, селектору не виден. Вызывается детерминированно
+из `hydrate_skill_references` только при явном overflow-маркере каталога (ADR-0016),
+не моделью — тело скилла по-прежнему отдаёт `skill_reference`.
 Канонический набор мутаций памяти из 060 покрыт: `save_memory` / `forget_memory` /
 `extract_transcript_memories` (enqueue extract) — тонкие обёртки над `MemoryPort`
  / extract queue.

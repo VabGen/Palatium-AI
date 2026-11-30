@@ -443,3 +443,128 @@ def test_is_turn_cacheable_fails_closed_without_continuity() -> None:
         )
         is True
     )
+
+
+@pytest.mark.asyncio()
+async def test_an_unverified_answer_is_never_stored() -> None:
+    """A disclosure is part of the answer: replaying it as a cached fact is a lie (ADR 0022)."""
+    port = InMemoryResponseCache()
+    svc = ResponseCacheService(port, ttl_seconds=60, enabled=True)
+    stored = _sample_result()
+    assert stored.output is not None
+    meta = stored.output.meta.model_copy(update={"provenance": "unverified"})
+    unverified = stored.model_copy(update={"output": stored.output.model_copy(update={"meta": meta})})
+    await svc.put_if_cacheable(
+        tenant_key="tenant-1",
+        thread_key="thread-1",
+        user_text="что известно о рынке?",
+        locale="ru",
+        strategy="format_only",
+        result=unverified,
+        source_content="prior answer body",
+        continuation_kind="new_topic",
+    )
+    assert (
+        await svc.get(
+            tenant_key="tenant-1",
+            thread_key="thread-1",
+            user_text="что известно о рынке?",
+            locale="ru",
+            strategy="format_only",
+            source_content="prior answer body",
+        )
+        is None
+    )
+
+
+@pytest.mark.asyncio()
+async def test_an_assumed_answer_is_never_stored() -> None:
+    """The assumption notice is about *this* question; a replay would mislabel it (ADR 0023)."""
+    port = InMemoryResponseCache()
+    svc = ResponseCacheService(port, ttl_seconds=60, enabled=True)
+    stored = _sample_result()
+    assert stored.output is not None
+    meta = stored.output.meta.model_copy(update={"assumption": "assumed"})
+    assumed = stored.model_copy(update={"output": stored.output.model_copy(update={"meta": meta})})
+    await svc.put_if_cacheable(
+        tenant_key="tenant-1",
+        thread_key="thread-1",
+        user_text="что известно о рынке?",
+        locale="ru",
+        strategy="format_only",
+        result=assumed,
+        source_content="prior answer body",
+        continuation_kind="new_topic",
+    )
+    assert (
+        await svc.get(
+            tenant_key="tenant-1",
+            thread_key="thread-1",
+            user_text="что известно о рынке?",
+            locale="ru",
+            strategy="format_only",
+            source_content="prior answer body",
+        )
+        is None
+    )
+
+
+@pytest.mark.asyncio()
+async def test_an_assumed_turn_does_not_read_l1() -> None:
+    port = InMemoryResponseCache()
+    svc = ResponseCacheService(port, ttl_seconds=60, enabled=True)
+    await svc.put_if_cacheable(
+        tenant_key="tenant-1",
+        thread_key="thread-1",
+        user_text="сделай таблицей",
+        locale="ru",
+        strategy="format_only",
+        result=_sample_result(),
+        source_content="prior answer body",
+        continuation_kind="new_topic",
+    )
+    ctx = TurnResponseCacheContext(cache=svc, tenant_key="tenant-1", thread_key="thread-1", user_text="сделай таблицей")
+    with turn_response_cache(ctx):
+        assert (
+            await try_cached_formatter_result(
+                task_input=_formatter_input("auto").model_copy(
+                    update={"uncertainty_disposition": "default_with_mark"},
+                ),
+                selected_strategy="format_only",
+                dialog_window=None,
+                continuation_kind="new_topic",
+                trust_prior_for_workers=False,
+                has_turn_attachments=False,
+            )
+            is None
+        )
+
+
+@pytest.mark.asyncio()
+async def test_an_unverified_turn_does_not_read_l1() -> None:
+    """A verified cached answer must not silently satisfy a turn that has no evidence."""
+    port = InMemoryResponseCache()
+    svc = ResponseCacheService(port, ttl_seconds=60, enabled=True)
+    await svc.put_if_cacheable(
+        tenant_key="tenant-1",
+        thread_key="thread-1",
+        user_text="сделай таблицей",
+        locale="ru",
+        strategy="format_only",
+        result=_sample_result(),
+        source_content="prior answer body",
+        continuation_kind="new_topic",
+    )
+    ctx = TurnResponseCacheContext(cache=svc, tenant_key="tenant-1", thread_key="thread-1", user_text="сделай таблицей")
+    with turn_response_cache(ctx):
+        assert (
+            await try_cached_formatter_result(
+                task_input=_formatter_input("auto").model_copy(update={"provenance": "unverified"}),
+                selected_strategy="format_only",
+                dialog_window=None,
+                continuation_kind="new_topic",
+                trust_prior_for_workers=False,
+                has_turn_attachments=False,
+            )
+            is None
+        )

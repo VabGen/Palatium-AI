@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, Field
 
-from palatium_ai.domain.policies.types import ExecutionStrategy as ExecutionStrategy
+from palatium_ai.domain.types import ExecutionStrategy as ExecutionStrategy
 
 JsonRpcVersion = Literal["2.0"]
 

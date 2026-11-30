@@ -11,6 +11,7 @@ import structlog
 from httpx import Timeout
 from litellm import aembedding
 
+from palatium_ai.core.observability.turn_tokens import get_turn_token_collector
 from palatium_ai.core.types.embeddings import (
     MEMORY_EMBEDDING_DIM,
     assert_vector_dim,
@@ -100,6 +101,12 @@ class LiteLLMEmbeddingAdapter:
             expected_dim=expected_dim,
         )
         try:
+            collector = get_turn_token_collector()
+            if collector is not None:
+                # Own counter, never part of ``llm_calls`` (SPEC-004 §10 п.4): one request
+                # per ``embed`` call, counted before the provider is touched — a recall
+                # session that fires hundreds of them must be visible in the turn event.
+                collector.note_embedding_call()
             response = await aembedding(**params)
             vectors = _extract_embeddings(response)
             if not vectors:

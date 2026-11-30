@@ -1,0 +1,13 @@
+{
+  "label": "nc-t06-first",
+  "artifact_source": "artifacts\\scenarios\\nc-t06-first",
+  "cache_bypass": "extra_body={'cache': {'no-cache': True}} (runner overlay, _run_probe.py)",
+  "gateway_cache": "bypassed per request; RESPONSE_CACHE_ENABLED=false in the runner",
+  "temperature": null,
+  "prompt_ablation": null,
+  "run_window": null,
+  "wire_params_observed": null,
+  "own_max_inflight": null,
+  "background_load": null,
+  "note": "run_meta.json missing: this batch predates the per-run time/load record (item 4). Cache bypass was applied by the same overlay but was not written into the artifact."
+}

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from palatium_ai.application.orchestration.policy import resolver_config
 from palatium_ai.application.services.attachment_reference_resolver import (
     AttachmentReferenceResolver,
 )
@@ -325,8 +326,140 @@ async def test_opaque_filename_resolves_via_derived_text_preview() -> None:
 
 
 @pytest.mark.asyncio()
+async def test_ambiguous_turn_logs_the_ranking_spread_not_the_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SPEC-002 §9: ``score_top``/``score_margin`` explain a card's order (020: no names)."""
+    import palatium_ai.application.services.attachment_reference_resolver as module
+
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(module, "logger", recorder)
+    resolver = AttachmentReferenceResolver(repository=_FakeRepository([_attachment("a.pdf"), _attachment("b.pdf")]))
+
+    resolution = await resolver.resolve(user_id="user-1", thread_id="thread-1", hint_text="перечитай этот файл")
+
+    assert resolution.status == "ambiguous"
+    fields = next(payload for event, payload in recorder.events if event == "attachment_reference.resolve")
+    # Nothing is named and no active document is known: a genuine 0/0 tie, not a guess.
+    assert fields["score_top"] == 0.0
+    assert fields["score_margin"] == 0.0
+    assert str(fields["policy_version"]).startswith("v")
+    assert "a.pdf" not in repr(fields)
+    assert "b.pdf" not in repr(fields)
+
+
+@pytest.mark.asyncio()
+async def test_active_document_breaks_the_tie_in_favour_of_the_current_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A default pick orders the card; it still does not resolve the turn (055)."""
+    import palatium_ai.application.services.attachment_reference_resolver as module
+
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(module, "logger", recorder)
+    older = _attachment("Договор.docx")
+    current = _attachment("Заявление.docx")
+    repository = _FakeRepository([current, older])
+    resolver = AttachmentReferenceResolver(repository=repository)
+
+    resolution = await resolver.resolve(
+        user_id="user-1",
+        thread_id="thread-1",
+        hint_text="перечитай этот файл",
+        active_document_id=current.id,
+    )
+
+    assert resolution.status == "ambiguous"
+    assert resolution.candidates[0] == "Заявление.docx"
+    fields = next(payload for event, payload in recorder.events if event == "attachment_reference.resolve")
+    assert fields["score_top"] == resolver_config().weights.active_document
+    assert fields["score_margin"] == resolver_config().weights.active_document
+
+
+@pytest.mark.asyncio()
+async def test_resolved_turn_does_not_report_a_margin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A resolved decision has no card whose order a spread could explain."""
+    import palatium_ai.application.services.attachment_reference_resolver as module
+
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(module, "logger", recorder)
+    resolver = AttachmentReferenceResolver(repository=_FakeRepository([_attachment("Договор.docx")]))
+
+    resolution = await resolver.resolve(user_id="user-1", thread_id="thread-1", hint_text="О договоре")
+
+    assert resolution.status == "resolved"
+    fields = next(payload for event, payload in recorder.events if event == "attachment_reference.resolve")
+    assert "score_top" not in fields
+    assert "score_margin" not in fields
+
+
+@pytest.mark.asyncio()
 async def test_thread_has_readable_files_reads_the_registry() -> None:
     resolver = AttachmentReferenceResolver(repository=_FakeRepository([_attachment("a.pdf")]))
     assert await resolver.thread_has_readable_files(user_id="user-1", thread_id="thread-1") is True
     empty = AttachmentReferenceResolver(repository=_FakeRepository([]))
     assert await empty.thread_has_readable_files(user_id="user-1", thread_id="thread-1") is False
+
+
+@pytest.mark.asyncio()
+async def test_every_resolve_event_names_the_turn_it_belongs_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C8b: without ``turn_id`` a resolver line cannot be joined to the turn that caused it."""
+    import palatium_ai.application.services.attachment_reference_resolver as module
+
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(module, "logger", recorder)
+    resolver = AttachmentReferenceResolver(repository=_FakeRepository([_attachment("a.pdf"), _attachment("b.pdf")]))
+
+    await resolver.resolve(
+        user_id="user-1",
+        thread_id="thread-1",
+        hint_text="перечитай этот файл",
+        turn_id="turn-42",
+    )
+
+    resolve_events = [fields for _event, fields in recorder.events if _event.startswith("attachment_reference.")]
+    assert resolve_events, "the resolver must log its outcome"
+    assert {fields.get("turn_id") for fields in resolve_events} == {"turn-42"}
+
+
+@pytest.mark.asyncio()
+async def test_a_blank_scope_still_names_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The refusals are exactly the lines an audit reads first: they need the join key too."""
+    import palatium_ai.application.services.attachment_reference_resolver as module
+
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(module, "logger", recorder)
+    resolver = AttachmentReferenceResolver(repository=_FakeRepository([]))
+
+    await resolver.resolve(user_id="user-1", thread_id="  ", hint_text="перечитай файл", turn_id="turn-43")
+
+    event, fields = recorder.events[0]
+    assert event == "attachment_reference.resolve_failed"
+    assert fields["turn_id"] == "turn-43"
+
+
+@pytest.mark.asyncio()
+async def test_explicit_choice_events_name_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The card path resolves before routing; its events still belong to the resumed turn."""
+    import palatium_ai.application.services.attachment_reference_resolver as module
+
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(module, "logger", recorder)
+    resolver = AttachmentReferenceResolver(repository=_FakeRepository([_attachment("a.pdf")]))
+
+    await resolver.resolve_explicit(
+        user_id="user-1",
+        thread_id="thread-1",
+        filename="a.pdf",
+        turn_id="turn-44",
+    )
+
+    explicit_events = [fields for _event, fields in recorder.events if _event.startswith("attachment_reference.")]
+    assert explicit_events
+    assert {fields.get("turn_id") for fields in explicit_events} == {"turn-44"}

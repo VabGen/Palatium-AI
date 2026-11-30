@@ -1,0 +1,35 @@
+---
+description: Канцлер НЕКСТ — вендорские исходники внутри репо
+globs: ["mcp_servers/edms/**", "**/kancler/**", "**/edms/**", "docs/kancler/**"]
+alwaysApply: false
+---
+
+# В репо лежит ПОЛНЫЙ исходник СЭД Канцлер НЕКСТ
+Пути от корня репо (не используй абсолютные D:\ — правило должно работать в CI/Linux):
+- mcp_servers/edms/JavaEdms/           — корень вендорского дерева
+- mcp_servers/edms/JavaEdms/edms/      — ВЕСЬ бэкенд: контроллеры, DTO, entity, enum,
+                                         security, сервисы, миграции БД
+- mcp_servers/edms/JavaEdms/frontend/  — ВЕСЬ фронтенд: фактические вызовы API
+                                         (форма multipart, payload, query-параметры)
+
+# Как искать (индекс вендорского кода отключён намеренно)
+Не полагайся на @codebase для JavaEdms. Ходи точечно:
+- ripgrep по mcp_servers/edms/JavaEdms/edms: @RestController, @PostMapping, @PutMapping,
+  @RequestPart, @RequestParam, @ParameterObject, enum, @PreAuthorize
+- затем READ конкретных файлов целиком
+- фронтенд: ищи по строке URL (/attachment, /task-project/batch, /reserve-regnumber,
+  /execute) в api/service-слое — там видна фактическая форма запроса (FormData.append и т.п.)
+
+# Запреты
+- JavaEdms — READ-ONLY. Не редактировать, не форматировать, не «чинить».
+- Не добавлять в наш линт/типизацию/тесты/coverage.
+- Не тащить в Docker build context и в наши образы.
+- Не коммитить секреты/конфиги вендора, если найдёшь в дереве.
+- Наши изменения только в: mcp_servers/edms/*.py, infrastructure/edms/**, domain/**,
+  application/**, core/config/**, docs/kancler/**.
+
+# Артефакты (обязательны после любой разведки)
+- docs/kancler/SOURCE_MAP.md      — подсистема → пакет/папка → ключевые файлы
+- docs/kancler/api-facts.md       — точные контракты с файл:строка
+- docs/kancler/seams-closed.md    — шов → факт → файл:строка → правка в нашем коде
+- docs/kancler/spec-deviations.md — где спека расходится с кодом

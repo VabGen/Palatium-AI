@@ -24,13 +24,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.policies.grounding import GroundingPolicy
 from palatium_ai.domain.policies.transform import TransformPolicy
-from palatium_ai.domain.policies.types import FILE_REFERENCE_DEFAULT, GROUNDING_DEFAULT, TRANSFORMATION_DEFAULT
+from palatium_ai.domain.policies.types import FILE_REFERENCE_DEFAULT, TRANSFORMATION_DEFAULT
 
 if TYPE_CHECKING:
     from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
-    from palatium_ai.domain.policies.types import ContinuationKind, FileReferenceKind, GroundingMode, TransformationKind
+    from palatium_ai.domain.policies.types import ContinuationKind, FileReferenceKind, TransformationKind
 
 RehydrateSource = Literal["user_prior", "message_binding", "none"]
 
@@ -97,8 +96,6 @@ class AttachmentStickinessPolicy:
         dialog: DialogTurnWindow | None,
         prior_context: str | None,
         trust_prior_for_workers: bool = False,
-        grounding: GroundingMode | str | None = GROUNDING_DEFAULT,
-        adaptive_grounding_enabled: bool = False,
         transformation: TransformationKind | str = TRANSFORMATION_DEFAULT,
         choice_slot_filled: bool = False,
         file_reference: FileReferenceKind | str = FILE_REFERENCE_DEFAULT,
@@ -108,6 +105,13 @@ class AttachmentStickinessPolicy:
         Rehydrate only when Continuity trusted prior for workers — a bare
         ``continuation_kind=format`` after false-format demote must clear sticky,
         not bring the PDF fence back (055).
+
+        Grounding mode is **not** an input here (I6 / SPEC-002 §4). The deleted branch
+        skipped the re-read exactly when ``grounding="required"`` — so the one turn that
+        needed the document's text was the turn that never got it (18/18 turns). What this
+        decision binds is the *dialog turn that carried the upload*; the caller re-reads
+        those ids from storage (``turn_attachment_context.rehydrate``), so the fence holds
+        fresh content, not session-pending OCR from an older upload.
 
         A content transform (expand / shorten / rewrite) is answered from the prior
         **text**, not from its source file: fencing the last turn's upload lets the
@@ -141,15 +145,6 @@ class AttachmentStickinessPolicy:
             return AttachmentRehydrateDecision(
                 clear_pending=True,
                 reason="clear_pending:transform_over_prior",
-                rehydrate_source="none",
-            )
-        if not GroundingPolicy.allows_sticky_attachment_rehydrate(
-            enabled=adaptive_grounding_enabled,
-            grounding=grounding,
-        ):
-            # Keep pending for a later format path; do not fence this required turn.
-            return AttachmentRehydrateDecision(
-                reason="grounding_required_skip_rehydrate",
                 rehydrate_source="none",
             )
         kind = str(continuation_kind)

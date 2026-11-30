@@ -11,6 +11,7 @@ import type {
   SessionSummary,
 } from '../types/contentDocument';
 import { isDocumentRevision } from '../lib/revision';
+import { serverReasonCopy } from '../lib/serverReasons';
 import {
   getAuthToken,
   getRuntimeMode,
@@ -116,7 +117,9 @@ async function errorDetail(res: Response): Promise<string> {
 
     // Случай 1: HTTPException(detail="...")
     if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
-      return parsed.detail;
+      // F27: a known machine reason gets catalog copy; unknown detail stays the server's
+      // own text (unchanged behaviour for every other error).
+      return serverReasonCopy(parsed.detail) ?? parsed.detail;
     }
 
     // Случай 2: RequestValidationError(detail=[{...}])
@@ -371,6 +374,12 @@ export type ProcessStreamBlockHandler = (index: number, block: ContentBlock) => 
 
 export type ProcessStreamHandlers = {
   onHop?: ProcessStreamHopHandler;
+  /**
+   * First status line of the turn: what was understood, before any worker or
+   * content frame. Deterministic server copy (A5), not an answer — it must not
+   * open the answer preview or the TTFT budget.
+   */
+  onLead?: (text: string) => void;
   /** Document title frame of the structured contract; arrives before the first block. */
   onDocumentTitle?: (title: string) => void;
   /** A closed typed block from the streamed document — render with ``BlockRenderer``. */
@@ -381,6 +390,11 @@ export type ProcessStreamHandlers = {
   onAnswerDelta?: ProcessStreamDeltaHandler;
   /** Block diff of a revised answer, carried by the final `result` frame (W7b). */
   onRevision?: (revision: DocumentRevision) => void;
+  /**
+   * Declared form of the answer body, carried by the final `result` frame (C2b).
+   * The artifact affordance reads it; absence means an older turn with no axis.
+   */
+  onResponseShape?: (shape: string) => void;
   /** Abort in-flight SSE (unmount / new turn). */
   signal?: AbortSignal;
   /** Track P: composer mode pills / model dropdown → Intent floors. */
@@ -492,6 +506,12 @@ export async function processIntentStream(
     } catch {
       return;
     }
+    if (eventName === 'lead' && typeof payload.text === 'string') {
+      // Status line, not an answer: it changes the waiting caption only, so it
+      // must not set ``hasTextDelta`` or touch the answer accumulators.
+      handlers.onLead?.(payload.text);
+      return;
+    }
     if (eventName === 'hop' && typeof payload.node === 'string') {
       handlers.onHop?.(payload.node);
       return;
@@ -534,6 +554,11 @@ export async function processIntentStream(
       if (isDocumentRevision(payload.revision)) {
         handlers.onRevision?.(payload.revision);
       }
+      // C2b: the declared answer-body form is a turn fact too — a non-string frame
+      // (older server) stays "no axis", never a guessed label.
+      if (typeof payload.response_shape === 'string' && payload.response_shape.trim()) {
+        handlers.onResponseShape?.(payload.response_shape.trim());
+      }
       result = payload.result as FormatterTaskResult;
       return;
     }
@@ -541,12 +566,16 @@ export async function processIntentStream(
       return;
     }
     if (eventName === 'error') {
+      // F27: a machine reason (`empty_turn_text`) is translated by the catalog; any other
+      // detail is the server's own text, which this client has always surfaced as-is.
+      const reason = typeof payload.detail === 'string' ? serverReasonCopy(payload.detail) : null;
       streamError =
-        typeof payload.detail === 'string'
+        reason ??
+        (typeof payload.detail === 'string'
           ? payload.detail
           : typeof payload.message === 'string'
             ? payload.message
-            : t('error.requestFailed');
+            : t('error.requestFailed'));
     }
   };
 
@@ -1164,8 +1193,10 @@ export async function respondHitlCard(
   idempotencyKey: string,
   userId?: string | null,
   orgId?: string | null,
-  stepUpAssertion?: string | null
+  stepUpAssertion?: string | null,
+  feedback?: string | null
 ): Promise<HitlRespondResponse> {
+  const note = feedback?.trim();
   const res = await fetchWithAuth(
     `/hitl/${encodeURIComponent(cardId)}/respond`,
     {
@@ -1175,6 +1206,8 @@ export async function respondHitlCard(
         action_token: actionToken,
         idempotency_key: idempotencyKey,
         ...(stepUpAssertion ? { step_up_assertion: stepUpAssertion } : {}),
+        // Only a human's own words: an empty box must not send "" and pretend a reason.
+        ...(note ? { feedback: note } : {}),
       }),
     },
     userId,
@@ -1278,14 +1311,18 @@ export async function requestMemoryClear(
 // Documents
 // ────────────────────────────────────────────────────────────────────────────
 
-export async function downloadDocumentPdf(
+export type DocumentExportFormat = 'pdf' | 'docx';
+
+/** Download the typed answer as a file; PDF and DOCX share one renderer server-side. */
+export async function downloadDocument(
   doc: ContentDocument,
   threadId: string,
+  format: DocumentExportFormat,
   userId?: string | null,
   orgId?: string | null
 ): Promise<void> {
   const res = await fetchWithAuth(
-    '/documents/export/pdf',
+    `/documents/export/${format}`,
     {
       method: 'POST',
       body: JSON.stringify({ thread_id: threadId, document: doc }),
@@ -1299,9 +1336,27 @@ export async function downloadDocumentPdf(
   const a = document.createElement('a');
   const match = res.headers.get('Content-Disposition')?.match(/filename="(.+?)"/);
   a.href = url;
-  a.download = match?.[1] ?? 'palatium-answer.pdf';
+  a.download = match?.[1] ?? `palatium-answer.${format}`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+export async function downloadDocumentPdf(
+  doc: ContentDocument,
+  threadId: string,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<void> {
+  return downloadDocument(doc, threadId, 'pdf', userId, orgId);
+}
+
+export async function downloadDocumentDocx(
+  doc: ContentDocument,
+  threadId: string,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<void> {
+  return downloadDocument(doc, threadId, 'docx', userId, orgId);
 }

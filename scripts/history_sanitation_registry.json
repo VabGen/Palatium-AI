@@ -1,0 +1,51 @@
+{
+  "version": 2,
+  "marker": {
+    "match_kind": "marker",
+    "unit": "block",
+    "tokens": [
+      "HITL_CHOICE_RESUME",
+      "UNTRUSTED_HITL_LABEL",
+      "END_UNTRUSTED_HITL_LABEL"
+    ],
+    "layouts": [
+      "inline",
+      "newline"
+    ],
+    "source": "domain/hitl/choice_resume.py:20-28 (tokens + both layouts); web/src/lib/hitlResume.ts:15-19 (same two layouts); owner decision 2026-11-20",
+    "added": "2026-11-20",
+    "sha256": "2fcd292c12cf591bc275acc8fb396307a29e9c8e2ac975cda5c2f4749fb836bd"
+  },
+  "entries": [
+    {
+      "match_kind": "exact",
+      "string": "User prefers to be addressed as Gennady",
+      "sha256": "9411e895aac1b891605d50e39aec2dc936cb6dcb655352500be92f2b01bd140d",
+      "reason": "fact_as_user",
+      "unit": "line",
+      "why_not_pattern": "факт профиля — одна устойчивая фраза; по подстроке «Gennady» пострадали бы настоящие реплики пользователя",
+      "source": "SPEC-003 §1 evidence; owner decision 2026-11-20 (unit=line)",
+      "added": "2026-11-20"
+    },
+    {
+      "match_kind": "exact",
+      "string": "Проанализируй рынок электромобилей и сделай вывод по трём сегментам",
+      "sha256": "0cc746aae530cfdd4b65bbce88af3bdf9d9bfb5b2f5c75998480784f36ea5f3f",
+      "reason": "test_prompt",
+      "unit": "pair",
+      "why_not_pattern": "фикстура уникальна целиком; шаблон «рынок электромобилей» задел бы живой запрос пользователя о том же рынке",
+      "source": "SPEC-003 §1 evidence («рынок электромобилей»); tests/golden/test_history_sanitation.py::_TEST_PROMPT; owner 2026-11-20 (unit=pair)",
+      "added": "2026-11-20"
+    },
+    {
+      "match_kind": "exact",
+      "string": "1. Проанализируй следующий текст и выдели 5 ключевых тезисов: Глобальный рынок электромобилей растёт…\n2. Перефразируй в официально-деловом стиле: Система сегодня тормозит…\n3. Извлеки даты, имена и названия компаний: 12 апреля 2023 года компания «ТехноСфера» подписала договор с ООО «Инновации»…",
+      "sha256": "b5cc3eb92d4fe8304286f861dc650ec3294baa4cc3c3617ec68b556a66ac6b1f",
+      "reason": "test_prompt",
+      "unit": "pair",
+      "why_not_pattern": "фикстура «три задачи» уникальна целиком; нумерованный список — обычная форма живого запроса, поэтому шаблон по номерам удалял бы слова пользователя",
+      "source": "tests/unit/test_paste_text_not_file_choice.py::_PASTE_ASK (live UX 2026-11-17, three-task paste); owner 2026-11-20 (unit=pair)",
+      "added": "2026-11-20"
+    }
+  ]
+}

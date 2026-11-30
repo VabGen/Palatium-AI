@@ -488,6 +488,18 @@ docker compose --env-file env/.env -f docker-compose.yml -f deploy/observability
 make obs-down
 ```
 
+Проверка, что трассы действительно пишутся (healthcheck ClickHouse зелёный ещё не значит,
+что Langfuse сохраняет трейсы — SPEC-006 §1):
+
+```powershell
+uv run python scripts/verify_observability.py                # живой прогон: DNS, auth, миграции, рестарты
+uv run python scripts/verify_observability.py --static-only  # до первого up: env + контракт compose
+```
+
+`CLICKHOUSE_PASSWORD` обязан быть URL-safe (`A-Za-z0-9_-`, 12+ символов): он подставляется
+в `CLICKHOUSE_URL` дословно, и Langfuse отвергает не-percent-encoded пароль. Скрипт падает
+до старта контейнеров, а не после 124 рестартов.
+
 ### MCP Gateways (Docker-версия)
 
 ```powershell

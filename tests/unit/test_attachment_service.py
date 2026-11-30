@@ -848,6 +848,43 @@ async def test_execute_after_approval_writes_chunks_and_marks_indexed() -> None:
     assert refreshed.status == "indexed"
 
 
+async def test_a_failed_index_call_keeps_the_payload_and_the_retry_indexes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plan 2(b) for the attachment path: a consumed payload made the retry impossible."""
+    from palatium_ai.application.tools.mcp import MCPToolCallOutcome
+
+    knowledge = InMemoryKnowledgePort()
+    registry = PlatformKnowledgeMcpRegistry(PlatformToolHandler(knowledge_port=knowledge))
+    service, blob, _repo = _stack(mcp_registry=registry)
+    attachment = await _uploaded(service, blob, mode="index")
+    card = await service.request_index(
+        attachment_id=attachment.id,
+        user_id=_USER,
+        thread_id=_THREAD,
+        org_id="org-1",
+        document_title="Поставка №42",
+    )
+    real_call = attachment_service_module.call_mcp_tool
+    calls = {"n": 0}
+
+    async def _call(params: object, registry_arg: object, **kwargs: object) -> MCPToolCallOutcome:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return MCPToolCallOutcome(content=[{"type": "text", "text": "ingest failed"}], is_error=True)
+        return await real_call(params, registry_arg, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(attachment_service_module, "call_mcp_tool", _call)
+
+    with pytest.raises(RuntimeError, match="MCP call failed for attachment index"):
+        await service.execute_after_approval(task_id=card.task_id)
+
+    result = await service.execute_after_approval(task_id=card.task_id)
+
+    assert result["chunk_count"] == 1
+    assert knowledge.documents
+
+
 async def test_execute_after_approval_unknown_task_is_an_error() -> None:
     service, _blob, _repo = _stack(mcp_registry=object())
     with pytest.raises(ValueError, match="pending attachment index missing"):

@@ -9,7 +9,8 @@ from typing import Final
 from palatium_ai.core.exceptions import AgentExecutionError
 from palatium_ai.core.resilience import CircuitOpenError, RetryPolicy
 from palatium_ai.core.types.w78_observability import RetryOutcome
-from palatium_ai.domain.llm.errors import EmptyLLMCompletionError, StructuredOutputUnsupportedError
+from palatium_ai.domain.llm.errors import EmptyLLMCompletionError, LLMRefusalError, StructuredOutputUnsupportedError
+from palatium_ai.domain.llm.models import completion_outcome
 
 #: HTTP / provider codes treated as transient (retryable).
 _TRANSIENT_STATUS_MARKERS: Final[frozenset[str]] = frozenset(
@@ -65,7 +66,15 @@ def default_llm_retry_policy(*, max_attempts: int) -> RetryPolicy:
 
 def is_transient_llm_error(exc: BaseException) -> bool:
     """True only for timeout / 5xx / empty-completion class failures."""
-    if isinstance(exc, (TimeoutError, EmptyLLMCompletionError)):
+    if isinstance(exc, LLMRefusalError):
+        # A refusal is the same answer to the same prompt: retrying spends a second call
+        # for the same decline (C25).
+        return False
+    if isinstance(exc, EmptyLLMCompletionError):
+        # An empty body that stopped on a refusal reason is still a refusal, not a
+        # transient empty answer.
+        return completion_outcome(exc.finish_reason) != "refusal"
+    if isinstance(exc, TimeoutError):
         return True
     if isinstance(
         exc,

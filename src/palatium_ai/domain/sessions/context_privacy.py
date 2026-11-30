@@ -65,3 +65,14 @@ def filter_client_context_patch(patch: Mapping[str, object] | None) -> dict[str,
 def public_session_context(context: Mapping[str, object]) -> dict[str, object]:
     """Strip server control-plane keys from API responses."""
     return {key: value for key, value in context.items() if key not in SERVER_CONTROL_CONTEXT_KEYS}
+
+
+def session_tenant(context: Mapping[str, object]) -> str:
+    """Tenant the server stamped on this thread (empty when never stamped).
+
+    ``org_id`` is a server-control key: it is written from the authenticated JWT by
+    the turn writer and by ``ensure_session_for_principal``, and dropped from any
+    client PATCH. An empty value is therefore "unknown tenant", never "all tenants".
+    """
+    raw = context.get("org_id")
+    return raw.strip() if isinstance(raw, str) else ""

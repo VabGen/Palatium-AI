@@ -11,13 +11,20 @@ from typing import TYPE_CHECKING
 from palatium_ai.application.agents.intent_classifier.config import INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS
 from palatium_ai.application.agents.intent_classifier.parsing import parse_classifier_output
 from palatium_ai.application.agents.intent_classifier.prompts import INTENT_CLASSIFIER_SYSTEM_PROMPT
+from palatium_ai.application.agents.intent_classifier.schema import IntentClassificationWire
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
+from palatium_ai.core.resilience import CircuitOpenError
 from palatium_ai.domain.agents.base import BaseAgent
 from palatium_ai.domain.agents.intent import IntentClassifierOutput
 from palatium_ai.domain.agents.messages import AgentInput, AgentOutput
 from palatium_ai.domain.hitl.choice_resume import ChoiceResumePolicy
+from palatium_ai.domain.llm.errors import EmptyLLMCompletionError, LLMRefusalError
+from palatium_ai.domain.llm.models import completion_outcome
+from palatium_ai.domain.policies.intent_retry import INTENT_FAILURE_PREFIX, IntentFailureKind
+from palatium_ai.domain.policies.llm_retry import is_transient_llm_error
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
@@ -48,9 +55,9 @@ class IntentClassifierAgent(BaseAgent):
         if not isinstance(output.output, IntentClassifierOutput):
             return False
         body = output.output
-        if body.task_kind == "social_conversation" and body.requires_mcp:
+        if body.task_kind in {"social_conversation", "identity_question"} and body.requires_mcp:
             return False
-        if body.task_kind == "social_conversation" and body.grounding == "required":
+        if body.task_kind in {"social_conversation", "identity_question"} and body.grounding == "required":
             return False
         if body.memory_mutation != "none" and not body.memory_text.strip():
             return False
@@ -108,19 +115,29 @@ class IntentClassifierAgent(BaseAgent):
             completion = await self._harness.call_llm(
                 self._config,
                 messages,
-                response_format="json_object",
+                response_format="json_schema",
+                response_model=IntentClassificationWire,
                 max_tokens=INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS,
             )
+            # A refusal is an answer, not an outage: the node must not spend the turn's
+            # second call re-asking the same prompt (C25, D9-2 `_RETRYABLE_KINDS`).
+            if completion_outcome(completion.finish_reason) == "refusal":
+                agent_metrics.record_error(self._config.role, "LLMRefusal")
+                return _failure_output(
+                    input,
+                    kind="refusal",
+                    detail=f"model refused the classification (finish_reason={completion.finish_reason})",
+                )
             parsed = parse_classifier_output(completion.content, has_thread_files=has_thread_files)
+        except BudgetExhaustedError:
+            # SPEC-007: the turn is out of calls — "return a failure output" would let the
+            # graph keep prompting a model that has no allowance left.
+            raise
         except Exception as exc:  # noqa: BLE001  # returns typed AgentOutput failure; nothing propagates (030.8)
             agent_metrics.record_error(self._config.role, type(exc).__name__)
-            return AgentOutput(
-                task_id=input.task_id,
-                status="failure",
-                confidence=0.0,
-                output=_empty_intent_output(),
-                error_message=str(exc),
-            )
+            # D9-2: the node can only retry what it can name. An unrecognised error stays
+            # untagged → no retry (fail-closed), instead of a guess that spends a call.
+            return _failure_output(input, kind=_intent_failure_kind(exc), detail=str(exc))
 
         return AgentOutput(
             task_id=input.task_id,
@@ -137,6 +154,44 @@ def _int_from_context(raw: object) -> int:
     if isinstance(raw, str) and raw.strip().lstrip("+-").isdigit():
         return max(0, int(raw.strip()))
     return 0
+
+
+def _intent_failure_kind(exc: BaseException) -> IntentFailureKind | None:
+    """Name a failure the D9-2 node may retry; ``None`` means "do not spend a call".
+
+    The order matters: an open breaker and a refusal are answers, not outages, and a
+    ``ValueError`` here is almost always the parser rejecting a truncated body — retrying
+    that is the whole point of the D9-2 retry, while ``is_transient_llm_error`` treats
+    ``ValueError`` as permanent because *its* callers re-send the same bad payload.
+    """
+    if isinstance(exc, CircuitOpenError):
+        return "circuit_open"
+    if isinstance(exc, LLMRefusalError):
+        return "refusal"
+    if isinstance(exc, EmptyLLMCompletionError):
+        return "refusal" if completion_outcome(exc.finish_reason) == "refusal" else "transient"
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    # ``json.JSONDecodeError`` and pydantic ``ValidationError`` are both ``ValueError``.
+    if isinstance(exc, ValueError):
+        return "invalid_json"
+    if is_transient_llm_error(exc):
+        return "transient"
+    return None
+
+
+def _failure_output(input: AgentInput, *, kind: IntentFailureKind | None, detail: str) -> AgentOutput:
+    """Failure payload; the kind rides in the message so the node needs no second DTO."""
+    message = f"{INTENT_FAILURE_PREFIX}{kind}: {detail}" if kind is not None else detail
+    return AgentOutput(
+        task_id=input.task_id,
+        status="failure",
+        confidence=0.0,
+        output=_empty_intent_output(),
+        # Trimmed: a provider error may echo a fragment of the request, and this string
+        # travels to logs and audit rows (020).
+        error_message=message[:500],
+    )
 
 
 def _empty_intent_output() -> IntentClassifierOutput:

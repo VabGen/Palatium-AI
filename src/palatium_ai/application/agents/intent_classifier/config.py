@@ -15,12 +15,16 @@ INTENT_CLASSIFIER_CONFIG = AgentConfig(
     model_tier="small",
     temperature=0.0,
     allowed_tools=(),
-    # Intent gates every hop: it must answer inside the turn's 15 s budget, not the
-    # 60 s it used to inherit. One attempt only — a retry spends the whole turn waiting
-    # for a label the graph can already route around (a failed classification degrades
-    # to the default answer path, 055). 10 s is enough for a ~300-token JSON envelope.
+    # Intent gates every hop, so its whole-agent budget is 20 s — not the 60 s it used to
+    # inherit — and one attempt only: a retry spends the turn waiting for a label the graph
+    # can already route around (a failed classification degrades to the default answer path,
+    # 055). The per-call ceiling deliberately equals that budget: on the first turn of
+    # 20.11.2026 a 10 s ceiling aborted a cold gateway call (``duration_ms=10198``, empty
+    # ``TimeoutError``) and the turn fell through to the degraded path, while the very next
+    # warm call needed 7.5 s. With one attempt the ceiling cannot multiply, so the only
+    # bound worth having is the one the turn itself enforces.
     timeout_seconds=20,
-    llm_call_timeout_seconds=10.0,
+    llm_call_timeout_seconds=20.0,
     max_retries=1,
     confidence_threshold=0.7,
 )

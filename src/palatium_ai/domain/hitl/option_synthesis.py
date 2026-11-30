@@ -13,7 +13,11 @@ from palatium_ai.domain.content import (
     DocumentMeta,
     ParagraphBlock,
 )
+from palatium_ai.domain.policies.hitl_markup import strip_hitl_markup
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.intent import UnderspecificationKind
@@ -81,6 +85,27 @@ class DiscreteChoiceSynthesisPolicy:
         return plan.required_choice and not plan.choice_actions
 
     @classmethod
+    def usable_actions(cls, actions: Sequence[ActionSpec]) -> tuple[ActionSpec, ...]:
+        """Option actions whose label survives the protocol-markup rule (V1/S4).
+
+        The synthesizer is an LLM: a label is *prose it wrote*, so ``<hitl-*/>`` inside it
+        is our notation, never an option name — the same rule the document boundary
+        applies to ``actions[]``. An option whose whole label was the tag has no name left
+        to show, so it is dropped rather than padded (a blank button fakes a choice), which
+        is exactly what ``gate_document_actions`` does to a document action: the card and
+        the document cannot disagree about how many choices exist (050).
+
+        ``code``-style verbatim exemption does not apply here: an option label is chrome,
+        not data.
+        """
+        cleaned: list[ActionSpec] = []
+        for action in actions:
+            label = strip_hitl_markup(action.label)
+            if label.strip():
+                cleaned.append(action if label == action.label else action.model_copy(update={"label": label}))
+        return tuple(cleaned)
+
+    @classmethod
     def merge_actions_into_document(
         cls,
         document: ContentDocument | None,
@@ -91,20 +116,23 @@ class DiscreteChoiceSynthesisPolicy:
     ) -> ContentDocument:
         """Build/replace document so actions become the exclusive selector."""
         _ = cls
-        clean_actions = tuple(actions[: cls._MAX])
+        # The synthesizer wrote both the labels and the framing: strip our grammar before
+        # either becomes user-visible text (V1/S4). A label that was only the tag leaves no
+        # option to click, and the mint below is the documented refusal for that.
+        clean_actions = tuple(cls.usable_actions(actions)[: cls._MAX])
         if len(clean_actions) < cls._MIN:
             raise ValueError("synthesized actions must have at least 2 options")
 
         if document is None:
             resolved = ReplyLocalePolicy.normalize(locale) or "und"
-            title = framing_text.strip()[:300] if framing_text and framing_text.strip() else None
+            title = strip_hitl_markup(framing_text.strip())[:300] if framing_text and framing_text.strip() else None
             confidence = 0.85
         else:
             resolved = document.locale
-            title = document.title
+            title = strip_hitl_markup(document.title) if document.title else None
             confidence = document.meta.confidence
 
-        text = (framing_text or "").strip() or (document.title if document and document.title else "…")
+        text = strip_hitl_markup((framing_text or "").strip()) or title or "…"
         # Keep light framing only — cards own the selector.
         framing_blocks = (ParagraphBlock(type="paragraph", text=text[:2000]),)
         meta = DocumentMeta(

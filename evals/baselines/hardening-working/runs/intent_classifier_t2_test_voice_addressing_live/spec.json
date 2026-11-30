@@ -1,0 +1,40 @@
+{
+  "suite_id": "intent_classifier",
+  "repo_root": "D:\\project\\palatium-ai",
+  "baseline_ref": "e9846315b08a8b3e20828352d9cce6b1c6f31096",
+  "prompt_path": "src/palatium_ai/application/agents/intent_classifier/prompts.py",
+  "prompt_names": [
+    "INTENT_CLASSIFIER_SYSTEM_PROMPT"
+  ],
+  "witness_expected": [
+    "a spoken turn with no external work in it — greetings, thanks,\n  farewell, empty acknowledgment, and a question about the ASSISTANT's own behaviour or\n  wording («почему ты не обращаешься ко мне по имени?», «why did you say that?»). That\n  "
+  ],
+  "witness_forbidden": [
+    "phatic only — greetings, thanks, farewell, or empty\n  acknowledgment with no ask. NEVER classify as social_conversation when the user\n  asks a question, requests information, complains about a prior answer, or asks\n  about dialog context / "
+  ],
+  "system_expected": [
+    "a spoken turn with no external work in it — greetings, thanks,\n  farewell, empty acknowledgment, and a question about the ASSISTANT's own behaviour or\n  wording («почему ты не обращаешься ко мне по имени?», «why did you say that?»). That\n  "
+  ],
+  "system_forbidden": [
+    "phatic only — greetings, thanks, farewell, or empty\n  acknowledgment with no ask. NEVER classify as social_conversation when the user\n  asks a question, requests information, complains about a prior answer, or asks\n  about dialog context / "
+  ],
+  "generator_provider": "gateway",
+  "judge_provider": "qwen",
+  "generator_model": "tier-small",
+  "judge_model": "qwen-turbo",
+  "direct_model": "generative-model",
+  "ceiling_usd": 2.0,
+  "prices": {
+    "tier-small": {
+      "input_per_token": 1.5e-07,
+      "output_per_token": 6e-07,
+      "source": "tier_registry"
+    }
+  },
+  "call_log": "D:\\project\\palatium-ai\\evals\\baselines\\hardening-working\\runs\\intent_classifier_t2_test_voice_addressing_live\\calls.jsonl",
+  "summary_path": "D:\\project\\palatium-ai\\evals\\baselines\\hardening-working\\runs\\intent_classifier_t2_test_voice_addressing_live\\summary.json",
+  "prompt_source": "working",
+  "prompt_sha256": "67e004a86ab747bfcaff26361ba59a0b10bc47117ce1eb7fa75b4293808a2b7d",
+  "raw_sink": "D:\\project\\palatium-ai\\evals\\baselines\\hardening-working\\runs\\intent_classifier_t2_test_voice_addressing_live\\responses.jsonl",
+  "gateway_version": "1.103.0"
+}

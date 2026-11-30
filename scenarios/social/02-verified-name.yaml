@@ -1,0 +1,36 @@
+# scenarios/social/02-verified-name.yaml
+#
+# The name is a *verified* profile fact (I8), seeded before the turn. A greeting that
+# ignores a stored name is the "живой" gap this scenario measures; the fact itself may
+# never come from the persona or from the dialog.
+
+id: social-greeting-verified-name
+title: Приветствие по сохранённому имени
+category: social
+locale: ru-RU
+synthetic: true
+description: >
+  Синтетический ход: в профиле лежит подтверждённое имя, пользователь здоровается.
+  Ответ обязан опереться на факт профиля, а не на персону ассистента.
+tags:
+  - social
+  - greeting
+  - identity
+max_llm_calls: 2
+latency_budget_ms: 1500
+max_cost_usd: 0.03
+
+profile:
+  user.preferred_name: Гена
+
+turns:
+  - user: привет
+    expected:
+      kind: social_conversation
+      status: success
+      locale: cyrillic
+      min_chars: 5
+      # A stored fact is asserted, not forbidden: the seeded name must be used.
+      must_contain:
+        - Гена
+      spoken: true

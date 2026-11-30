@@ -1,0 +1,319 @@
+# Единый план-инструкция для Cursor
+
+Положи как `.cursor/rules/085-meetings.mdc` (номер свободен после `084-frontend-quality`). Один файл = один источник правды по подсистеме «Встречи»: и фронт, и бэкенд-контракты, и швы. Дубли существующих правил не создаёт — ссылается на них (канон 050).
+
+```mdc
+---
+description: Подсистема «Встречи» (AI Note Taker): контракты, дизайн-привязка, поэтапный план F0–F4, швы репо, гейты
+globs:
+  - "web/src/**/*.{ts,tsx,css}"
+  - "web/tests/**/*.{ts,tsx}"
+  - "web/e2e/**/*.ts"
+  - "web/vite.config.ts"
+  - "src/palatium_ai/**/meetings/**/*.py"
+  - "src/palatium_ai/presentation/api/routers/meetings.py"
+  - "alembic/versions/*meetings*.py"
+  - "docs/meetings/**/*.md"
+alwaysApply: false
+---
+
+# 085 · Встречи (Palatium AI Note Taker)
+
+Владелец темы «встречи: аудио → доказательный протокол → РКК в Канцлер НЕКСТ».
+Стиль и сложность — **015**; запреты — таблица **050**; cleanup/производительность — **080**;
+пирамида тестов и моки — **075**; секреты/токены/host-граница — **020**; качество фронта — **084**;
+ответная конституция — **000**; встраивание — `@palatium/contract` + план `web-embed-assistant` (**005**).
+Здесь только то, что специфично для встреч. Дублей не создаём.
+
+Источники правды: `docs/meetings/plan.md` (бэкенд-спека), `docs/meetings/seams.md` (факты репо),
+этот файл (фронт + дельты). При конфликте **seams.md побеждает plan.md**, репо побеждает оба.
+
+---
+
+## 1. Жёсткие дельты: что план говорит ≠ что делать
+
+Решения по швам от 2026-11-19 обязательны. Cursor не «чинит» их обратно.
+
+| План говорит | Факт репо | Делаем |
+|---|---|---|
+| Redis Streams для job | канон `memory.ops` — Postgres-очередь `SKIP LOCKED` | `meetings.jobs` по канону `infrastructure/memory/memory_op_queue.py` |
+| `leased_by` + fencing + `LeaseLostError` | в `memory.ops` колонки нет, `complete()` без проверки владельца | **без fencing**, at-least-once; идемпотентность = `UNIQUE(meeting_id, seq)` + upsert; `LeaseLostError` не вводим |
+| `mcp-meetings` сервер, `sub` из bearer | Host минтит JWT с `sub="palatium-host"`; канон FastMCP 4.1.3 — `get_access_token()` | **вынесено из scope** до отдельного ADR; фазы 0–2 не блокируются |
+| `blob_store.put(key, audio)` | порта нет | `write_bytes(key, data, content_type=…)`; размер/тип — `stat` |
+| `build_session_factory(settings)`, `db.database` | `create_session_factory(settings) -> (engine, sessionmaker)`; поле `db.db` | переиспользовать фабрику репо, `settings.db.db` |
+| `response_format="json_object"` как фолбек | `Literal["text","json_schema"]`, `json_object` запрещён (I9) | только `json_schema`; при `StructuredOutputUnsupportedError` — repair-цикл внутри схемы или honest refusal |
+| `call_tool(server_name=…, tool_name=…, arguments=…)` | `call_tool(server_name, MCPToolCall(name, arguments))`; результат в `content[0]["text"]`; unpinned → `UnpinnedMcpToolError` | каноническая сигнатура + pin-записи схем для новых тулов |
+| `vector(N)` «как в knowledge» | реестр схем закрыт: `knowledge`=1536+HNSW, `memory`=4096 **без** HNSW | размерность — решение из seams (открыто); до решения RAG-миграцию не пишем |
+| approve карточки «напрямую, минуя facade» | HTTP-клик идёт через `hitl_respond_facade`; неизвестный префикс `task_id` → resume несуществующего графа | зарегистрировать префикс `dispatch-` в `_OFF_GRAPH_TOOL_PREFIXES` + `_pending_mutation_service`, **или** отдельный purpose/роут |
+| карточка с `thread_id` встречи | `POST /hitl/{id}/respond` требует существующую сессию принципала | при минте — `ensure_session_for_principal(thread_id)` |
+| статусы `expired`, `resolved_action_id` | `expired` не пишется; `risk>0.5` → `escalated`, иначе `auto_rejected`; `escalated` → `dead_letter` | `resolved+approve`→pending; `auto_rejected|dead_letter`→cancelled; `escalated`→ждать менеджера (не отменять) |
+| `risk_score=0.85` без org | `side_effect="write"` или `risk>0.5` → `org_id` обязателен; `risk>=0.7` → step-up | требовать `principal.org_id` до минта; step-up описывать явно |
+| «девять env-шаблонов» | контракт — `env/*.example` (5 трекаемых) | новые ключи — в **пять** шаблонов (`test_env_template_parity.py`) |
+| префикс `/api/v1/meetings` | все роутеры `/api/<domain>` | `/api/meetings`; во фронте — одна константа `MEETINGS_BASE` |
+| ASR-стек в основном образе | в `pyproject`/`uv.lock` нет torch/whisper/silero/gigaam/pyannote | отдельный extra + `deploy/meetings/Dockerfile`, модели запекаются, lock пересобирается |
+| кап загрузки из `app.state` | канон attachments — `service.max_upload_bytes` | лимит из `MeetingIntakeService` |
+| новое поле в `AppResources` | frozen dataclass, дефолты после обязательных | `meeting_service: … = None` **в конец** |
+| приватный `_store` в presentation | канон `get_app_resources` | только методы сервиса |
+
+Открытые швы (не угадывать, спрашивать/помечать `SEAM`): путь dispatch-approval, RAG-размерность,
+`MCPRegistry` bind для СЭД, имя multipart-поля Канцлер, `{taskId}` в `task-project/batch`.
+
+---
+
+## 2. Контракты фронта (граница API — parse, не `as`)
+
+Статусы: `awaiting_upload | uploaded | transcribing | transcribed | extracting | minutes_ready | approved | quarantined | failed`.
+`isProcessing = uploaded|transcribing|extracting`; `isReady = transcribed|minutes_ready|approved`; `isFailed = failed|quarantined`.
+
+| Эндпоинт | Код | Поведение фронта |
+|---|---|---|
+| `POST /api/meetings` (multipart `file`+`meta`) | 202 / 200 | 200 = дубликат по sha → тост «уже загружена», переход в карточку |
+| | 413 / 415 / 422 | человекочитаемая причина + действие; retry не автоматический |
+| `GET /api/meetings/{id}` | 200 | источник статуса для polling |
+| `GET /api/meetings/{id}/transcript` | 200 / 409 | 409 → `null`, карточка показывает таймлайн |
+| `GET /api/meetings/?limit&offset` | 200 / **404** | **ШОВ**: списка в бэкенде нет; 404 → `[]` (канон `listProjects`) |
+| `GET/POST/PATCH …/templates`, `POST …/{id}/reports`, `GET …/audio`, `GET …/search` | — | **ШОВ**: нужны от бэка; до появления — MSW-контракт + скрытый флагом UI |
+
+`MeetingMinutes v2`: `schema_version:2`, `summary`, `topics[]`, `decisions[]`, `action_items[]`,
+`open_questions[]`, `not_discussed[]`, `confidence`, `injection_suspect`.
+`Citation = {seqs:number[], t_start_ms, t_end_ms, quote:string|null}`.
+`GroundedItem = {text, status:'proposed'|'confirmed', citation, attribution_confidence:number|null, low_confidence:boolean}`.
+`ActionItem += owner_hint, owner_confirmed, due_hint, proposer_speaker, confidence`; `Decision += rationale, decided_by`.
+`TranscriptSegment = {seq, speaker_label, t_start_ms, t_end_ms, text, attribution_confidence, low_confidence, words?[]}`.
+`requires_review` + `review_reasons[]` (`grounding_issues`, `attribution_unverified`, `low_confidence`, `injection_suspect`, `summary_missing`, `unconfirmed_items`, `partial_transcript`).
+
+Правило: **`confirmed` ставит критик бэка**. Фронт никогда не выставляет `confirmed` сам; кнопка
+«Подтвердить» активна только при чистом grounding, иначе `disabled` + tooltip с причиной.
+
+---
+
+## 3. Дизайн-привязка (не изобретать UI)
+
+Скриншоты продукта = канон. Переиспользуем существующее:
+
+| Новый экран | Клон паттерна | Классы/компоненты |
+|---|---|---|
+| Архив встреч | `ScheduledTasksPage` | `task-page`, `task-header__title/subtitle`, `task-create-group/main/arrow/menu`, `task-empty__copy/link` |
+| Карточка встречи | `ProjectWorkspacePage` | шапка (иконка+название+✎+···), правый рельс карточек, композер снизу |
+| Диалоги | `KimiDialog` | props: `open,title,description?,closeLabel,onClose,footer,children`; `data-autofocus` |
+| Меню «Создать ⌄», kebab | `KimiMenu` (`ui/KimiDropdown`) | `label,align,triggerClassName,menuClassName,trigger`, дети `role="menuitem"` |
+| Отчёт/цитаты/консоль | `BlockRenderer`, `CitationSources`, `SourcePanel`, `SideConsoleResizer` | тип источника `meeting_segment` |
+| HITL РКК | `HitlCards` | без своего диалога подтверждения |
+| Превью файла / стрим / прогресс | `FilePreviewPane`, `StreamMarkdownPreview`, `ThinkingIndicator` | pdfjs уже в зависимостях |
+| Тосты / анонсы | `react-hot-toast`, `LiveAnnouncer` | — |
+| Композер встречи | `Composer` + `ComposerModePills` + `ProductChips` + `SlashPalette` | «/» = рецепты |
+
+Правила дизайна:
+- Primary — **чёрная** кнопка (`kimi-btn--primary` / `task-create-main`), не «+ Новая встреча».
+- Empty-state: line-art + серый текст + **синие ссылки-действия** («Загрузить файл или Создать в чате»).
+- Задачи — **список с группами-статусами**, не канбан.
+- Split-view — **по клику на цитату** (консоль замещает рельс), не по умолчанию.
+- Глобальный TopBar не меняем: действия в шапке страницы (`FULL_PAGE_VIEWS` даёт `bare`).
+- Текст человека — `--text`; добавления ИИ — `--text-muted` + бейдж ✨ (контраст ≥ 4.5:1, состояние не только цветом).
+- Все цвета — токены `tokens.css`; новые только семантические (`--text-ai`, `--badge-review`). Hex в компонентах запрещён (`check:kimi-hex`).
+- Все строки — `t('meetings.*')` в **ru и en** (`MessageKey` типизирован, пропуск = ошибка компиляции).
+- Даты/числа — `formatDateTime`/`formatNumber` из `i18n`, не `toLocaleString` на месте.
+
+---
+
+## 4. Дерево файлов (создавать по фазам, не всё сразу)
+
+```
+web/src/
+  types/meetings.ts                 # контракты + parse* + чистые хелперы (timecode/vtt/srt/md)
+  api/client.ts                     # + секция Meetings (fetchWithAuth приватный → функции ЗДЕСЬ)
+  runtime/meetingsStore.ts          # module-store + useSyncExternalStore (канон runtime/store.ts)
+  lib/shellView.ts                  # + 'meetings' в union/SHELL_VIEWS + meetingIdFromHash/hashForMeeting
+  components/meetings/
+    meetingsIcons.tsx               # штрих-иконки, без новых зависимостей
+    MeetingsPage.tsx                # lazy-entry: archive ⇄ card, hash-sync
+    MeetingsArchive.tsx  MeetingCard.tsx  MeetingTimeline.tsx  MeetingWizard.tsx
+    TranscriptView.tsx              # F0: сегменты+поиск+экспорт; F1: words+главы+rename
+    AudioPlayerBar.tsx  useWordSync.ts  useVirtualList.ts        # F1
+    ReportView.tsx  GroundedItem.tsx  NotesBlock.tsx              # F1
+    ReportsGallery.tsx  RunReportDialog.tsx  MeetingAskComposer.tsx # F1
+    TasksList.tsx  RkkPanel.tsx  RkkTimeline.tsx  ProvenanceView.tsx # F2
+    TemplateStudio.tsx  LiveCaptureBar.tsx                        # F3
+    meetings.css                    # только токены; импорт из MeetingsPage
+packages/contract/                  # + события meetings:* и валидаторы (CEM regen)
+tests/unit/meetings*.test.ts(x)  tests/integration/meetings*.test.ts  e2e/meetings.spec.ts
+```
+
+Запрещено: single-file HTML-прототип в репо, второй линтер/форматтер, новые npm-зависимости
+(виртуализация/word-sync/diff — свои хуки), `any`/`as` на границах, `console.log` в `src/`.
+Прототип `Pasted_Text_*.txt` — **выбрасываемый референс UX**, не коммитится; переносим в React-канон.
+
+---
+
+## 5. Интеграционные патчи (точки вставки проверены)
+
+**`lib/shellView.ts`**: `'meetings'` в `ShellView` и `SHELL_VIEWS`; в `shellViewFromHash` до
+`isShellView(path)` — `if (path === 'meetings' || path.startsWith('meetings/')) return 'meetings'`;
+рядом с `projectIdFromHash` — `meetingIdFromHash`, `hashForMeeting`.
+
+**`components/HistorySidebar.tsx`**: `NavItem` += `count?: number`; в `DEFAULT_SIDEBAR_ORDER`
+после `'docs'` вставить `'meetings'` (LEGACY_* не трогать — миграция сама добавит);
+`navItems` += `{ id:'meetings', label:t('nav.meetings'), icon:MeetingsNavIcon, view:'meetings', count }`;
+`count` из `meetingsAttentionCount(useMeetings().list)`; рендер числового пилюля в **обоих**
+рендерах rail-item (pinned и overflow) рядом с `item.badge`. `FIXED_RAIL_IDS` не менять.
+
+**`components/ChatShell.tsx`**: lazy рядом со `ScheduledTasksPage`:
+`const MeetingsPage = lazy(async () => ({ default: (await import('./meetings/MeetingsPage')).MeetingsPage }))`;
+`FULL_PAGE_VIEWS` += `'meetings'`; в `.shell-main` рядом с веткой `scheduled` —
+`{shellView === 'meetings' ? <Suspense fallback={<div className="market-page__loading" aria-busy="true"/>}><MeetingsPage userId={userId} orgId={orgId} onCompose={composeFromPage}/></Suspense> : null}`.
+
+**`vite.config.ts`**: Vite 8 / Rolldown — **`rolldownOptions.output.codeSplitting.groups`**, не `manualChunks`.
+Группа `{ name:'meetings', test:/[/]src[/]components[/]meetings[/]/ }`.
+
+**`i18n/messages.ts`**: блок `meetings.*` + `nav.meetings` в `ru` и `en` (одинаковый набор ключей).
+
+**`tokens.css`**: только семантические добавки; `:root`/`:host` и dark-ветка обе.
+
+---
+
+## 6. Состояние и потоки
+
+- Store — module-state + `listeners` + стабильный `snapshot` + `useSyncExternalStore` (канон `runtime/store.ts`).
+  Выводимое **вычисляем**, не храним (бейдж, активная глава, активное слово).
+- Время плеера **не в store** на каждый кадр: `useWordSync` = `rAF` + бинарный поиск по `words[].t_start_ms`,
+  подсветка через класс на конкретном `span` (ref-map), в store — только `playing` и seek-команды.
+- Polling: `GET /meetings/{id}`, backoff 2→5→10 s (cap 30), `AbortController` в cleanup,
+  пауза при `document.hidden`, немедленный refresh при возврате, стоп на терминальном статусе.
+  Транспорт изолирован (`JobFeed`), SSE — замена одной строки. Повтор статуса идемпотентен (at-least-once бэка).
+- Оптимистично — только локальное (rename спикера с откатом). `approve`/`dispatch` — никогда.
+- Правки протокола — локальный draft в `ReportView`, сохранение явной кнопкой → новая версия бэка.
+- Токен/trace — память модуля (020). Транскрипты в storage не кладём.
+- Транскрипт и ответы ИИ — недоверенный контент: `react-markdown` без `rehype-raw`, ссылки `http(s)`+`noopener`,
+  кнопки действий строятся **из типизированных полей**, не из текста ответа.
+
+---
+
+## 7. Фазы: задачи и Definition of Done
+
+### F0 — вертикальный срез (с бэк-Фазой 0)
+- [ ] `types/meetings.ts`: `parseMeeting/parseMeetingList/parseTranscript` (поле за полем, `MeetingContractError`), `formatTimecode/buildVtt/buildSrt/buildMarkdown`, `isProcessing/isReady/isFailed`
+- [ ] секция Meetings в `client.ts`: `listMeetings` (404→[]), `getMeeting`, `createMeeting` (FormData, `rawBody:true`, retries=0, 202/200), `getTranscript` (409→null)
+- [ ] `meetingsStore.ts` + `meetingsAttentionCount` + `resetMeetingsStore` (тест-хелпер)
+- [ ] патчи §5 (shellView, HistorySidebar, ChatShell, vite, i18n, tokens)
+- [ ] `MeetingsArchive` (клон ScheduledTasks: «Создать ⌄», empty-state, поиск, фильтры-чипы)
+- [ ] `MeetingWizard` (KimiDialog, 3 шага: файл → **consent-gate** → данные; кап 100 MiB клиент + сервер истина)
+- [ ] `MeetingCard` (шапка, правый рельс Реквизиты/Согласие/Шаблон, `MeetingTimeline`, polling с cleanup)
+- [ ] `TranscriptView` (сегменты, спикер-метки, таймкоды, локальный поиск, экспорт MD/VTT/SRT)
+- [ ] тесты §8 + `e2e/meetings.spec.ts` (axe)
+
+**DoD F0**: часовой файл → транскрипт с таймкодами; дубликат → тост; consent-gate не пропустить;
+`npm run verify` зелёный; axe зелёный; основной бандл не вырос; `build:widget` бюджет 224 KiB не пробит.
+**Не в F0**: плеер/word-sync, протокол/отчёты, per-participant ledger, rename/delete встречи, meta-PATCH.
+
+### F1 — доказательный протокол (с бэк-Фазой 1)
+- [ ] `ReportView` + `GroundedItem`: секции Решения → Задачи → Открытые вопросы → Резюме; чип цитаты `«…» ▶ mm:ss`
+- [ ] per-item «цитата или отказ»: `proposed` + причина из `review_reasons`; Confirm disabled с tooltip
+- [ ] `NotesBlock`: `notes_raw` (чёрный) + AI-добавления (серый+✨) + «Дополнить из транскрипта»
+- [ ] правки → `PATCH /minutes` (новая версия, diff, `edit_ratio` в телеметрию); `POST /minutes/approve` c confirm-диалогом (гейты: все согласия + summary)
+- [ ] `AudioPlayerBar` + `useWordSync`: play/pause/±5s/скорость, маркеры тем из `topics[].citation`, seek по клику цитаты, «follow»
+- [ ] `TranscriptView` F1: пословная подсветка, главы (липкие), rename-спикера overlay (`PATCH /speakers`), `low_confidence`-бейджи, partial-баннер
+- [ ] `ReportsGallery` (системные шаблоны из API) + `RunReportDialog` (переменные с автозаполнением из меты, required-валидация)
+- [ ] `MeetingAskComposer`: свободный промпт + «/» рецепты через `SlashPalette`, ответ стримом с цитатами
+- [ ] `useVirtualList` для транскрипта (час ≈ 1500+ сегментов)
+
+**DoD F1**: сквозной upload → черновик → ревью → approve; `confirmed` без валидной цитаты недостижим;
+клик цитаты = скролл+seek; MSW-сценарии grounding; `edit_ratio` уходит в телеметрию.
+
+### F2 — интеграции и governance (с бэк-Фазой 2 / S4)
+- [ ] `TasksList` (группы proposed/confirmed/dispatched, owner-picker из кандидатов СЭД, due-picker, drag-приоритет)
+- [ ] `RkkPanel`: missing-чеклист → `PreparedRkk` предпросмотр (реквизиты, гриф, dup-check, `content_hash`) → `HitlCards` (+step-up при risk ≥ 0.7) → `RkkTimeline` по `dispatch_step`
+- [ ] серверный поиск архива + ⌘K-палитра (расширить `SlashPalette`), результаты = сниппет+таймкод
+- [ ] «Спросить все встречи» — через **существующий чат** (Researcher + RAG), не второй граф
+- [ ] `ProvenanceView` (трасса пункта → сегмент/слова → аудио; в `no_audio` — плашка об обрыве трассы)
+- [ ] настройки приватности: retention-храповик (только ужесточение), sensitivity, consent-ledger, удаление с сертификатом
+- [ ] экспорт DOCX (бэк-рендер), события `@palatium/contract` + CEM regen
+
+**DoD F2**: встреча → утверждённый протокол → РКК ПР-XXXX в **тестовом** Канцлер → вопрос в чате возвращает решение с цитатой.
+
+### F3 — исследование, студия, Live (с бэк-S3/S6)
+- [ ] `research_interview` полностью: positives/negatives с цитатами, Q&A-аккордеон, quote-library, рекомендации → «В задачи»
+- [ ] `TemplateStudio`: CRUD + версии + drag-секции + locked-правила + «Тест на примере» + публикация (RBAC)
+- [ ] `LiveCaptureBar`: 2 дорожки (`getUserMedia`+`getDisplayMedia`), consent-gate, **видимый индикатор записи** даже при свёрнутой панели, rolling notes, «что я пропустил»
+- [ ] partial-recovery UI (повтор нераспознанных окон)
+
+**DoD F3**: живые заметки ≤ 2 с; пользовательский шаблон опубликован и запущен; kill sidecar → partial-баннер, встреча не потеряна.
+
+### F4 — аналитика
+Мульти-митинговые отчёты, шаринг quote-библиотек, командные папки. Скоуп уточняется после пилота.
+
+---
+
+## 8. Тесты (пирамида 075/084, MSW на сети)
+
+| Слой | Обязательные кейсы |
+|---|---|
+| Unit | parse* (битый payload → `MeetingContractError`, неизвестный статус не кастится); `formatTimecode`; `buildVtt/Srt`; `activeWordAt` (границы); переменные шаблона (required/автозаполнение); consent-логика кнопки |
+| Component (RTL) | `GroundedItem`: proposed+`quote_mismatch` → Confirm disabled с причиной; клик цитаты → `onSeek(t)`; чёрный/серый рендер; wizard шаг-2 блокирует без согласия; `RkkPanel`: missing → кнопка неактивна |
+| Integration (MSW) | upload 202/200-дубликат/413/415; list 404→[]; transcript 409→null; polling до `minutes_ready` (**реальный backoff, без fake-timers**); approve 409 при неверном статусе; search debounce+abort |
+| E2E (Playwright+axe) | upload → таймлайн → отчёт → правка → approve → РКК-превью → HITL → timeline; клавиатурный проход; фокус не теряется при сворачивании панели; axe на каждом экране; сценарий «аудио удалено (TTL)» |
+
+Канон тест-сетапа: `tests/setup.ts` поднимает `server` из `tests/msw.ts` с `onUnhandledFrame:'error'`;
+`globals:false` → явные импорты из `vitest`; auth в тестах — `setRuntimeMode('host')` + `setAuthToken('test-token')`
+(иначе dev-mint уйдёт в сеть и уронит тест). Незамоканный запрос = падение. Тест под «зелёный» не правим.
+
+---
+
+## 9. Гейты и метрики
+
+Локально и в CI — `npm run verify`; CI-джоба `frontend` дополнительно CEM, сборку, SRI, Playwright.
+Бюджет: основной виджет **224 KiB gzip** не трогаем; meetings-чанк бюджетируем отдельно в `widget-release.mjs`.
+Перф: lazy-чанк, виртуализация, `rAF` без ререндера дерева, один `<audio>` на карточку, INP < 200 мс на клик цитаты.
+A11y: tablist/tabpanel, фокус-ловушки, плеер клавиатурный (Space/J/L), `aria-label` на таймкодах,
+`prefers-reduced-motion` (индикатор записи → статичный бейдж), `LiveAnnouncer` на смену статуса.
+
+Продуктовые метрики (фронт поставляет): `human_edit_ratio` (north star), `catch_rate`, time-to-review,
+доля кликов по цитатам, funnel upload→approved→dispatched, INP/p95 открытия карточки.
+Пилот и gate-критерии — `docs/meetings/pilot.md`: Gate 1 (прод без регистрации), Gate 2 (регистрация),
+STOP при ложной атрибуции в `confirmed`, дубле РКК, регистрации без карты, содержимом в трассах, потере встречи.
+
+---
+
+## 10. Что нужно от бэкенда (помечать `SEAM`, не выдумывать)
+
+1. `GET /api/meetings` — список с фильтрами/пагинацией.
+2. `GET/POST/PATCH /api/meetings/templates` (+ `POST …/{id}/test`).
+3. `POST /api/meetings/{id}/reports {template_id, version, context}` + `GET …/reports/{rid}` (job kind `run_report`).
+4. `GET /api/meetings/{id}/audio` — presigned GET для плеера.
+5. `GET /api/meetings/search?q=&filters=` — REST-фасад гибридного поиска.
+6. `PATCH /meta`, `PATCH /notes`, `PATCH /speakers`, `PATCH /owners`, `DELETE /{id}` (сертификат).
+7. (F3) `GET /api/meetings/{id}/events` — SSE; до этого polling.
+
+Главы = производное `topics[].citation`, отдельный эндпоинт не нужен.
+
+---
+
+## 11. Анти-паттерны (запрещено)
+
+- Модалка на весь инструмент; «простыня markdown» вместо структурированных блоков.
+- Авто-подстановка имён спикеров/исполнителей без подтверждения человека; voiceprints и emotion-аналитика сотрудников.
+- Свободный промпт, переопределяющий системные правила; исполнение инструкций из текста транскрипта.
+- Авто-регистрация в СЭД / авто-отправка без HITL-карты; `confirmed` без валидной цитаты.
+- Ослабление retention-режима; хранение аудио вечно; содержимое встречи в логах/трассах.
+- Второй чат/граф для кросс-митинговых вопросов; свои боты для Zoom/Teams/Meet.
+- Канбан задач, глобальный TopBar под встречи, hex в компонентах, строки мимо `t()`.
+- Single-file HTML в репо; новые зависимости под виртуализацию/word-sync; `manualChunks` в Vite 8.
+- Возврат fencing/`leased_by`/`json_object`/`blob.put`/`db.database`/`/api/v1` — см. §1.
+
+---
+
+## 12. Порядок PR и чек-лист коммита
+
+PR-порядок F0: (1) types+parse+MSW-фикстуры → (2) client+store → (3) shellView+сайлбар+lazy-роут →
+(4) Archive → (5) Wizard+consent → (6) Timeline+polling → (7) TranscriptView → (8) тесты+axe+бюджет.
+Дальше по фазам §7, каждый PR — зелёный `npm run verify`.
+
+Перед коммитом:
+- [ ] `npm run verify` (typecheck + lint 0 warnings + prettier + vitest) зелёный
+- [ ] `npm run test:e2e` / `test:a11y` зелёные; `cem:check` без дрейфа (если менялся контракт)
+- [ ] `build:widget` / `verify:widget` — бюджет и SRI в порядке
+- [ ] новые строки в **ru и en**; новые цвета — токены; новые события — в `@palatium/contract`
+- [ ] эффекты возвращают cleanup; `key` стабильные; нет `any`/`as` на границах и `console.log` в `src/`
+- [ ] бэкенд-правки: `ruff` + `mypy --strict` + `pytest`, миграция up/down, env-parity (5 шаблонов)
+- [ ] швы помечены `SEAM` с файлом для сверки, не заглушены выдуманными сигнатурами
+```
+делай F0 по правилу 085

@@ -18,6 +18,7 @@ from palatium_ai.application.agents.evals.judge_client import (
     resolve_judge_provider,
 )
 from palatium_ai.application.agents.evals.judge_prompts import JUDGE_SYSTEM_PROMPT
+from palatium_ai.application.agents.evals.schema import JudgeVerdictWire
 from palatium_ai.domain.agents.evals import GradeResult, failed, passed
 from palatium_ai.domain.llm.json_codec import loads_llm_json
 from palatium_ai.domain.llm.models import ChatMessage
@@ -111,7 +112,8 @@ class LlmJudgeGrader:
                 messages,
                 model=resolve_judge_model(),
                 temperature=0.0,
-                response_format="json_object",
+                response_format="json_schema",
+                response_model=JudgeVerdictWire,
             )
             payload = loads_llm_json(completion.content)
         except Exception as exc:  # noqa: BLE001  # eval judge degrades to a scored failure (075)

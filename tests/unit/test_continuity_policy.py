@@ -13,6 +13,7 @@ from palatium_ai.domain.memory.contextualizer import ContextualizerOutput
 from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
 from palatium_ai.domain.policies import ContinuityPolicy
 from palatium_ai.domain.policies.continuity import EffectiveRoutingIntent
+from palatium_ai.domain.policies.types import GroundingMode
 
 
 def _worker_prior(effective: EffectiveRoutingIntent) -> str | None:
@@ -115,7 +116,7 @@ def test_answer_trusts_capability_discovery() -> None:
 
 
 def test_answer_without_refers_to_prior_trusts_intent() -> None:
-    """answer without refers_to_prior is not a continuity override."""
+    """Answer without refers_to_prior is not a continuity override."""
     dialog = _dialog_with_prior()
     ctx = ContextualizerOutput(
         rewritten_query="как дела",
@@ -1647,3 +1648,67 @@ def test_thread_file_keeps_required_grounding_with_trusted_prior() -> None:
     )
     assert effective.file_reference == "thread_file"
     assert effective.grounding == "required"
+
+
+def _attachment_intent(*, grounding: GroundingMode, caps: tuple[str, ...] = ("draft",)) -> IntentClassifierOutput:
+    return IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=False,
+        grounding=grounding,
+        grounding_reason="draft over upload",
+        candidate_capabilities=caps,
+        confidence=0.9,
+        reasoning="write the reply from the file",
+    )
+
+
+def test_upload_draft_clamps_optional_grounding_to_required() -> None:
+    """Owner decision 2026-11-21: a draft over this turn's upload cannot be ungrounded."""
+    effective = ContinuityPolicy.resolve(
+        contextualizer=None,
+        dialog=None,
+        raw_intent=_attachment_intent(grounding="optional"),
+        has_turn_attachments=True,
+        user_text="создай проект ответа на заявление",
+    )
+    assert effective.grounding == "required"
+    assert "attachment clamp" in effective.grounding_reason
+
+
+def test_upload_summary_clamps_none_grounding_to_required() -> None:
+    """``none`` is just as unanchored as ``optional`` — the clamp only raises."""
+    effective = ContinuityPolicy.resolve(
+        contextualizer=None,
+        dialog=None,
+        raw_intent=_attachment_intent(grounding="none", caps=("summarize",)),
+        has_turn_attachments=True,
+        user_text="суммируй заявление",
+    )
+    assert effective.grounding == "required"
+    assert "attachment clamp" in effective.grounding_reason
+
+
+def test_draft_without_upload_keeps_optional_grounding() -> None:
+    """No fence on the turn → nothing to anchor to; Intent's grounding is untouched."""
+    effective = ContinuityPolicy.resolve(
+        contextualizer=None,
+        dialog=None,
+        raw_intent=_attachment_intent(grounding="optional"),
+        has_turn_attachments=False,
+        user_text="создай проект ответа",
+    )
+    assert effective.grounding == "optional"
+    assert "attachment clamp" not in effective.grounding_reason
+
+
+def test_upload_without_evidence_capability_keeps_grounding() -> None:
+    """Only draft/summarize own the upload's prose; other caps are not clamped."""
+    effective = ContinuityPolicy.resolve(
+        contextualizer=None,
+        dialog=None,
+        raw_intent=_attachment_intent(grounding="optional", caps=("extract",)),
+        has_turn_attachments=True,
+        user_text="вытащи реквизиты",
+    )
+    assert effective.grounding == "optional"
+    assert "attachment clamp" not in effective.grounding_reason

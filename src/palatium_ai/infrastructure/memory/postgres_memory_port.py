@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from sqlalchemy import Float, case, cast, delete, func, or_, select, update
+from sqlalchemy import DateTime, Float, Text, and_, case, cast, delete, func, literal_column, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from palatium_ai.core.observability.error_report import error_code_for
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.types.coerce import coerce_float
 from palatium_ai.core.types.embeddings import assert_vector_dim
@@ -23,7 +24,13 @@ from palatium_ai.core.types.retrieval import DEFAULT_RRF_K, HybridFusion
 from palatium_ai.domain.memory.pii import mask_memory_value
 from palatium_ai.domain.memory.promotion import DEFAULT_PROMOTE_CLAIM_SECONDS, PromotionCandidate
 from palatium_ai.domain.memory.scoring import merge_hybrid_memory_hits, rank_by_search_importance
-from palatium_ai.domain.memory.types import MemoryType, resolve_memory_trust
+from palatium_ai.domain.memory.types import (
+    MEMORY_EXPLICIT_WRITE_KEY,
+    MEMORY_TRUST_KEY,
+    MEMORY_VERIFIED_ANCHOR_KEY,
+    MemoryType,
+    resolve_memory_trust,
+)
 from palatium_ai.domain.policies.retention import DEFAULT_RETENTION_WINDOWS, RetentionPolicy, RetentionWindows
 from palatium_ai.infrastructure.database.models.memory_entry import MemoryEntryORM
 from palatium_ai.infrastructure.database.rls import set_rls_user_scope
@@ -96,6 +103,72 @@ def _jsonb_text(value_expr: Any) -> Any:
     return func.jsonb_extract_path_text(value_expr, "text")
 
 
+def _jsonb_flag_text(value_expr: Any, key: str) -> Any:
+    """Lower-cased ``value->>key`` with a ``""`` fallback — comparable without NULLs."""
+    return func.lower(func.btrim(func.coalesce(func.jsonb_extract_path_text(value_expr, key), "")))
+
+
+def _jsonb_anchor(value_expr: Any) -> Any:
+    """``value->>'verified_at'`` as timestamptz, or NULL when absent/unreadable.
+
+    The regex guard is deliberate: a hand-edited value must not turn ``put`` into a
+    failing cast (the write would abort the turn). Garbage falls through to
+    ``created_at``, which can only make the ceiling earlier — fail-closed.
+    """
+    raw = func.jsonb_extract_path_text(value_expr, MEMORY_VERIFIED_ANCHOR_KEY)
+    guarded = case((raw.op("~")(r"^\d{4}-\d{2}-\d{2}T"), raw), else_=None)
+    return cast(guarded, DateTime(timezone=True))
+
+
+def _days_interval(days: int) -> Any:
+    """``interval '<n> days'`` without string interpolation of an unchecked value."""
+    return func.make_interval(0, 0, 0, int(days))
+
+
+def _stamp_verified(value_expr: Any, anchor: Any) -> Any:
+    """Stamp ``trust='verified'`` and the period anchor on the stored value."""
+    anchored = func.jsonb_set(
+        value_expr,
+        literal_column("'{verified_at}'"),
+        func.to_jsonb(cast(anchor, Text)),
+        True,
+    )
+    return func.jsonb_set(
+        anchored,
+        literal_column("'{trust}'"),
+        literal_column("to_jsonb('verified'::text)"),
+        True,
+    )
+
+
+def _with_inferred_trust(value_expr: Any) -> Any:
+    """Demote the stored value to ``inferred`` — the ceiling's only visible consequence."""
+    return func.jsonb_set(
+        value_expr,
+        literal_column("'{trust}'"),
+        literal_column("to_jsonb('inferred'::text)"),
+        True,
+    )
+
+
+def _existing_verified_trust() -> Any:
+    """SQL predicate: the row being updated resolves to ``verified`` (ADR 0008).
+
+    Mirrors ``domain.memory.types.resolve_memory_trust`` on the *stored* JSON: a valid
+    stamp wins; without one, a truthy ``explicit_write`` means ``verified``; anything else
+    is ``inferred``. Used by ``put`` to make trust monotone against a plain re-save.
+    """
+    stamped = _jsonb_flag_text(MemoryEntryORM.value, MEMORY_TRUST_KEY)
+    explicit = _jsonb_flag_text(MemoryEntryORM.value, MEMORY_EXPLICIT_WRITE_KEY)
+    return or_(
+        stamped == "verified",
+        and_(
+            ~stamped.in_(("verified", "inferred", "quarantined")),
+            explicit.in_(("true", "1", "yes")),
+        ),
+    )
+
+
 class PostgresMemoryPort:
     """Implements MemoryPort against ``memory.entries`` with user_id scope + hybrid search."""
 
@@ -127,9 +200,16 @@ class PostgresMemoryPort:
           plain re-save would reclassify the row as medium and silently extend PII
           retention — declassification has to be an explicit retention/anonymise action,
           not a side effect of the next write.
+        * ``trust`` is sticky in the safe direction (ADR 0008): a ``verified`` row is never
+          downgraded by a re-save that carries no stamp or ``inferred`` — the write is
+          applied, the provenance is not. Promotion ``inferred → verified`` still needs the
+          explicit axis, and an incoming ``quarantined`` is never washed off. A blocked
+          downgrade is counted (``palatium_memory_trust_downgrade_blocked_total``) rather
+          than raised: raising would let a benign re-save fail the whole turn.
         * for a PII row (before or after the write) the expiry is ``LEAST(old, new)``:
-          a re-save never pushes an existing deadline out. Non-PII rows keep the sliding
-          behaviour — activity legitimately extends medium/episode windows.
+          a re-save never pushes an existing deadline out. A verified row slides with
+          ``GREATEST(old, new)`` — activity extends it, a plain re-save cannot shorten it.
+          An ``inferred`` row keeps the short clock (``LEAST``).
 
         Deliberate consequence: an expired-but-not-yet-swept PII row does not come back to
         life through a re-save (search already hides it past ``expires_at``). A genuinely new
@@ -150,20 +230,47 @@ class PostgresMemoryPort:
         importance = max(0.0, min(1.0, coerce_float(value.get("importance", value.get("confidence", 0.0)))))
         contains_pii = bool(value.get("contains_pii", False))
         trust = resolve_memory_trust(value)
-        written_at = datetime.now(UTC)
+        incoming_verified = trust == "verified"
+        incoming_inferred = trust == "inferred"
+        now = datetime.now(UTC)
         expires_at = RetentionPolicy.memory_expires_at(
             memory_type=memory_type,
             contains_pii=contains_pii,
-            created_at=written_at,
+            created_at=now,
             windows=self._windows,
             trust=trust,
         )
-        # Inferred + PII: re-save must not push the deadline out (ASI-06 O3 / 060.8).
-        short_retention_clock = contains_pii or trust == "inferred"
+        if incoming_verified:
+            # The first write of a verification period starts it, and the row can never be
+            # born past the ceiling. The stamp is overwritten by the conflict branch, which
+            # reads the *existing* anchor: a plain re-save must not restart the year.
+            anchor = RetentionPolicy.verified_anchor(created_at=now, incoming=value, now=now)
+            value = {**value, MEMORY_VERIFIED_ANCHOR_KEY: anchor.isoformat()}
+            expires_at = min(
+                expires_at,
+                RetentionPolicy.verified_ceiling(anchor=anchor, windows=self._windows),
+            )
         embedding: list[float] | None = None
         if self._embeddings is not None and search_blob.strip():
-            vectors = await self._embeddings.embed([search_blob])
+            try:
+                vectors = await self._embeddings.embed([search_blob])
+            except Exception as exc:  # noqa: BLE001  # provider boundary: the write must land, recall degrades to FTS
+                # An unreachable embedding provider does not fail the write: the row is
+                # stored below with ``embedding = NULL`` and ``_search_fts`` still returns
+                # it, so the user's fact is not lost. The trade is silent — recall quality
+                # drops — which is why the failure is counted rather than only logged.
+                # The log carries the class name; the metric carries the closed
+                # ``ErrorCode`` (``str(exc)`` may embed a key or a user quote).
+                logger.warning(
+                    "memory.put.embedding_failed",
+                    error_type=type(exc).__name__,
+                )
+                agent_metrics.record_memory_embedding_failed(stage="put", error_type=error_code_for(exc))
+                vectors = []
             if vectors:
+                # Deliberately outside the ``except``: a wrong dimension is a schema
+                # breach (060), not a provider outage — it must stay loud instead of
+                # silently storing ``NULL`` forever.
                 embedding = vectors[0]
                 assert_vector_dim(schema="memory", vector_len=len(embedding))
 
@@ -191,6 +298,12 @@ class PostgresMemoryPort:
             # semantics); ``least`` ignores NULL, so legacy rows without a deadline take
             # the incoming one.
             pii_after_write = or_(MemoryEntryORM.contains_pii, excluded.contains_pii)
+            # Trust is monotone in one direction only (ADR 0008): a row a human confirmed
+            # never degrades because the next extract re-saved it without a stamp or with
+            # ``inferred``. Promotion still requires the explicit axis — only an incoming
+            # ``verified`` stamps/keeps ``verified``. Quarantine is *not* overridden here:
+            # an incoming quarantine must not be washed off by a verified re-write.
+            existing_verified = _existing_verified_trust()
             # Content identity = the promoted payload (text + kind). Comparing the whole
             # ``value`` would reset the marker on provenance fields that change between
             # extract retries, turning every retry into a fresh graph write.
@@ -198,23 +311,69 @@ class PostgresMemoryPort:
                 _jsonb_text(excluded.value).is_distinct_from(_jsonb_text(MemoryEntryORM.value)),
                 excluded.memory_type.is_distinct_from(MemoryEntryORM.memory_type),
             )
+            strict_expiry = func.least(MemoryEntryORM.expires_at, excluded.expires_at)
+            # Sliding: activity extends the window, but a write can never *shorten* a row
+            # that is (or is becoming) verified — a plain re-save computes a 7-day
+            # ``inferred`` deadline, and GREATEST keeps the longer of the two.
+            sliding_expiry = func.greatest(MemoryEntryORM.expires_at, excluded.expires_at)
+            # --- absolute ceiling of one verification period (ADR 0008 / I22) -----------
+            # The anchor is the *existing* row's ``verified_at`` (falling back to its
+            # ``created_at``). An explicit human confirmation starts a new period; the
+            # anchor stamped into ``excluded.value`` by the insert path is deliberately not
+            # consulted here, otherwise every re-save would restart the year and the cap
+            # would be decorative.
+            anchor_after: Any = case(
+                (
+                    _jsonb_flag_text(excluded.value, MEMORY_EXPLICIT_WRITE_KEY).in_(("true", "1", "yes")),
+                    func.now(),
+                ),
+                (_jsonb_anchor(MemoryEntryORM.value).is_not(None), _jsonb_anchor(MemoryEntryORM.value)),
+                else_=MemoryEntryORM.created_at,
+            )
+            ceiling = anchor_after + _days_interval(self._windows.memory_verified_max_days)
+            past_ceiling = func.now() >= ceiling
+            inferred_expiry = func.now() + _days_interval(self._windows.memory_inferred_days)
+            capped_slide = func.least(sliding_expiry, ceiling)
+            # A verified row survives an inferred re-save only while its period is open.
+            stays_verified = and_(existing_verified, ~past_ceiling)
+            if incoming_inferred:
+                # A verified row holds its stamp and its window; an inferred one keeps the
+                # short clock (PII still wins over both). Past the ceiling the stamp is not
+                # held: the fact continues as a guess for the re-confirmation window.
+                value_after: Any = case(
+                    (stays_verified, _stamp_verified(excluded.value, anchor_after)),
+                    else_=excluded.value,
+                )
+                expires_after: Any = case(
+                    (pii_after_write, strict_expiry),
+                    (stays_verified, capped_slide),
+                    (existing_verified, inferred_expiry),
+                    else_=strict_expiry,
+                )
+            elif incoming_verified:
+                value_after = case(
+                    (past_ceiling, _with_inferred_trust(excluded.value)),
+                    else_=_stamp_verified(excluded.value, anchor_after),
+                )
+                expires_after = case(
+                    (pii_after_write, strict_expiry),
+                    (past_ceiling, inferred_expiry),
+                    else_=capped_slide,
+                )
+            else:
+                # Quarantined (or any future axis): no stickiness, pre-existing clock rules.
+                value_after = excluded.value
+                expires_after = case((pii_after_write, strict_expiry), else_=excluded.expires_at)
             stmt = stmt.on_conflict_do_update(
                 constraint="uq_memory_entries_user_ns_key",
                 set_={
-                    "value": excluded.value,
+                    "value": value_after,
                     "search_text": excluded.search_text,
                     "memory_type": excluded.memory_type,
                     "importance": excluded.importance,
                     "contains_pii": pii_after_write,
                     "embedding": excluded.embedding,
-                    "expires_at": (
-                        func.least(MemoryEntryORM.expires_at, excluded.expires_at)
-                        if short_retention_clock
-                        else case(
-                            (pii_after_write, func.least(MemoryEntryORM.expires_at, excluded.expires_at)),
-                            else_=excluded.expires_at,
-                        )
-                    ),
+                    "expires_at": expires_after,
                     # F5: new content is not promoted yet, even when the row was promoted
                     # before; the claim is dropped too, or a stale claim would block the
                     # re-promote for the rest of its lease.
@@ -228,8 +387,27 @@ class PostgresMemoryPort:
                     ),
                 },
             )
-            await session.execute(stmt)
+            # RETURNING lets the write report the *effective* provenance instead of
+            # guessing: a blocked downgrade is a visible event, not a silent rewrite.
+            stored_value = (await session.execute(stmt.returning(MemoryEntryORM.value))).scalar_one_or_none()
             await session.commit()
+        if incoming_inferred and isinstance(stored_value, dict) and resolve_memory_trust(stored_value) == "verified":
+            agent_metrics.record_memory_trust_downgrade_blocked()
+            logger.info(
+                "memory.trust_downgrade_blocked",
+                namespace=ns,
+                entry_key=key,
+                # Names only: a memory value is user content and stays out of logs (020).
+            )
+        if incoming_verified and isinstance(stored_value, dict) and resolve_memory_trust(stored_value) == "inferred":
+            # The only path that can turn a verified write into ``inferred`` is the ceiling.
+            # The mirror case (an inferred re-save of an already-verified row past the
+            # ceiling) demotes silently: after the write it is byte-identical to a normal
+            # inferred row, so counting it would need a second read. The next explicit
+            # confirmation of that row is counted here, and the row expires on the short
+            # clock if nobody gives one.
+            agent_metrics.record_memory_verified_ceiling()
+            logger.info("memory.verified_ceiling_demoted", namespace=ns, entry_key=key)
 
     async def get(self, *, namespace: tuple[str, ...], key: str) -> dict[str, object] | None:
         """Fetch one item or None (expired rows are invisible)."""

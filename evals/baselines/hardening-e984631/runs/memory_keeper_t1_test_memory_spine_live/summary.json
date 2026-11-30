@@ -1,0 +1,16 @@
+{
+  "suite_id": "memory_keeper",
+  "prompt_source": "ref",
+  "prompt_sha256": "688efab4666d3fa7d19718a1405725a04ef8119838fa5aacb5513db482d58859",
+  "gateway_version": "1.103.0",
+  "calls": 2,
+  "calls_with_expected": 2,
+  "calls_with_forbidden": 0,
+  "expected_present": true,
+  "calls_with_system_expected": 2,
+  "calls_with_system_forbidden": 0,
+  "witness_ok": true,
+  "spent_usd": 0.0004707,
+  "call_count": 2,
+  "blocked_reason": null
+}

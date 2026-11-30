@@ -14,6 +14,7 @@ recoverable; showing a broken answer is not (055).
 
 from __future__ import annotations
 
+import json
 import re
 
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.domain.agents.formatter import FormatterInput
 from palatium_ai.domain.content import ContentDocument
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
+from palatium_ai.domain.policies.untrusted_envelope import UntrustedEnvelopePolicy
 
 logger = get_logger(__name__)
 
@@ -50,6 +52,10 @@ _TRUNCATION_MARKERS = (
 )
 _TRAILING_ELLIPSIS = re.compile(r"[…]\s*$")
 
+#: How far a wire payload may sit from the start of the draft: one short lead-in line
+#: ("here is the result:") is a leak, a brace deep inside prose is the prose itself.
+_MAX_JSON_LEAD_IN_CHARS = 120
+
 RenderReason = Literal[
     "rendered",
     "empty_source",
@@ -58,6 +64,7 @@ RenderReason = Literal[
     "truncated",
     "locale_mismatch",
     "no_blocks",
+    "untrusted_envelope",
 ]
 
 
@@ -84,9 +91,14 @@ def render_worker_document(
     source = WorkerProsePolicy.user_visible(task_input.worker_summary or "").strip()
     if not source:
         return WorkerRenderDecision(document=None, reason="empty_source")
+    # A worker draft that carries a tool envelope is data the worker read, not an
+    # answer: the Formatter LLM knows the envelope protocol and treats it as evidence,
+    # while blockifying it here would paint the protocol to the user (ADR 0025 / V3).
+    if UntrustedEnvelopePolicy.carries_envelope(source):
+        return WorkerRenderDecision(document=None, reason="untrusted_envelope")
     # Structured wire format is not GFM — fall back to Formatter LLM rather than
-    # painting JSON braces as paragraphs (JSON-bleed class, 055).
-    if source.lstrip().startswith("{") and '"summary"' in source[:200].lower():
+    # painting JSON braces as paragraphs (JSON-bleed class, 055 / C12).
+    if _looks_like_wire_payload(source):
         return WorkerRenderDecision(document=None, reason="composition_required")
     if worker_confidence is None or worker_confidence < MIN_PIPELINE_CONFIDENCE:
         return WorkerRenderDecision(document=None, reason="low_confidence")
@@ -111,3 +123,43 @@ def render_worker_document(
 def _is_truncated(source: str) -> bool:
     lowered = source.lower()
     return bool(_TRAILING_ELLIPSIS.search(source)) or any(marker in lowered for marker in _TRUNCATION_MARKERS)
+
+
+#: Top-level keys of a worker wire payload (the structured result the worker received).
+#: A JSON object carrying one of them is machine data, never the assistant's answer.
+_WIRE_PAYLOAD_KEYS: frozenset[str] = frozenset(
+    {
+        "summary",
+        "answer",
+        "findings",
+        "missing",
+        "status",
+        "coverage",
+        "confidence",
+        "task_kind",
+        "result",
+        "data",
+    }
+)
+
+
+def _looks_like_wire_payload(source: str) -> bool:
+    """True when the draft is a JSON wire object rather than GFM (C12 / F10).
+
+    The previous test was a prefix guess: ``startswith("{")`` plus a literal
+    ``"summary"`` within the first 200 characters. A reordered key, a nested result, or a
+    short prose lead-in all slipped through and the braces reached the user as
+    paragraphs. Parsing is the reliable test — but only for a dict: a JSON array or a
+    scalar is legitimate text and must keep the preserving path.
+    """
+    text = source.lstrip()
+    brace = text.find("{")
+    # A payload may follow one short lead-in line; a brace deep inside prose (or inside a
+    # sentence) is text, not a wire object.
+    if brace < 0 or brace > _MAX_JSON_LEAD_IN_CHARS:
+        return False
+    try:
+        payload = json.loads(text[brace:])
+    except ValueError:  # JSONDecodeError; the draft is not JSON at all
+        return False
+    return isinstance(payload, dict) and bool(_WIRE_PAYLOAD_KEYS & {str(key).lower() for key in payload})

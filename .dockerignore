@@ -42,6 +42,12 @@ logs
 *.log
 scripts/.dev
 
+# Local run artifacts are not runtime inputs: they are gitignored (`.gitignore:117`) and
+# may contain operator probes, key dumps (`artifacts/_keys.txt`) and verbatim dialog logs.
+# Without this line a `COPY . .` layer bakes them into the image even though git never saw them.
+artifacts
+artifacts/**
+
 # Справочник СЭД / Java / junior-assistant — не часть runtime-образов.
 # mcp_servers/edms/ COPY в MCP-образ тащит весь каталог; без этих строк
 # контекст раздувается до гигабайтов (edms-ai-assistant ~1.4GiB) и bake зависает.

@@ -151,4 +151,88 @@ describe('processIntentStream typed frames', () => {
 
     expect(seen).toEqual([]);
   });
+
+  it('hands the declared response shape to the caller with the final frame', async () => {
+    // C2b: the artifact card is a client decision; without the server's declared form
+    // the live turn can only be judged by block mass (the audited defect).
+    const body = sse([
+      {
+        event: 'result',
+        data: {
+          task_id: 'task-1',
+          thread_id: 'th-1',
+          result: RESULT,
+          response_shape: 'prose',
+        },
+      },
+      { event: 'done', data: {} },
+    ]);
+    server.use(
+      http.post(
+        PROCESS_URL,
+        () => new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } })
+      )
+    );
+
+    const shapes: unknown[] = [];
+    await processIntentStream('привет', 'th-1', null, null, [], {
+      onResponseShape: value => shapes.push(value),
+    });
+
+    expect(shapes).toEqual(['prose']);
+  });
+
+  it('ignores a non-string shape and reports nothing for an older frame', async () => {
+    const malformed = sse([
+      {
+        event: 'result',
+        data: { task_id: 'task-1', thread_id: 'th-1', result: RESULT, response_shape: 42 },
+      },
+      { event: 'done', data: {} },
+    ]);
+    server.use(
+      http.post(
+        PROCESS_URL,
+        () => new HttpResponse(malformed, { headers: { 'Content-Type': 'text/event-stream' } })
+      )
+    );
+
+    const shapes: unknown[] = [];
+    await processIntentStream('привет', 'th-1', null, null, [], {
+      onResponseShape: value => shapes.push(value),
+    });
+
+    expect(shapes).toEqual([]);
+  });
+
+  it('forwards the early lead frame without treating it as an answer', async () => {
+    // A5: подпись ожидания приходит до воркера. Она меняет только статус-строку,
+    // поэтому не должна открывать превью ответа (`answer_delta`/`text_delta`).
+    // поэтому не должна открывать превью ответа (`answer_delta`/`text_delta`).
+    const body = sse([
+      { event: 'lead', data: { event: 'lead', text: 'Разберу вложенный документ' } },
+      { event: 'hop', data: { node: 'researcher' } },
+      { event: 'result', data: { task_id: 'task-1', thread_id: 'th-1', result: RESULT } },
+      { event: 'done', data: {} },
+    ]);
+    server.use(
+      http.post(
+        PROCESS_URL,
+        () => new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } })
+      )
+    );
+
+    const leads: string[] = [];
+    const answers: string[] = [];
+    const hops: string[] = [];
+    await processIntentStream('сравни', 'th-1', null, null, [], {
+      onLead: text => leads.push(text),
+      onHop: node => hops.push(node),
+      onAnswerDelta: delta => answers.push(delta),
+    });
+
+    expect(leads).toEqual(['Разберу вложенный документ']);
+    expect(hops).toEqual(['researcher']);
+    expect(answers).toEqual([]);
+  });
 });

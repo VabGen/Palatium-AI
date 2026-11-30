@@ -3,7 +3,7 @@ description: Контекст-инжиниринг: JIT, progressive disclosure,
 globs:
   - "src/palatium_ai/application/agents/core/**"
   - "src/palatium_ai/application/orchestration/**"
-alwaysApply: true
+alwaysApply: false
 ---
 
 # Контекст-инжиниринг

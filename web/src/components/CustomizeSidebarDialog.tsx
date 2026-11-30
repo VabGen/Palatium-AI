@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
+import { useOverlayLayer } from '../lib/overlayLayer';
 import { IconInfo, IconX } from '../icons/kimiStroke';
 import { t } from '../i18n';
 
@@ -51,6 +52,7 @@ export function CustomizeSidebarDialog({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const overlay = useOverlayLayer();
   const openerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -241,6 +243,6 @@ export function CustomizeSidebarDialog({
         </footer>
       </div>
     </div>,
-    document.body
+    overlay
   );
 }

@@ -85,7 +85,7 @@ def test_summary_clip_allows_full_letter_handoff() -> None:
 
 
 def test_freeform_reason_only_prose_is_wrapped_not_raised() -> None:
-    """reason_only text tasks may ignore json_object — do not kill the turn (030.8)."""
+    """reason_only text tasks may answer prose instead of the envelope — do not kill the turn (030.8)."""
     prose = "1. Краткий пересказ: компания подписала соглашение.\n2. Парафраз: …"
     parsed = parse_researcher_output(prose)
     assert parsed.summary == prose

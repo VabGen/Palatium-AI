@@ -77,6 +77,18 @@ async def try_cached_formatter_result(
     ctx = get_turn_response_cache()
     if ctx is None or not ctx.cache.enabled:
         return None
+    if task_input.provenance != "verified":
+        # An answer produced without retrieval is not a reusable fact, and a verified cached
+        # answer would arrive with the wrong provenance (ADR 0022). The notice is rendered
+        # after the cache, so a mismatch could not even be corrected downstream.
+        return None
+    from palatium_ai.domain.policies.uncertainty import UncertaintyPolicy
+
+    if UncertaintyPolicy.requires_assumption_mark(task_input.uncertainty_disposition):
+        # An assumption is stated in the answer (ADR 0023). A cached echo would carry a
+        # notice about a different turn's question, and the cache key does not encode the
+        # disposition — so an assumed turn is never replayed from L1.
+        return None
     if task_input.context_packet.response_shape != "auto":
         # An explicit composition request is generated for this turn: the L1 key does not
         # carry response_shape, and a cached echo would skip shape verification (ADR 0005).

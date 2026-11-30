@@ -30,6 +30,7 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.audit import get_audit_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
+from palatium_ai.core.prompting.fences import fence
 from palatium_ai.core.security.prompt_injection import redact_findings, scan_prompt_injection
 from palatium_ai.domain.agents.text_ingestor import TextChunk
 from palatium_ai.domain.attachments import (
@@ -61,6 +62,7 @@ from palatium_ai.domain.attachments import (
 )
 from palatium_ai.domain.attachments.fence_source import attachment_fence_source
 from palatium_ai.domain.content.citations import CitationAnchor, CitationLocator, citation_window
+from palatium_ai.domain.hitl.cards import required_pending_ttl
 from palatium_ai.domain.mcp.tool_policy import risk_score_for_tier
 from palatium_ai.domain.memory.tool_output import wrap_untrusted_tool_output
 from palatium_ai.domain.policies.types import UntrustedContentAction
@@ -89,7 +91,10 @@ logger = get_logger(__name__)
 
 _DERIVED_CONTENT_TYPE = "application/json"
 _PENDING_PREFIX = "attachment_index:pending:"
-_PENDING_TTL_SECONDS = 5 * 60
+#: The card window stays five minutes; the *payload* must outlive the card and its
+#: escalation (``required_pending_ttl``), otherwise a manager approve finds nothing to run.
+_CARD_TTL_SECONDS = 5 * 60
+_PENDING_TTL_SECONDS = max(5 * 60, required_pending_ttl(_CARD_TTL_SECONDS))
 _INDEX_TASK_PREFIX = "att-index-"
 _RESTORE_TASK_PREFIX = "att-restore-"
 _ANALYZE_TASK_PREFIX = "att-analyze-"
@@ -880,7 +885,7 @@ class AttachmentService:
             argument_preview=preview,
             owner_user_id=user_id,
             org_id=org_id,
-            ttl_seconds=_PENDING_TTL_SECONDS,
+            ttl_seconds=_CARD_TTL_SECONDS,
         )
         await self._audit(
             event="attachment_restore_requested",
@@ -935,7 +940,7 @@ class AttachmentService:
             argument_preview=preview,
             owner_user_id=user_id,
             org_id=org_id,
-            ttl_seconds=_PENDING_TTL_SECONDS,
+            ttl_seconds=_CARD_TTL_SECONDS,
         )
         await self._audit(
             event="attachment_analysis_requested",
@@ -1049,7 +1054,7 @@ class AttachmentService:
             argument_preview=preview,
             owner_user_id=user_id,
             org_id=org_id,
-            ttl_seconds=_PENDING_TTL_SECONDS,
+            ttl_seconds=_CARD_TTL_SECONDS,
         )
         await self._audit(
             event="attachment_index_requested",
@@ -1102,10 +1107,12 @@ class AttachmentService:
             conversation_id=payload.thread_id,
             repository=self._mcp_tool_call_repository,
         )
-        await self._delete_index_pending(task_id)
         if outcome.is_error:
+            # The pending index payload is the only record of the chunk set; it has to
+            # survive a failed call or the approved indexing cannot be replayed.
             msg = "ingest_document MCP call failed for attachment index"
             raise RuntimeError(msg)
+        await self._delete_index_pending(task_id)
 
         await self._mark_indexed(payload)
         await self._audit(
@@ -1299,14 +1306,14 @@ class AttachmentService:
     def _missing_text_block(self, attachment: Attachment, *, source: str) -> AttachmentContextBlock:
         """Ready attachment without usable text: NOTICE so the agent can tool-call (070)."""
         aid = str(attachment.id)
-        notice = (
-            f"<<<ATTACHMENT:{attachment.filename}>>>\n"
+        notice = fence(
+            "attachment",
             "> [!CAUTION]\n"
             "Текст не извлечён. Файл доступен для чтения по требованию.\n"
             f"attachment_id: {aid}\n"
             f'Вызови platform.read_attachment(attachment_id="{aid}") — '
-            "Tesseract / LLM Vision распознают скан и закэшируют результат.\n"
-            "<<<END_ATTACHMENT>>>"
+            "Tesseract / LLM Vision распознают скан и закэшируют результат.",
+            name=attachment.filename,
         )
         return AttachmentContextBlock(
             attachment_id=attachment.id,

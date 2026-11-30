@@ -1,0 +1,53 @@
+---
+description: Подсистема meetings — канон, иерархия истины, запреты
+alwaysApply: true
+---
+
+# Иерархия истины
+1. Код репозитория (наш) — канон архитектуры и сигнатур.
+2. Исходники СЭД: mcp_servers/edms/JavaEdms/edms (бэкенд Spring),
+   mcp_servers/edms/JavaEdms/frontend (фронтенд, реальные вызовы API) — ИСТИНА по Канцлер НЕКСТ.
+3. OpenAPI-спека Канцлер — вспомогательная, может отставать от кода.
+4. docs/meetings/plan.md — ЧЕРНОВИК, писался без доступа к репо. Имена полей/сигнатуры
+   в нём могут не совпадать с репо. Расхождение → правь адаптер/план, не ломай канон.
+
+НИКОГДА не выдумывай сигнатуру, имя поля, путь, тул, enum. Сначала grep/чтение файла.
+Не смог подтвердить → ОСТАНОВИСЬ и спроси. Заглушка допустима только за портом + TODO + тест.
+
+# Архитектура
+- domain: чистый Python + pydantic v2, ноль I/O.
+- presentation не импортирует application в рантайме и не лезет в приватные поля сервисов.
+- core не импортирует domain.
+- конфиг: плоский BaseConfig + validation_alias, fail-closed валидаторы на старте.
+- новые env-ключи → ВО ВСЕ env-шаблоны (иначе test_env_template_parity.py упадёт).
+- RLS: FORCE + fail-closed предикат по palatium.user_id; user-scoped запросы только через
+  set_config('palatium.user_id', :uid, true). Очередь (jobs/outbox) — платформенная, без RLS.
+- очередь: Postgres SKIP LOCKED + lease + fencing (канон memory ops). Новый брокер не вводим.
+- сканер: fail-closed по verdict.admitted (не «не infected»).
+- переиспользуем существующее: blob_store, scanner, hitl_service, audit, llm factory,
+  core/resilience (circuit breaker), embeddings. Свои аналоги не пишем.
+
+# Качество
+- ruff check + ruff format --check + mypy --strict + pytest зелёные. Coverage не снижать.
+- ЗАПРЕЩЕНО: удалять/скипать тесты, ослаблять линтер, type: ignore пачками,
+  ловить Exception ради «зелёного» (кроме границ процесса с логом и retry).
+- миграции: проверить upgrade И downgrade.
+- тесты: unit (чистая логика) + integration с фейками портов (маркер integration);
+  внешние вызовы — httpx.MockTransport; live-тесты отдельным маркером.
+
+# Безопасность и комплаенс
+- ничего не создаётся во внешних системах без approve человека (HITL-карта + scope).
+- write-инструменты MCP требуют approved HITL-claim, иначе отказ.
+- логи/трассы НЕ содержат текст транскрипта/цитат/резюме (whitelist полей).
+- запрещено: emotion-модели, hosted pyannote precision-2, скрытые voiceprints,
+  обучение на данных заказчика, авто-регистрация в СЭД без подтверждения,
+  внешние таск-трекеры по умолчанию.
+- пины не ослаблять (fastmcp==4.1.3 и др.); контейнеры read_only, cap_drop ALL,
+  no-new-privileges, tmpfs, in-network DNS.
+- JavaEdms — READ-ONLY: не редактировать, не форматировать, не рефакторить.
+
+# Формат работы
+- одна итерация = один спринт = ветка feat/meetings-<шаг> = один PR, атомарные коммиты.
+- в конце итерации выдай отчёт: изменённые файлы; что проверено фактом (файл:строка);
+  запущенные команды и их результат; оставшиеся швы; вопросы ко мне.
+- если данных не хватает — спроси, не догадывайся.

@@ -15,6 +15,7 @@ import structlog
 from litellm import acompletion
 
 from palatium_ai.core.logging.redact import redact_text
+from palatium_ai.core.observability.llm_negotiation import report_negotiation
 from palatium_ai.domain.llm.errors import StructuredOutputUnsupportedError, VisionUnsupportedError
 from palatium_ai.domain.llm.models import (
     ChatMessage,
@@ -25,7 +26,14 @@ from palatium_ai.domain.llm.models import (
     LLMStreamDelta,
     LLMUsage,
 )
-from palatium_ai.domain.llm.structured_output import response_model_for_schema, strict_json_schema
+from palatium_ai.domain.llm.structured_output import provider_schema
+from palatium_ai.infrastructure.llm.capabilities import (
+    AXIS_REASONING_EFFORT,
+    AXIS_VERBOSITY,
+    LLMParams,
+    caps_for_provider,
+    negotiate,
+)
 from palatium_ai.infrastructure.llm.citation_mapping import (
     citations_from_response,
     citations_from_stream_chunk,
@@ -34,7 +42,7 @@ from palatium_ai.infrastructure.llm.litellm_model import resolve_litellm_model
 from palatium_ai.infrastructure.llm.shared_transport import shared_client_session
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Mapping
 
     from pydantic import BaseModel
 
@@ -45,25 +53,6 @@ logger = structlog.get_logger(__name__)
 
 _UNSUPPORTED_MARKERS = ("not support", "unsupported", "unrecognized", "unknown parameter", "invalid parameter")
 _FORMAT_MARKERS = ("response_format", "json_schema", "strict")
-#: Providers known to accept OpenAI ``text.verbosity`` via LiteLLM.
-#: Expand only after verifying the dial is forwarded (OpenAI-compatible ≠ capable);
-#: Anthropic rejects the kwarg unless ``drop_params`` — we omit + debug-log instead.
-_VERBOSITY_CAPABLE: frozenset[str] = frozenset(
-    {
-        "openai",
-        "azure",
-        "azure_ai",
-    }
-)
-#: Providers where LiteLLM maps ``reasoning_effort`` without UnsupportedParamsError.
-#: Anthropic → ``output_config.effort``. Corporate ``gateway`` (openai/tier-*) and
-#: generic OpenAI chat models reject the kwarg — omit + debug-log (same pattern as
-#: verbosity). Do not add openai/gateway/azure until a model-level allowlist exists.
-_REASONING_EFFORT_CAPABLE: frozenset[str] = frozenset(
-    {
-        "anthropic",
-    }
-)
 
 
 def is_structured_output_unsupported(exc: BaseException) -> bool:
@@ -83,23 +72,28 @@ def is_structured_output_unsupported(exc: BaseException) -> bool:
 def build_provider_response_format(
     response_format: LLMResponseFormat | None,
     response_model: type[BaseModel] | None,
+    response_schema: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Map the domain mode onto an OpenAI-compatible ``response_format`` payload."""
-    model = response_model_for_schema(response_format, response_model)
-    if model is not None:
-        return {
-            "type": "json_schema",
-            "json_schema": {
-                "name": model.__name__,
-                # strict: True only binds when the schema actually matches the strict
-                # contract (all props required, additionalProperties: false, no defaults).
-                "schema": strict_json_schema(model),
-                "strict": True,
-            },
-        }
-    if response_format == "json_object":
-        return {"type": "json_object"}
-    return None
+    """Map the domain mode onto an OpenAI-compatible ``response_format`` payload.
+
+    Only ``json_schema`` + ``strict`` is emitted (I9). A provider that refuses it raises
+    ``StructuredOutputUnsupportedError`` and the caller decides about a text-mode fallback;
+    there is no ``json_object`` middle ground to fall into.
+    """
+    schema = provider_schema(response_format, response_model, response_schema)
+    if schema is None:
+        return None
+    name, json_schema = schema
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": name,
+            # strict: True only binds when the schema actually matches the strict
+            # contract (all props required, additionalProperties: false, no defaults).
+            "schema": json_schema,
+            "strict": True,
+        },
+    }
 
 
 def _raise_if_unsupported(exc: Exception, *, response_format: LLMResponseFormat | None) -> None:
@@ -413,6 +407,20 @@ class LiteLLMAdapter:
         self._vision_model = (vision_model or "").strip() or None
         self._image_source = image_source
 
+    @property
+    def resolved_model(self) -> str:
+        """Alias this adapter sends when the caller passes no ``model`` (SPEC-006 §1).
+
+        Вычисляется один раз здесь, а не на месте лога: ``resolve_litellm_model`` — та же
+        функция, что строит ``params["model"]``, поэтому лог и фактический запрос не могут
+        разойтись (040: «никогда потом»).
+        """
+        return resolve_litellm_model(
+            provider=self._provider,
+            model=self._default_model,
+            base_url=self._base_url,
+        )
+
     async def _vision_image_urls(self, messages: list[ChatMessage]) -> dict[UUID, str] | None:
         """Resolve image parts into data URLs; ``None`` when the call carries no images.
 
@@ -450,6 +458,7 @@ class LiteLLMAdapter:
         max_tokens: int | None,
         response_format: LLMResponseFormat | None,
         response_model: type[BaseModel] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
@@ -478,28 +487,33 @@ class LiteLLMAdapter:
             params["temperature"] = temperature
         if max_tokens is not None:
             params["max_tokens"] = max_tokens
-        # 2026 dials: both gated by provider capability (OpenAI-compatible ≠ capable).
-        if reasoning_effort is not None:
-            if self._provider in _REASONING_EFFORT_CAPABLE:
-                params["reasoning_effort"] = reasoning_effort
-            else:
-                logger.debug(
-                    "llm.reasoning_effort.dropped",
-                    provider=self._provider,
-                    reasoning_effort=reasoning_effort,
-                    reason="unsupported_by_provider",
-                )
-        if verbosity is not None:
-            if self._provider in _VERBOSITY_CAPABLE:
-                params["verbosity"] = verbosity
-            else:
-                logger.debug(
-                    "llm.verbosity.dropped",
-                    provider=self._provider,
-                    verbosity=verbosity,
-                    reason="unsupported_by_provider",
-                )
-        payload = build_provider_response_format(response_format, response_model)
+        # 2026 dials: both gated by model capability facts, and a dropped axis is reported
+        # once per turn (SPEC-006 §6) instead of once per call — 107 identical lines hid
+        # the real problems and made «модель плоха» indistinguishable from «ось отброшена».
+        caps = caps_for_provider(self._provider, resolved_model)
+        requested = LLMParams(reasoning_effort=reasoning_effort, verbosity=verbosity)
+        applied, dropped = negotiate(caps, requested)
+        if applied.reasoning_effort is not None:
+            params["reasoning_effort"] = applied.reasoning_effort
+        if applied.verbosity is not None:
+            params["verbosity"] = applied.verbosity
+        report_negotiation(
+            provider=self._provider,
+            model=resolved_model,
+            # Both payloads come from the one owner of the decision, so the log cannot
+            # disagree with what was sent (C5: requested vs applied in one event).
+            requested={
+                AXIS_REASONING_EFFORT: requested.reasoning_effort,
+                AXIS_VERBOSITY: requested.verbosity,
+            },
+            applied={
+                AXIS_REASONING_EFFORT: applied.reasoning_effort,
+                AXIS_VERBOSITY: applied.verbosity,
+            },
+            dropped=dropped,
+            reason="unsupported_by_provider",
+        )
+        payload = build_provider_response_format(response_format, response_model, response_schema)
         if payload is not None:
             params["response_format"] = payload
         return params
@@ -513,6 +527,7 @@ class LiteLLMAdapter:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: type[BaseModel] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
@@ -525,6 +540,7 @@ class LiteLLMAdapter:
             max_tokens=max_tokens,
             response_format=response_format,
             response_model=response_model,
+            response_schema=response_schema,
             timeout_seconds=timeout_seconds,
             reasoning_effort=reasoning_effort,
             verbosity=verbosity,
@@ -566,6 +582,7 @@ class LiteLLMAdapter:
         max_tokens: int | None = None,
         response_format: LLMResponseFormat | None = None,
         response_model: type[BaseModel] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
         timeout_seconds: float | None = None,
         reasoning_effort: str | None = None,
         verbosity: str | None = None,
@@ -582,6 +599,7 @@ class LiteLLMAdapter:
             max_tokens=max_tokens,
             response_format=response_format,
             response_model=response_model,
+            response_schema=response_schema,
             timeout_seconds=timeout_seconds,
             reasoning_effort=reasoning_effort,
             verbosity=verbosity,

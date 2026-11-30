@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from pydantic import BaseModel
+
 from palatium_ai.application.agents.formatter import FORMATTER_CONFIG
 from palatium_ai.application.agents.harness import Harness
 from palatium_ai.core.observability.turn_tokens import get_turn_token_collector, turn_token_usage
@@ -18,6 +20,12 @@ from palatium_ai.domain.llm.models import (
     LLMUsage,
 )
 from palatium_ai.infrastructure.llm.litellm_adapter import _parse_stream_delta
+
+
+class _ProbeWire(BaseModel):
+    """Any valid envelope: these tests exercise streaming, not the schema content."""
+
+    a: int
 
 
 class _StreamingLLM:
@@ -69,7 +77,8 @@ async def test_call_llm_stream_forwards_deltas_and_joins() -> None:
     completion = await harness.call_llm_stream(
         FORMATTER_CONFIG,
         [ChatMessage(role="user", content="x")],
-        response_format="json_object",
+        response_format="json_schema",
+        response_model=_ProbeWire,
         on_delta=on_delta,
     )
     assert completion.content == '{"a":1}'
@@ -87,7 +96,8 @@ async def test_call_llm_stream_records_turn_tokens_and_cost() -> None:
         await harness.call_llm_stream(
             FORMATTER_CONFIG,
             [ChatMessage(role="user", content="x")],
-            response_format="json_object",
+            response_format="json_schema",
+            response_model=_ProbeWire,
         )
         fields = tokens.as_log_fields()
     assert fields["llm_calls"] == 1

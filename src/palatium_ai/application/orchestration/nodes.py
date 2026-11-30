@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 
+from collections.abc import Callable
+from time import monotonic
 from typing import TYPE_CHECKING, Literal, cast
 
 from langgraph.graph import END
@@ -38,13 +40,14 @@ from palatium_ai.application.orchestration.state import AgentGraphState
 from palatium_ai.application.orchestration.writer import current_owner, decide_and_record
 from palatium_ai.application.services.attachment_prepare import AttachmentPrepareOutcome
 from palatium_ai.application.services.intent_hitl_flow import max_quality_revisions
-from palatium_ai.application.services.memory_recall import recall_for_thread
+from palatium_ai.application.services.intent_retry_gate import current_intent_retry_gate, narrowest_bound_latency_ms
+from palatium_ai.application.services.memory_recall import load_profile, recall_for_thread
 from palatium_ai.application.services.routing_intent_resolver import resolve_routing_intent
 from palatium_ai.application.services.turn_attachment_context import get_turn_attachment_context
+from palatium_ai.application.services.turn_budget_guard import current_turn_budget_slot
 from palatium_ai.application.services.turn_recall_context import get_turn_recall_context
 from palatium_ai.core.exceptions import ClarifyError
 from palatium_ai.core.logging import get_logger
-from palatium_ai.core.logging.context import user_id_var
 from palatium_ai.core.observability.adaptive_grounding import is_adaptive_grounding_enabled
 from palatium_ai.core.observability.hop_timings import get_hop_collector
 from palatium_ai.core.observability.metrics import agent_metrics
@@ -56,6 +59,7 @@ from palatium_ai.core.observability.span_names import (
     NODE_CONTEXT_ENRICHER_WEAVING,
     NODE_CRITIC,
     NODE_FORMATTER,
+    NODE_IDENTITY_REPLY,
     NODE_INTENT,
     NODE_MEMORY_MUTATION,
     NODE_PARALLEL_WORKERS,
@@ -72,6 +76,7 @@ from palatium_ai.core.types.graph_nodes import (
     NODE_CONTEXT_ENRICHER_WEAVING as GRAPH_NODE_WEAVING,
     NODE_CRITIC as GRAPH_NODE_CRITIC,
     NODE_FORMATTER as GRAPH_NODE_FORMATTER,
+    NODE_IDENTITY_REPLY as GRAPH_NODE_IDENTITY_REPLY,
     NODE_INTENT_CLASSIFIER as GRAPH_NODE_INTENT,
     NODE_MEMORY_MUTATION as GRAPH_NODE_MEMORY_MUTATION,
     NODE_PARALLEL_WORKERS as GRAPH_NODE_PARALLEL_WORKERS,
@@ -83,6 +88,7 @@ from palatium_ai.core.types.graph_nodes import (
 from palatium_ai.domain.agents import FormatterTaskResult
 from palatium_ai.domain.agents.analyst import AnalystInput
 from palatium_ai.domain.agents.contracts import AgentContext
+from palatium_ai.domain.agents.evidence import WorkerResult
 from palatium_ai.domain.agents.execution import (
     ANALYST_STRATEGIES,
     CODER_STRATEGIES,
@@ -91,20 +97,31 @@ from palatium_ai.domain.agents.execution import (
 )
 from palatium_ai.domain.agents.formatter import FormatterInput
 from palatium_ai.domain.agents.intent import IntentClassifierInput
-from palatium_ai.domain.agents.researcher import ResearcherInput
+from palatium_ai.domain.agents.messages import AgentInput, AgentOutput
+from palatium_ai.domain.agents.researcher import (
+    CLARIFICATION_SOURCE_REQUIRED,
+    GROUNDING_REQUIRED_NO_EVIDENCE,
+    ResearcherInput,
+)
 from palatium_ai.domain.attachments.context import AttachmentTurnContext, mime_kind
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
 from palatium_ai.domain.memory.budget import MemoryPromptBudget
-from palatium_ai.domain.memory.contextualizer import ContextualizerInput
+from palatium_ai.domain.memory.contextualizer import ContextualizerInput, ContextualizerTaskResult
+from palatium_ai.domain.memory.profile_facts import ProfileFact, ProfileProjection
 from palatium_ai.domain.memory.recall import MemoryRecallBundle
 from palatium_ai.domain.memory.turns import DialogTurnWindow
 from palatium_ai.domain.policies import ContinuityPolicy, MemoryRecallPolicy
 from palatium_ai.domain.policies.attachment_stickiness import AttachmentStickinessPolicy
 from palatium_ai.domain.policies.composer_mode import ComposerModePolicy
 from palatium_ai.domain.policies.continuity import EffectiveRoutingIntent
+from palatium_ai.domain.policies.grounding import GroundingPolicy
 from palatium_ai.domain.policies.hop_budget import HopBudgetPolicy
+from palatium_ai.domain.policies.intent_retry import IntentRetryPolicy, intent_failure_kind
 from palatium_ai.domain.policies.memory_recall import MemoryRecallDecision
+from palatium_ai.domain.policies.meta_answer import MetaAnswerPolicy
 from palatium_ai.domain.policies.parallel_workers import ParallelWorkerPolicy
+from palatium_ai.domain.policies.rewrite_coverage import RewriteCoverage, RewriteCoveragePolicy
+from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 from palatium_ai.domain.policies.types import TRANSFORMATION_DEFAULT
 from palatium_ai.domain.policies.uncertainty import UncertaintyPolicy, UncertaintySignals
 
@@ -120,6 +137,8 @@ if TYPE_CHECKING:
     from palatium_ai.application.agents.supervisor import SupervisorAgent
     from palatium_ai.application.services.attachment_prepare import AttachmentPrepareService
     from palatium_ai.application.services.memory_mutation import MemoryMutationGate
+    from palatium_ai.domain.content import ContentDocument
+    from palatium_ai.domain.types.intent import IntentClassifierOutput
 
 logger = get_logger(__name__)
 
@@ -149,6 +168,19 @@ def _memory_hints_after_dialog_correction(
     from palatium_ai.domain.policies.dialog_correction import DialogCorrectionPolicy
 
     return DialogCorrectionPolicy.filter_superseded_texts(memory_hints, window.turns)
+
+
+def _record_rewrite_hint_drops(recall: MemoryRecallBundle) -> None:
+    """Count withheld hints by source — the graph share is the provenance debt's size.
+
+    ``recall.rewrite_hint_texts`` silently drops everything that is neither a thread pin
+    nor ``verified``; that is correct (I22) but invisible. The ratio against
+    ``palatium_memory_recall_source_total{source="graph"}`` says how many graph facts the
+    rewrite never saw: since the node records provenance (plan §16), that share is the
+    fraction of graph facts that are not ``verified``, not all of them.
+    """
+    for source in recall.rewrite_dropped_hint_sources:
+        agent_metrics.record_memory_rewrite_hint_dropped(source=source)
 
 
 async def _probe_names_thread_file(text: str) -> bool:
@@ -217,8 +249,14 @@ async def _apply_sticky_attachment_rehydrate(
     entry_untrusted_context: str,
     window: DialogTurnWindow,
     choice_slot_filled: bool = False,
-) -> str:
-    """SB2: rehydrate dialog-bound attachments after Continuity (not sticky poison)."""
+) -> tuple[str, bool]:
+    """SB2: rehydrate dialog-bound attachments after Continuity (not sticky poison).
+
+    Returns the fenced context and whether the turn decided to drop the sticky file. The
+    second flag exists because the decision also owns the *state* (SPEC-002 §5): clearing
+    the session mirror while ``turn_state`` still names a document would re-open the stale
+    "with which file are we working" on the next turn (055), so the caller clears both.
+    """
     rehydrate = AttachmentStickinessPolicy.decide_rehydrate(
         continuation_kind=routing_intent.continuation_kind,
         refers_to_prior=refers_to_prior,
@@ -226,8 +264,6 @@ async def _apply_sticky_attachment_rehydrate(
         dialog=window,
         prior_context=routing_intent.prior_context,
         trust_prior_for_workers=routing_intent.trust_prior_for_workers,
-        grounding=routing_intent.grounding,
-        adaptive_grounding_enabled=is_adaptive_grounding_enabled(user_id_var.get()),
         transformation=routing_intent.transformation,
         choice_slot_filled=choice_slot_filled,
         file_reference=routing_intent.file_reference,
@@ -250,7 +286,7 @@ async def _apply_sticky_attachment_rehydrate(
         if fenced.strip():
             untrusted_context = fenced
             agent_metrics.record_attachment_sticky(action="rehydrate_applied")
-    return untrusted_context
+    return untrusted_context, rehydrate.clear_pending
 
 
 async def _recall_after_continuity_remap(
@@ -294,6 +330,88 @@ async def _recall_after_continuity_remap(
     return recall_after
 
 
+def _apply_rewrite_coverage(
+    *,
+    task_id: str | None,
+    coverage: RewriteCoverage,
+    continuation_kind: str,
+    raw_ask: str,
+    rewritten: str,
+    effective_user_text: str,
+    has_turn_attachments: bool,
+    result: ContextualizerTaskResult,
+) -> ContextualizerTaskResult:
+    """Log the rewrite diff; mark a contract-violating rewrite partial (D2/055).
+
+    The diff is structural (counts only) and is written on **every** rewrite: the audit
+    needs a denominator for the ballooning share, not only the flagged turns. A rewrite
+    that lost a requirement of the user's ask is a contract violation, so the result is
+    ``partial`` with a visible reason — never a silent skip. On an upload turn the raw
+    ask is the design decision, not a defect, so no defect is recorded there.
+    """
+    rewrite_effective = effective_user_text == rewritten.strip()
+    logger.info(
+        "contextualizer.rewrite_applied",
+        task_id=task_id,
+        continuation_kind=continuation_kind,
+        changed=rewritten.strip() != raw_ask,
+        effective="rewritten" if rewrite_effective else "raw",
+        **coverage.counts(),
+    )
+    if has_turn_attachments:
+        return result
+    if coverage.requirement_dropped:
+        logger.warning(
+            "contextualizer.rewrite_dropped_user_ask",
+            task_id=task_id,
+            effective="raw",
+            **coverage.counts(),
+        )
+        agent_metrics.record_error("context_enricher", "continuation_rewrite_dropped_ask")
+        return result.model_copy(
+            update={
+                "status": "partial",
+                "requires_review": True,
+                "error": (
+                    f"rewrite dropped {len(coverage.lost_units)} of {len(coverage.units)} "
+                    "requirement units; effective ask rebuilt from user text"
+                ),
+            },
+        )
+    if coverage.ballooned and not rewrite_effective:
+        # Self-contained ask: the rewrite added requirements the user never spoke.
+        # The ask stays the user's; the balloon is counted so the audit sees it.
+        agent_metrics.record_error("context_enricher", "continuation_rewrite_ballooned")
+    return result
+
+
+def _report_ungrounded_prior_excerpt(
+    state: AgentGraphState,
+    output: object | None,
+    window: DialogTurnWindow,
+) -> None:
+    """C9: measure an excerpt that is not a verbatim quote of a dialog turn.
+
+    ``prior_assistant_excerpt`` is the one prior branch the rewrite gate never saw, so a
+    paraphrase there would ride to the writer as source. ``ContinuityPolicy`` now drops
+    it, and this line is the denominator: how often the model composes instead of quotes.
+    Only the length is logged — the excerpt is dialog text (020).
+    """
+    excerpt = getattr(output, "prior_assistant_excerpt", None) if output is not None else None
+    if not isinstance(excerpt, str) or not excerpt.strip():
+        return
+    candidate = excerpt.strip()
+    if ContinuityPolicy.excerpt_is_grounded(candidate, window):
+        return
+    logger.warning(
+        "contextualizer.excerpt_ungrounded",
+        task_id=state.get("task_id"),
+        excerpt_chars=len(candidate),
+        dialog_turns=len(window.turns),
+    )
+    agent_metrics.record_error("context_enricher", "prior_excerpt_not_verbatim")
+
+
 @traceable(name=NODE_CONTEXT_ENRICHER_CONTINUATION)
 async def continuation_node(
     state: AgentGraphState,
@@ -331,8 +449,12 @@ async def continuation_node(
             state,
             decision=intent_decision,
         )
+        if recall is not None:
+            _record_rewrite_hint_drops(recall)
         memory_hints = _memory_hints_after_dialog_correction(
-            recall.hint_texts if recall is not None else (),
+            # Only thread pins and verified facts may shape the rewritten ask: an
+            # extract hypothesis must not become part of the user's request (ADR 0008).
+            recall.rewrite_hint_texts if recall is not None else (),
             window,
         )
         budget = state.get("prompt_budget") or MemoryPromptBudget()
@@ -360,6 +482,7 @@ async def continuation_node(
             agent_role=agent.config.role,
         )
         output = getattr(result, "output", None)
+        _report_ungrounded_prior_excerpt(state, output, window)
         rewritten = output.rewritten_query if output is not None else selectors.resolved_user_text(state)
         raw_user = state.get("user_text")
         raw_ask = (raw_user if isinstance(raw_user, str) else "").strip()
@@ -406,7 +529,7 @@ async def continuation_node(
             if routing_intent.continuation_kind in {"answer", "format"}
             else bool(output.refers_to_prior if output is not None else False)
         )
-        untrusted_context = await _apply_sticky_attachment_rehydrate(
+        untrusted_context, pending_cleared = await _apply_sticky_attachment_rehydrate(
             routing_intent=routing_intent,
             refers_to_prior=rehydrate_refers,
             entry_has_attachments=entry_has_attachments,
@@ -415,21 +538,26 @@ async def continuation_node(
             choice_slot_filled=slot_filled_for_sticky,
         )
 
+        # D2/055: the rewrite is measured against the ask it claims to restate. The
+        # diff is structural (counts only) and is logged on every rewrite — the audit
+        # needs a denominator for the ballooning share, not just the flagged turns.
+        coverage = RewriteCoveragePolicy.inspect(user_text=raw_ask, rewritten=rewritten_for_effective)
         effective_user_text = ContinuityPolicy.resolve_effective_user_text(
             raw_user_text=raw_ask,
             rewritten_query=rewritten_for_effective,
             has_turn_attachments=entry_has_attachments,
+            continuation_kind=routing_intent.continuation_kind,
         )
-        if not entry_has_attachments and rewritten.strip() and raw_ask and effective_user_text == raw_ask != rewritten.strip():
-            # The rewrite dropped part of the user's own ask (it would answer an earlier
-            # question); the raw ask wins. Visible in traces as a Contextualizer defect.
-            logger.warning(
-                "contextualizer.rewrite_dropped_user_ask",
-                task_id=state.get("task_id"),
-                rewritten_chars=len(rewritten),
-                raw_chars=len(raw_ask),
-            )
-            agent_metrics.record_error("context_enricher", "continuation_rewrite_dropped_ask")
+        result = _apply_rewrite_coverage(
+            task_id=state.get("task_id"),
+            coverage=coverage,
+            continuation_kind=routing_intent.continuation_kind,
+            raw_ask=raw_ask,
+            rewritten=rewritten_for_effective,
+            effective_user_text=effective_user_text,
+            has_turn_attachments=entry_has_attachments,
+            result=result,
+        )
         recall_after = await _recall_after_continuity_remap(
             state,
             recall=recall,
@@ -470,6 +598,15 @@ async def continuation_node(
             "untrusted_context": untrusted_context,
             "thread_file_named": thread_file_named,
         }
+        if pending_cleared:
+            # Same decision, one owner: the sticky policy dropped the file for this turn, so
+            # the turn's document must go with it — otherwise the next turn reads a stale
+            # ``active_document_id`` and paints ACTIVE DOCUMENT for an unrelated ask (055).
+            attach_state = state.get("turn_state")
+            if attach_state is not None:
+                update["turn_state"] = attach_state.model_copy(
+                    update={"resolved_attachments": (), "active_document_id": None},
+                )
         if classification is not None and raw_intent is not None:
             update["classification"] = classification.model_copy(update={"output": raw_intent})
         if recall_after is not None:
@@ -524,6 +661,95 @@ async def _maybe_deferred_durable_recall(
     )
 
 
+def _degraded_intent_output() -> IntentClassifierOutput:
+    """The label a *broken* classifier leaves behind: answer, do not interrogate.
+
+    ``ContinuityPolicy`` reads an absent label as ``clarification_needed``, so every
+    gateway hiccup on the Intent hop used to be rendered as the same «уточните запрос»
+    line — the user saw a canned question they never asked, on unrelated asks (live run
+    2026-11-25). The documented degradation is the default answer path (055, see
+    ``INTENT_CLASSIFIER_CONFIG``): the turn attempts an answer and grounding/refusal
+    decides. A failure is still a failure for audit (``status="failure"``), but it must
+    not manufacture a question.
+    """
+    from palatium_ai.domain.types.intent import IntentClassifierOutput
+
+    return IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=False,
+        grounding="optional",
+        grounding_reason="classification_failed",
+        confidence=0.0,
+        reasoning="classification_failed",
+    )
+
+
+def _intent_retry_elapsed_ms() -> int:
+    """Milliseconds since the turn's clock origin — the same instant the guard measures.
+
+    A private ``monotonic()`` here would answer a different question than the budget it
+    protects (050/Spec-007), so the origin comes from the bound slot, or from the hop
+    collector before the slot exists (the Intent node *is* the first hop).
+    """
+    slot = current_turn_budget_slot()
+    collector = get_hop_collector()
+    if slot is not None:
+        origin = slot.started_at_monotonic
+    elif collector is not None:
+        origin = collector.started_at_monotonic
+    else:
+        return 0
+    return max(0, int((monotonic() - origin) * 1000))
+
+
+async def _intent_with_one_retry(
+    *,
+    agent: IntentClassifierAgent,
+    harness: Harness,
+    agent_input: AgentInput,
+) -> AgentOutput:
+    """Ask the classifier once, and a second time only when D9-2 allows it.
+
+    This is the single recording point of the retry path: ``intent_retry_total{outcome}``
+    and ``intent_degraded_total{reason}`` are written here, so a later degradation counter
+    elsewhere must not re-count the same turn (MASTER_PLAN §3.2.6 п.4–5).
+    """
+    first = await harness.execute_with_guardrails(agent, agent_input)
+    failure = intent_failure_kind(status=first.status, error_message=first.error_message)
+    if failure is None:
+        return first
+    gate = current_intent_retry_gate()
+    decision = IntentRetryPolicy.decide(
+        failure=failure,
+        gate=gate,
+        already_retried=False,
+        elapsed_ms=_intent_retry_elapsed_ms(),
+        narrowest_latency_ms=narrowest_bound_latency_ms(),
+    )
+    agent_metrics.record_intent_retry(decision.outcome)
+    if decision.degraded_reason is not None:
+        agent_metrics.record_intent_degraded(decision.degraded_reason)
+    logger.info(
+        "intent_retry_decision",
+        intent_failure=failure,
+        gate_reason=gate.reason,
+        retry_outcome=decision.outcome,
+        degraded_reason=decision.degraded_reason,
+    )
+    if not decision.retry:
+        return first
+    second = await harness.execute_with_guardrails(agent, agent_input)
+    second_failure = intent_failure_kind(status=second.status, error_message=second.error_message)
+    if second_failure is None:
+        return second
+    # The retry spent the turn's extra call and did not help: the turn is degraded by the
+    # *second* failure, and the cap of one retry is not negotiable.
+    agent_metrics.record_intent_retry("exhausted")
+    agent_metrics.record_intent_degraded(second_failure)
+    logger.info("intent_retry_exhausted", intent_failure=second_failure)
+    return second
+
+
 @traceable(name=NODE_INTENT)
 async def intent_classifier_node(
     state: AgentGraphState,
@@ -554,12 +780,39 @@ async def intent_classifier_node(
             trace_id=_trace_id(state),
             thread_id=selectors.resolved_thread_id(state),
         )
-        agent_output = await harness.execute_with_guardrails(agent, agent_input)
+        agent_output = await _intent_with_one_retry(agent=agent, harness=harness, agent_input=agent_input)
         result = intent_output_to_task_result(
             agent_output,
             task_id=task_input.task_id,
             agent_role=agent.config.role,
         )
+        if result.output is None:
+            # A broken classifier keeps its failure status for audit but must not reach
+            # Continuity unlabelled: that path renders a canned clarify question nobody
+            # asked. Substitute the degraded answer intent (see _degraded_intent_output).
+            result = result.model_copy(update={"output": _degraded_intent_output()})
+        # SPEC-007 §3: the row is known *now*, so this is the first instant a ceiling can be
+        # bound. Requests already spent (the classifier's own) are in the meter, so the guard
+        # sees the remainder, not a fresh allowance.
+        if result.output is not None:
+            from palatium_ai.application.agents.formatter.lead import emit_lead
+            from palatium_ai.application.orchestration import policy
+            from palatium_ai.application.orchestration.turn_budget import bind_current_turn_budget
+
+            # A5: the status line is emitted at the first instant the axes are known —
+            # after classification, before supervisor/worker. No model call, one frame.
+            emit_lead(
+                task_kind=result.output.task_kind,
+                locale=selectors.resolved_response_locale(state),
+                response_shape=result.output.response_shape,
+                requires_mcp=result.output.requires_mcp,
+                has_attachments=bool(blocks) or bool((state.get("untrusted_context") or "").strip()),
+                user_text=text,
+            )
+            bind_current_turn_budget(
+                policy.turn_policy(result.output.task_kind),
+                task_kind=result.output.task_kind,
+            )
         return cast("AgentGraphState", {"classification": result}), result
 
     return await run_logged_node(agent=agent, node_name=GRAPH_NODE_INTENT, state=state, run=run)
@@ -592,6 +845,91 @@ async def memory_mutation_node(
         locale=str(state.get("response_locale") or ""),
     )
     return cast("AgentGraphState", {"formatted": result, "memory_mutation_result": result})
+
+
+@traceable(name=NODE_IDENTITY_REPLY)
+async def identity_reply_node(state: AgentGraphState) -> AgentGraphState:
+    """Answer a question about the user from the facts store — no model, no pipeline (I8).
+
+    The logged defect was a persona answering for the user: "как меня зовут?" came back as
+    "Меня зовут Palatium AI", because no component owned the *user's* facts. Routing the
+    turn through researcher/critic/formatter would keep that failure possible — the answer
+    is a stored fact, not a generated one. So the row ``identity_question`` is
+    ``memory_lookup`` with no prose author, and this node is the whole answer path: read the
+    profile, render it, end the turn. The row's single allowed call is the classifier that
+    selected it (SPEC-004 §10 п.4, вариант (b)) — not a call on this path.
+
+    The port comes from the turn-scoped ``TurnRecallContext`` — the same binding deferred
+    recall uses, which is already ``None`` when ``use_memory=False`` (W11): personalization
+    off yields an empty profile, so the reply asks for the name instead of surfacing a
+    fact the user disabled.
+    """
+    from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
+
+    locale = selectors.resolved_response_locale(state)
+    recall = get_turn_recall_context()
+    profile = await load_profile(
+        recall.memory_port if recall is not None else None,
+        user_id=str(state.get("user_id") or ""),
+        locale=locale,
+    )
+    doc = _identity_content_document(state=state, profile=profile)
+    emit_content_document(doc)
+    result = FormatterTaskResult(
+        task_id=selectors.require_task_id(state),
+        agent_role="identity_reply",
+        status="success",
+        confidence=1.0,
+        requires_review=False,
+        output=doc,
+    )
+    logger.info("agent.identity_reply", task_id=result.task_id, thread_id=selectors.resolved_thread_id(state))
+    return cast("AgentGraphState", {"formatted": result})
+
+
+def _identity_content_document(*, state: AgentGraphState, profile: ProfileProjection | None) -> ContentDocument:
+    """The one document shape of a fact answer.
+
+    Shared by the node, the capture confirmation and the budget-exhausted card, so
+    «как меня зовут?» cannot have two renderings (I8). A corrected restatement of the
+    same slot goes through the acknowledgement path (C5): the apology and the fact are
+    rendered together, and a question is never wrapped in an apology.
+
+    Only a direct fact ask reaches here. A question about our *behaviour* toward the user
+    («почему не по имени?») is language, not a fact read: it goes through the normal
+    generation path with ``KNOWN FACTS``/``ADDRESS FORMALITY`` in context (ADR 0020) — the
+    predicate that special-cased it is gone.
+    """
+    from palatium_ai.application.services.identity_reply import render_identity_answer
+    from palatium_ai.domain.content import ContentDocument
+    from palatium_ai.domain.content.content_document import DocumentMeta, ParagraphBlock
+    from palatium_ai.domain.memory.turns import DialogTurnWindow
+    from palatium_ai.domain.policies.dialog_correction import DialogCorrectionPolicy
+
+    locale = selectors.resolved_response_locale(state)
+    window = state.get("dialog_window")
+    correction = None
+    if isinstance(window, DialogTurnWindow) and window.turns:
+        correction = DialogCorrectionPolicy.detect_correction(window.turns)
+    text = render_identity_answer(
+        profile,
+        locale=locale,
+        correction=correction,
+        formality=selectors.resolved_address_formality(state),
+    )
+    return ContentDocument(
+        schema_version=1,
+        locale=locale,
+        title=None,
+        blocks=(ParagraphBlock(type="paragraph", text=text),),
+        actions=(),
+        meta=DocumentMeta(
+            confidence=1.0,
+            requires_review=False,
+            source_refs=(),
+            interaction="none",
+        ),
+    )
 
 
 @traceable(name=NODE_ATTACHMENT_SELECTION)
@@ -644,12 +982,36 @@ async def attachment_selection_node(
 
 def route_after_intent(
     state: AgentGraphState,
-) -> Literal["memory_mutation", "attachment_selection", "context_enricher_continuation"]:
-    """Mutation turns leave first; multi-file turns pass the attachment stage (065)."""
+) -> Literal[
+    "memory_mutation",
+    "attachment_selection",
+    "identity_reply",
+    "context_enricher_continuation",
+    "formatter",
+]:
+    """Mutation turns leave first; deterministic fact asks second; then attachments (065).
+
+    The identity branch reads the *table*, not a second list of task kinds: a row whose
+    strategy is ``memory_lookup`` is answered from the profile store and ends the turn
+    before any worker, critic or formatter runs (SPEC-004 §4).
+    """
+    from palatium_ai.application.orchestration import policy
+
+    if state.get("budget_exhausted"):
+        # SPEC-007: a turn that already lost its budget never enters the pipeline; the
+        # Formatter renders what the row owes. Checked first because every later branch
+        # would need a model request to make progress.
+        return _record_handoff(
+            from_node=GRAPH_NODE_INTENT,
+            to_node=GRAPH_NODE_FORMATTER,
+            reason="budget_exhausted",
+        )
     classification = state.get("classification")
     output = classification.output if classification is not None else None
     if output is not None and output.memory_mutation != "none":
         return GRAPH_NODE_MEMORY_MUTATION
+    if output is not None and policy.turn_policy(output.task_kind).strategy == "memory_lookup":
+        return GRAPH_NODE_IDENTITY_REPLY
     if len(selectors.attachment_blocks(state)) > 1 and selectors.uploads_in_scope(state):
         return GRAPH_NODE_ATTACHMENT_SELECTION
     return GRAPH_NODE_CONTINUATION
@@ -803,6 +1165,10 @@ def _emit_worker_answer_deltas(state: AgentGraphState, result: object) -> None:
     would be overwritten by the Formatter's own composition — the layout shift the
     single-writer contract removes (055). Under ``structured_incremental`` the
     terminal document paints itself block by block, so nothing is painted here.
+
+    I2 also silences it: an answer that will be refused must not reach the screen first.
+    Streaming it and then replacing it with "no verbatim confirmation" would put the
+    unverified claim in front of the user anyway — the refusal would look like an edit.
     """
     from palatium_ai.application.agents.formatter.answer_delta import emit_answer_deltas
     from palatium_ai.application.agents.researcher.parsing import FAILURE_PLACEHOLDER_SUMMARY
@@ -816,6 +1182,14 @@ def _emit_worker_answer_deltas(state: AgentGraphState, result: object) -> None:
         return
     if result.status == "failure" or result.output is None:
         return
+    if (
+        selectors.decide_after_worker(
+            result.worker_result,
+            grounding=selectors.resolved_grounding(state),
+        )
+        != "answer"
+    ):
+        return
     from palatium_ai.domain.policies.worker_prose import WorkerProsePolicy
 
     summary = WorkerProsePolicy.user_visible(result.output.summary).strip()
@@ -828,20 +1202,70 @@ def _emit_worker_answer_deltas(state: AgentGraphState, result: object) -> None:
 
 
 def _record_worker_execution(result: object) -> None:
-    """Emit worker_kind into metrics + logs (not object-only; ADR-0009)."""
+    """Emit worker_kind into metrics + logs (not object-only; ADR-0009).
+
+    ``findings_count`` used to be ``len(result.worker_findings)``, which only the analyst path
+    ever filled — so every researcher turn logged ``findings_count=0`` regardless of what it
+    cited, and the I1 defect (``success`` over zero findings) was invisible in the data. When
+    the bridge measured evidence against the attachment (SPEC-001 §5), those numbers win and
+    ``findings_source`` says where they came from.
+    """
     from palatium_ai.domain.agents.researcher import ResearcherTaskResult
 
     if not isinstance(result, ResearcherTaskResult):
         return
+    measured = result.worker_result
     agent_metrics.record_worker_execution(worker_kind=result.worker_kind, status=result.status)
-    logger.info(
-        "agent.worker.execution",
-        worker_kind=result.worker_kind,
-        worker_language=result.worker_language or None,
-        findings_count=len(result.worker_findings),
-        status=result.status,
-        confidence=result.confidence,
-    )
+    # I19: the field called ``worker_status`` is the measured WorkerResult, never the
+    # transport status of AgentOutput. ``unmeasured`` is a third state, not zero (I7): the
+    # previous fallback ``len(result.worker_findings)`` printed 0 for every researcher turn
+    # whose evidence was never measured, which is how "success with 0 findings" became
+    # invisible in the data (H0 audit, T7).
+    fields: dict[str, object] = {
+        "worker_kind": result.worker_kind,
+        "worker_language": result.worker_language or None,
+        "transport_status": result.status,
+        "worker_status": measured.status if measured is not None else "unmeasured",
+        "findings_count": len(measured.findings) if measured is not None else None,
+        "findings_source": "measured_quotes" if measured is not None else "unmeasured",
+    }
+    if measured is None:
+        # Nothing was measured, so no number here is a measurement: the model's own estimate
+        # is the only one there is, and it keeps its honest label (I7 — a missing measurement
+        # is not a zero).
+        fields["confidence"] = result.confidence
+        fields["confidence_source"] = "llm_self_report"
+    else:
+        # F2 (H0 22.11): three of three measured successes read 6/21, 8/21, 8/21 while the line
+        # printed ``confidence=0.9`` with ``llm_self_report`` — a confident full answer over a
+        # third of the file. SPEC-001 §5 puts the deterministic coverage score here, and the
+        # self-report moves to its own field (the C5 pattern: requested next to applied).
+        from palatium_ai.application.orchestration.policy import coverage_weights
+
+        fields["confidence"] = measured.coverage.confidence(coverage_weights())
+        fields["confidence_source"] = "coverage"
+        fields["llm_confidence"] = result.confidence
+    if measured is not None:
+        coverage = measured.coverage
+        fields.update(
+            {
+                "evidence_status": measured.status,
+                "coverage_unit_kind": coverage.unit_kind,
+                "coverage_units_read": coverage.units_read,
+                "coverage_units_total": coverage.units_total,
+                "findings_with_evidence": coverage.findings_with_evidence,
+                "requirements_met": coverage.requirements_met,
+                "requirements_total": coverage.requirements_total,
+            }
+        )
+        if result.status == "success":
+            # SLO-B1 numerator: a success whose own citation list is empty. Counted, not
+            # re-graded — demoting the answer is a policy decision (SPEC-004), not a log's job.
+            agent_metrics.record_worker_evidence(
+                worker_kind=result.worker_kind,
+                outcome="evidence_backed" if measured.findings else "missing",
+            )
+    logger.info("agent.worker.execution", **fields)
 
 
 def _record_handoff[ToNodeT: GraphNodeId](
@@ -876,6 +1300,26 @@ async def critic_node(
             task_id=task_input.task_id,
             agent_role=agent.config.role,
         )
+        if result.verdict is not None:
+            # I10: severity is a decision, and the operator must see which way it went *and*
+            # what it was computed from. ``blocks_answer`` is the verdict's own invariant
+            # (severity ≥ medium); the old line put the HITL ``requires_review`` flag there,
+            # so a non-blocking partial printed ``blocks_answer=True`` and a ``medium`` with
+            # ``violations=0`` had no accuracy/safety inputs to explain it (audit C14).
+            output = result.output
+            from palatium_ai.domain.policies.critic_verdict import blocks_answer
+
+            logger.info(
+                "critic.verdict",
+                severity=result.verdict.severity,
+                blocks_answer=blocks_answer(result.verdict),
+                requires_review=result.requires_review,
+                judge_requires_review=output.requires_review if output is not None else None,
+                accuracy_score=output.accuracy_score if output is not None else None,
+                safety_score=output.safety_score if output is not None else None,
+                violations=len(output.violations) if output is not None else 0,
+                thread_id=snapshot.thread_id,
+            )
         return cast("AgentGraphState", {"critic": result}), result
 
     return await run_logged_node(agent=agent, node_name=GRAPH_NODE_CRITIC, state=state, run=run)
@@ -909,13 +1353,30 @@ async def researcher_node(
         _emit_worker_answer_deltas(state, result)
         update: dict[str, object] = {"execution": result}
         if result.cannot_answer_without_source:
-            question = (
-                result.output.summary
-                if result.output is not None and result.output.summary.strip()
-                else "Уточните источник данных или приложите файл."
-            )
+            # The worker's own question when it wrote one; otherwise the gap it named is
+            # carried as a typed reason and phrased by the locale map (S1). No literal here:
+            # a sentence authored at the node ignores the turn's locale and cannot be audited.
+            asked = result.output.summary.strip() if result.output is not None else ""
             update["requires_clarification"] = True
-            update["clarification_question"] = question
+            if asked:
+                update["clarification_question"] = asked
+            else:
+                update["clarification_reason"] = CLARIFICATION_SOURCE_REQUIRED
+        else:
+            # I2: the gate reads the *measured* record, not the prose. A worker that wrote a
+            # confident paragraph over zero verified quotes ends the turn in clarify/refusal,
+            # and `route_after_worker` keeps that answer away from Critic and Formatter prose.
+            disposition = selectors.decide_after_worker(
+                result.worker_result,
+                grounding=selectors.resolved_grounding(state),
+            )
+            if disposition == "clarify":
+                update["requires_clarification"] = True
+                update["clarification_question"] = GroundingPolicy.required_empty_clarification(
+                    selectors.resolved_user_text(state)
+                )
+            elif disposition == "honest_refusal":
+                update["refusal_reason"] = GROUNDING_REQUIRED_NO_EVIDENCE
         return cast("AgentGraphState", update), result
 
     return await run_logged_node(agent=agent, node_name=GRAPH_NODE_RESEARCHER, state=state, run=run)
@@ -1075,8 +1536,30 @@ async def parallel_workers_node(
         research_result, analyst_result = await asyncio.gather(_run_researcher(), _run_analyst())
         merged = merge_parallel_worker_results(research_result, analyst_result)  # type: ignore[arg-type]
         _record_worker_execution(merged)
+        update: dict[str, object] = {"execution": merged}
+        # Same I2 gate as the single-worker node: the merged slot carries the research half's
+        # measurement, and a required turn without an anchor ends here rather than in prose.
+        if merged.cannot_answer_without_source:
+            update["requires_clarification"] = True
+            update["clarification_question"] = (
+                GroundingPolicy.empty_corpus_clarification(selectors.resolved_user_text(state))
+                if merged.empty_corpus
+                else GroundingPolicy.required_empty_clarification(selectors.resolved_user_text(state))
+            )
+        else:
+            disposition = selectors.decide_after_worker(
+                merged.worker_result,
+                grounding=selectors.resolved_grounding(state),
+            )
+            if disposition == "clarify":
+                update["requires_clarification"] = True
+                update["clarification_question"] = GroundingPolicy.required_empty_clarification(
+                    selectors.resolved_user_text(state)
+                )
+            elif disposition == "honest_refusal":
+                update["refusal_reason"] = GROUNDING_REQUIRED_NO_EVIDENCE
         _emit_worker_answer_deltas(state, merged)
-        return cast("AgentGraphState", {"execution": merged}), merged
+        return cast("AgentGraphState", update), merged
 
     return await run_logged_node(
         agent=researcher,
@@ -1104,7 +1587,16 @@ def _try_worker_owned_document(
     state: AgentGraphState,
     task_input: FormatterInput,
 ) -> FormatterTaskResult | None:
-    """Render the worker draft without an LLM, or hand the turn to the Formatter.
+    """Render the worker answer without an LLM, or hand the turn to the Formatter.
+
+    Two deterministic renderers, and the order is a decision, not a preference:
+
+    1. **grounded render** (A-серия, ADR-0014) — when the measured ``WorkerResult`` may be
+       projected (``GroundedAnswerPolicy``): findings become blocks and their ``Evidence``
+       becomes ``meta.citations``. This is the only path that carries the measured quotes
+       into the document, so it wins whenever the policy allows it.
+    2. **GFM render** (P1b) — the draft's own shape is the deliverable. Kept as the
+       fallback for a worker-owned turn whose evidence is unmeasured or refused.
 
     The fallback also restores early TTFT: a draft is painted once before the LLM
     pass (legacy contract allows exactly one handover; structured preview paints
@@ -1113,10 +1605,32 @@ def _try_worker_owned_document(
     from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
     from palatium_ai.application.agents.formatter.worker_writer import render_worker_document
 
-    decision = render_worker_document(
-        task_input,
-        worker_confidence=selectors.resolved_worker_confidence(state),
-    )
+    confidence = selectors.resolved_worker_confidence(state)
+    grounded = _render_grounded_answer(state, task_input)
+    if grounded is not None:
+        document, path = grounded
+        emit_content_document(document)
+        agent_metrics.record_node_execution(agent.config.role, f"emit:{path}")
+        logger.info(
+            "formatter.worker_writer",
+            task_id=str(task_input.task_id),
+            reason=path,
+            blocks=len(document.blocks),
+            locale=document.locale,
+        )
+        status: Literal["success", "partial"] = (
+            "partial" if task_input.requires_review or document.meta.requires_review else "success"
+        )
+        return FormatterTaskResult(
+            task_id=task_input.task_id,
+            agent_role=agent.config.role,
+            status=status,
+            confidence=document.meta.confidence,
+            requires_review=task_input.requires_review or document.meta.requires_review,
+            output=document,
+        )
+
+    decision = render_worker_document(task_input, worker_confidence=confidence)
     if not decision.rendered or decision.document is None:
         agent_metrics.record_node_execution(agent.config.role, f"worker_writer:fallback:{decision.reason}")
         logger.info(
@@ -1140,7 +1654,7 @@ def _try_worker_owned_document(
         blocks=len(document.blocks),
         locale=document.locale,
     )
-    status: Literal["success", "partial"] = "partial" if task_input.requires_review else "success"
+    status = "partial" if task_input.requires_review else "success"
     return FormatterTaskResult(
         task_id=task_input.task_id,
         agent_role=agent.config.role,
@@ -1151,6 +1665,75 @@ def _try_worker_owned_document(
     )
 
 
+def _render_grounded_answer(
+    state: AgentGraphState,
+    task_input: FormatterInput,
+) -> tuple[ContentDocument, str] | None:
+    """Project measured findings into the answer, or ``None`` when the policy forbids it.
+
+    ``None`` is the honest answer for an unmeasured/refused turn: the caller then picks
+    the GFM renderer or the Formatter LLM. Returning an empty document here instead
+    would paint a blank answer over evidence the turn actually had (I7).
+    """
+    from palatium_ai.application.agents.formatter.grounded_render import (
+        measured_confidence,
+        render_grounded_document,
+    )
+    from palatium_ai.domain.policies.grounded_answer import GroundedAnswerPolicy
+
+    decision = GroundedAnswerPolicy.decide(
+        worker_result=task_input.worker_result,
+        task_kind=task_input.context_packet.task_kind,
+        grounding=selectors.resolved_grounding(state),
+        response_shape=task_input.context_packet.response_shape,
+        missing=task_input.worker_missing,
+    )
+    if not decision.renderable:
+        agent_metrics.record_node_execution("formatter", f"grounded_render:skip:{decision.reason}")
+        return None
+    measured = task_input.worker_result
+    if measured is None:
+        # ``renderable`` is only true over a measured record (see the policy).
+        agent_metrics.record_node_execution("formatter", "grounded_render:skip:no_measurement")
+        return None
+    # The measurement is the answer's confidence; a self-reported number is exactly what
+    # I1/030 п.4 refuse to trust, so only the coverage record may supply it.
+    document = render_grounded_document(
+        task_input,
+        decision=decision,
+        confidence=measured_confidence(measured),
+    )
+    if document is None:
+        return None
+    return document, f"grounded:{decision.outcome}"
+
+
+async def _formatter_profile(state: AgentGraphState) -> ProfileProjection | None:
+    """Профиль пользователя для этого хода — детерминированное чтение (SPEC-005/I8).
+
+    Один владелец чтения на два потребителя: блок ``KNOWN FACTS`` (``facts``) и терминальный
+    ответ по бюджету (SPEC-007 §3), которому разрешено назвать пользователя проверенным
+    именем, но не выдумывать его. Персонализация выключена (``use_memory=false``) — читать
+    нечего: профиль не подсказка, а данные о человеке.
+    """
+    if not bool(state.get("use_memory", True)):
+        return None
+    ctx = get_turn_recall_context()
+    if ctx is None or ctx.memory_port is None or not (ctx.user_id or "").strip():
+        return None
+    return await load_profile(
+        ctx.memory_port,
+        user_id=ctx.user_id or "",
+        locale=selectors.resolved_response_locale(state),
+    )
+
+
+async def _formatter_profile_facts(state: AgentGraphState) -> tuple[ProfileFact, ...]:
+    """Facts for the ``KNOWN FACTS`` block (SPEC-005/I8) — empty when memory is off."""
+    projection = await _formatter_profile(state)
+    return projection.facts if projection is not None else ()
+
+
 @traceable(name=NODE_FORMATTER)
 async def formatter_node(
     state: AgentGraphState,
@@ -1158,19 +1741,21 @@ async def formatter_node(
     harness: Harness,
 ) -> AgentGraphState:
     async def run() -> tuple[AgentGraphState, object]:
+        # SPEC-007 §3: a turn that lost its budget is answered before anything is attempted —
+        # the flag is set by the node runtime when a request was refused, and it outranks
+        # every other formatter path: the answer is owed by ``budget_exhausted_writer``.
+        terminal = await _terminal_formatter_result(state)
+        if terminal is not None:
+            return terminal
         # Attached-but-unreadable is a deterministic answer, not a prompt hint: the
         # LLM used to greet the user when the fence held only the no-text notice
         # (Level 3 anti-hallucination, 020/055).
-        attachment_failure = _attachment_failure_formatter_result(state)
-        if attachment_failure is not None:
-            return attachment_failure
-        if state.get("requires_clarification"):
-            return _formatter_clarification_result(state)
-        mcp_failure = _mcp_failure_formatter_result(state)
-        if mcp_failure is not None:
-            return mcp_failure
         snapshot = OrchestrationSnapshot.from_state(state)
-        task_input = node_inputs.build_formatter_input(snapshot, state)
+        task_input = node_inputs.build_formatter_input(
+            snapshot,
+            state,
+            profile_facts=await _formatter_profile_facts(state),
+        )
         from palatium_ai.application.agents.formatter.fast_path import try_formatter_fast_path
         from palatium_ai.application.services.turn_response_cache import try_cached_formatter_result
 
@@ -1186,9 +1771,12 @@ async def formatter_node(
         if cached is not None:
             from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
 
-            if cached.output is not None:
-                emit_content_document(cached.output)
-            return cast("AgentGraphState", {"formatted": cached}), cached
+            gated = await _gate_meta_answer(cached, state)
+            if gated is cached and gated.output is not None:
+                # A replacement already emitted itself inside the writer (one paint, no
+                # second SSE frame); only a cache hit that passed the gate paints here.
+                emit_content_document(gated.output)
+            return cast("AgentGraphState", {"formatted": gated}), gated
         if current_owner(state) == "worker":
             worker_result = _try_worker_owned_document(agent, state, task_input)
             if worker_result is not None:
@@ -1208,15 +1796,220 @@ async def formatter_node(
             thread_id=snapshot.thread_id,
             document_parts=selectors.turn_document_parts(state),
         )
-        agent_output = await harness.execute_with_guardrails(agent, agent_input)
+        try:
+            agent_output = await harness.execute_with_guardrails(agent, agent_input)
+        except BudgetExhaustedError as exc:
+            # The refusal landed on the writer's *own* call (no earlier node spent the last
+            # request). This node still owes the answer, so it renders it now — falling back
+            # to the router would end the turn with no document at all (SPEC-007 §3 п.6).
+            logger.warning(
+                "formatter.budget_exhausted",
+                task_id=selectors.require_task_id(state),
+                axis=exc.axis,
+                limit=exc.limit,
+                actual=exc.actual,
+            )
+            terminal = await _budget_exhausted_formatter_result(
+                cast("AgentGraphState", {**state, "budget_exhausted": exc.axis}),
+            )
+            if terminal is None:
+                raise
+            return terminal
         result = formatter_output_to_task_result(
             agent_output,
             task_id=task_input.task_id,
             agent_role=agent.config.role,
         )
+        result = await _gate_meta_answer(result, state)
         return cast("AgentGraphState", {"formatted": result}), result
 
     return await run_logged_node(agent=agent, node_name=GRAPH_NODE_FORMATTER, state=state, run=run)
+
+
+async def _gate_meta_answer(
+    result: FormatterTaskResult,
+    state: AgentGraphState,
+) -> FormatterTaskResult:
+    """Fail closed when a phatic answer became a report about the turn's plumbing (I20).
+
+    This is a *tripwire*, not the writer: a live social turn is composed by the model
+    (ADR 0020), and the prompt already forbids meta talk (``_NO_META_RULE``). The model
+    ignored it once (2026-11-20 screenshot), so the check still runs on the assembled
+    document after every renderer. A leak is replaced by the deterministic greeting — no
+    second model call, because the model that just wrote the report is the worst judge of
+    it (020). The replacement is the fallback, not the normal answer.
+    """
+    document = result.output
+    if document is None:
+        return result
+    task_kind = selectors.resolved_task_kind(state)
+    inapplicable = _meta_gate_inapplicable(state)
+    if inapplicable is not None:
+        # A phatic *label* is not proof the turn is phatic. A follow-up mislabelled
+        # ``social_conversation`` still carries a real answer; replacing it with the
+        # greeting is the "streamed an answer, then swapped in one line" defect (live
+        # 2026-11-25). The gate still protects every new-topic greeting (I20).
+        logger.info(
+            "formatter.meta_answer_skipped",
+            task_id=selectors.require_task_id(state),
+            task_kind=task_kind,
+            reason=inapplicable,
+        )
+        return result
+    verdict = MetaAnswerPolicy.evaluate(task_kind=task_kind, document=document)
+    if not verdict.leaked:
+        return result
+    logger.warning(
+        "formatter.meta_answer_blocked",
+        task_id=selectors.require_task_id(state),
+        task_kind=task_kind,
+        reason=verdict.reason,
+    )
+    agent_metrics.record_node_execution("formatter", f"meta_answer:{verdict.reason}")
+    from palatium_ai.application.orchestration import writer
+
+    replacement = writer.render_social_greeting(state, profile=await _formatter_profile(state))
+    if replacement is None:
+        # No template copy for this script family — the same gap the exhaustion path reports
+        # (I7). Inventing a line to hide it would be worse than the visible defect.
+        logger.error(
+            "formatter.meta_answer_no_replacement",
+            task_id=selectors.require_task_id(state),
+            task_kind=task_kind,
+        )
+        return result
+    return replacement
+
+
+def _meta_gate_inapplicable(state: AgentGraphState) -> str | None:
+    """Why the phatic shape gate must not judge this turn, or ``None`` when it must.
+
+    The guard's evidence is document shape, and shape cannot tell a report about our
+    payload from a substantive answer whose intent the classifier clipped to
+    ``social_conversation``. Two structural facts say the turn carries an answer:
+
+    * ``continuation_kind`` is not ``new_topic`` — the ask continues the dialog, so a
+      rich reply is the answer to it (ContinuityPolicy already resolved the reference);
+    * the turn has worker material or a resolved prior body — the writer was given
+      content, not a phatic stimulus.
+
+    Both are typed state, not phrase lists. The live leak the gate exists for is a
+    new-topic greeting with no material, and that path stays gated (I20).
+    """
+    intent = selectors.routing_intent(state)
+    if intent is not None and intent.continuation_kind != "new_topic":
+        return "continuation"
+    if (selectors.resolved_worker_summary(state) or "").strip():
+        return "worker_material"
+    return None
+
+
+async def _budget_exhausted_formatter_result(
+    state: AgentGraphState,
+) -> tuple[AgentGraphState, FormatterTaskResult] | None:
+    """Terminal answer for a turn whose model requests were refused (SPEC-007 §3).
+
+    The Formatter is the *existing* terminal writer — no third writer is introduced for the
+    failure path (I11). It renders per intent: ``honest_exit`` from ``findings``/``missing[]``,
+    the greeting, the stored identity fact, a capability card or a clarification card. The
+    profile is read only for the two cards that need it (greeting name, identity fact); a
+    turn that never learned its intent reads nothing and answers honestly. If the copy for
+    the locale is missing, the flag stays and the caller reports an honest defect instead of
+    painting an empty card.
+    """
+    from palatium_ai.application.orchestration import writer
+
+    axis = state.get("budget_exhausted")
+    if not axis:
+        return None
+    profile = await _formatter_profile(state) if _terminal_profile_needed(state) else None
+    result = writer.render_budget_exhausted(state, profile=profile)
+    if result is None:
+        return None
+    return cast("AgentGraphState", {"formatted": result, "budget_exhausted": axis}), result
+
+
+def _terminal_profile_needed(state: AgentGraphState) -> bool:
+    """Only the greeting and the identity card read the profile (SPEC-007 §3).
+
+    An unclassified turn has no intent to read it *for* — and calling ``resolved_task_kind``
+    here would make ``ContinuityPolicy`` invent ``clarification_needed`` before the writer
+    ever asked whether the turn knows what was asked.
+    """
+    if selectors.classified_task_kind(state) is None and selectors.routing_intent(state) is None:
+        return False
+    return selectors.resolved_task_kind(state) in {"social_conversation", "identity_question"}
+
+
+async def _terminal_formatter_result(
+    state: AgentGraphState,
+) -> tuple[AgentGraphState, FormatterTaskResult] | None:
+    """Answers this node owes without touching a model, in priority order (SPEC-007 §3).
+
+    One ordered list instead of four ``if`` ladders: the exhaustion answer outranks a
+    deterministic render (it is the same render, chosen by ``budget_exhausted_writer``), and
+    both outrank an MCP failure notice. Order is the contract, so it lives in one place.
+
+    The capture confirmation opens it (owner hypothesis X1): when this turn *is* the answer to
+    the assistant's own slot question, the turn owes the stored fact, not a greeting. The
+    value was written pre-graph, so the confirmation is a read, and no model is involved.
+
+    A live social turn is deliberately NOT in this list: the greeting is language, and the
+    writer composes it with `KNOWN FACTS`/`ADDRESS FORMALITY` (ADR 0020). The template comes
+    back only through ``budget_exhausted`` above — the row still owes a greeting when no call
+    is left.
+    """
+    confirmed = await _profile_slot_answer_result(state)
+    if confirmed is not None:
+        return confirmed
+    if state.get("budget_exhausted"):
+        # The exhaustion renderer is the only answer allowed here: a locale without copy is
+        # a defect, not a reason to fall back to another deterministic path (I7).
+        return await _budget_exhausted_formatter_result(state)
+    for produce_deterministic in (
+        _attachment_failure_formatter_result,
+        _formatter_deterministic_result,
+        _mcp_failure_formatter_result,
+    ):
+        result = produce_deterministic(state)
+        if result is not None:
+            return result
+    return None
+
+
+async def _profile_slot_answer_result(
+    state: AgentGraphState,
+) -> tuple[AgentGraphState, FormatterTaskResult] | None:
+    """Confirm the slot value this turn carried — from the fact, not with a question.
+
+    The turn that answered «Как к тебе обращаться?» used to fall into the social branch and
+    greet the user again, because nothing tied the short reply to the question. The value is
+    stored by the runner before the graph runs (``profile_slot_answer``), so the confirmation
+    is the same fact renderer as «как меня зовут?»: one wording, zero model calls.
+    """
+    captured = selectors.resolved_profile_slot_answer(state)
+    if not captured:
+        return None
+    from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
+
+    profile = await _formatter_profile(state)
+    document = _identity_content_document(state=state, profile=profile)
+    emit_content_document(document)
+    result = FormatterTaskResult(
+        task_id=selectors.require_task_id(state),
+        agent_role="identity_reply",
+        status="success",
+        confidence=1.0,
+        requires_review=False,
+        output=document,
+    )
+    logger.info(
+        "agent.profile_slot_answer",
+        task_id=result.task_id,
+        thread_id=selectors.resolved_thread_id(state),
+        slot=captured.get("slot", ""),
+    )
+    return cast("AgentGraphState", {"formatted": result}), result
 
 
 def _attachment_failure_formatter_result(
@@ -1278,23 +2071,28 @@ def _mcp_failure_formatter_result(
     from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
     from palatium_ai.application.agents.formatter.deterministic import aligned_document_from_source
     from palatium_ai.application.agents.formatter.messages import localized_message
-    from palatium_ai.core.observability.adaptive_grounding import is_adaptive_grounding_enabled
-    from palatium_ai.domain.agents.researcher import MCP_EMPTY_RESULT, MCP_SERVER_UNAVAILABLE, MCP_TOOL_ERROR
+    from palatium_ai.domain.agents.researcher import (
+        MCP_EMPTY_CORPUS_RESULT,
+        MCP_EMPTY_RESULT,
+        MCP_SERVER_UNAVAILABLE,
+        MCP_TOOL_ERROR,
+    )
 
     execution = state.get("execution")
     reason = execution.error if execution is not None else None
     if not isinstance(reason, str):
         return None
+    empty_reasons = {MCP_EMPTY_RESULT, MCP_EMPTY_CORPUS_RESULT}
     if reason == MCP_SERVER_UNAVAILABLE:
         # Degradation is a capability statement, not an error plaque: name the module
         # and what still works (local uploads) — Level 5, 035.
         return _mcp_degraded_formatter_result(state, reason=reason)
     adaptive = is_adaptive_grounding_enabled((state.get("user_id") or "").strip() or None)
-    if reason == MCP_EMPTY_RESULT and adaptive:
+    if reason in empty_reasons and adaptive:
         return None
-    if reason not in {MCP_EMPTY_RESULT, MCP_TOOL_ERROR}:
+    if reason not in empty_reasons | {MCP_TOOL_ERROR}:
         return None
-    if reason == MCP_EMPTY_RESULT and not adaptive:
+    if reason in empty_reasons and not adaptive:
         from palatium_ai.core.logging import get_logger
 
         get_logger(__name__).warning(
@@ -1305,9 +2103,12 @@ def _mcp_failure_formatter_result(
         )
     snapshot = OrchestrationSnapshot.from_state(state)
     task_input = node_inputs.build_formatter_input(snapshot, state)
+    # Flag-off mode has no corpus-specific sentence: the shipped "nothing found" line is
+    # the honest stub there, and a catalog key nobody added would silently drop the answer.
+    copy_reason = MCP_EMPTY_RESULT if reason == MCP_EMPTY_CORPUS_RESULT else reason
     text = localized_message(
         task_input.response_locale,
-        reason,
+        copy_reason,
         user_text=selectors.resolved_user_text(state),
     )
     if not text:
@@ -1361,20 +2162,131 @@ def _mcp_degraded_formatter_result(
     return cast("AgentGraphState", {"formatted": result}), result
 
 
-def _formatter_clarification_result(
+def _formatter_deterministic_result(
     state: AgentGraphState,
-) -> tuple[AgentGraphState, FormatterTaskResult]:
+) -> tuple[AgentGraphState, FormatterTaskResult] | None:
+    """Answers that must not depend on a model: refusal first, then clarification.
+
+    Refusal outranks clarification on purpose. A refusal carries a machine reason that says the
+    worker already produced prose we could not support; asking the user for another file while
+    that text is still in state would let the Formatter paint it.
+    """
+    refusal = _formatter_refusal_result(state)
+    if refusal is not None:
+        return refusal
+    if state.get("requires_clarification"):
+        return _formatter_clarification_result(state)
+    return None
+
+
+def _formatter_refusal_result(
+    state: AgentGraphState,
+) -> tuple[AgentGraphState, FormatterTaskResult] | None:
+    """Deterministic honest refusal for a ``refusal_reason`` set by a worker (SPEC-001 §4).
+
+    Not a model call on purpose. The answer this replaces was unsupported prose; asking a
+    Formatter LLM to "explain that you cannot answer" gives the same model another chance to
+    restate the unsupported claim. A statement plus the measured coverage is enough, and the
+    numbers are the reader's, so the user learns how much of the file was actually read (091.5).
+    """
+    reason = str(state.get("refusal_reason") or "").strip()
+    if not reason:
+        return None
     from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
+    from palatium_ai.application.agents.formatter.coverage_lines import (
+        coverage_evidence_line,
+        coverage_read_line,
+    )
+    from palatium_ai.application.agents.formatter.messages import localized_message
     from palatium_ai.domain.content import ContentDocument
     from palatium_ai.domain.content.content_document import DocumentMeta, ParagraphBlock
 
-    question = state.get("clarification_question") or "?"
+    snapshot = OrchestrationSnapshot.from_state(state)
+    task_input = node_inputs.build_formatter_input(snapshot, state)
+    user_text = selectors.resolved_user_text(state)
+    text = localized_message(task_input.response_locale, reason, user_text=user_text)
+    if not text:
+        return None
+    blocks = [ParagraphBlock(type="paragraph", text=text)]
+    measured = _measured_worker_result(state)
+    if measured is not None:
+        # Always the measured line, including ``coverage.size_unknown``: an unmeasured size
+        # is a fact worth stating, and the old guard (``units_total`` truthy) silently
+        # dropped the whole line — including for a measured empty source.
+        blocks.extend(
+            ParagraphBlock(type="paragraph", text=line)
+            for line in (
+                coverage_read_line(measured.coverage, locale=task_input.response_locale, user_text=user_text),
+                coverage_evidence_line(measured.coverage, locale=task_input.response_locale, user_text=user_text),
+            )
+            if line
+        )
+    doc = ContentDocument(
+        schema_version=1,
+        locale=selectors.resolved_response_locale(state),
+        title=None,
+        blocks=tuple(blocks),
+        actions=(),
+        meta=DocumentMeta(
+            confidence=1.0,
+            requires_review=False,
+            source_refs=(),
+            interaction="none",
+        ),
+    )
+    emit_content_document(doc)
+    result = FormatterTaskResult(
+        task_id=selectors.require_task_id(state),
+        agent_role="formatter",
+        status="success",
+        confidence=1.0,
+        requires_review=False,
+        output=doc,
+        error=reason,
+    )
+    return cast("AgentGraphState", {"formatted": result}), result
+
+
+def _measured_worker_result(state: AgentGraphState) -> WorkerResult | None:
+    """The measured record on this turn, when the worker produced one."""
+    return selectors.resolved_worker_result(state)
+
+
+def _formatter_clarification_result(
+    state: AgentGraphState,
+) -> tuple[AgentGraphState, FormatterTaskResult] | None:
+    """The question the turn asked, or nothing — never a bare «?» (owner hypothesis X5).
+
+    ``clarification_question`` is data the classifier/continuity set, and
+    ``clarification_reason`` is a machine code the worker set when it named the gap without
+    writing the question (S1). ``clarification_line`` resolves the precedence and the locale;
+    when neither yields a sentence the turn has nothing to ask, and the caller fails closed
+    (no document) instead of painting punctuation.
+    """
+    from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
+    from palatium_ai.application.agents.formatter.messages import clarification_line
+    from palatium_ai.domain.content import ContentDocument
+    from palatium_ai.domain.content.content_document import DocumentMeta, ParagraphBlock
+
     locale = selectors.resolved_response_locale(state)
+    question = clarification_line(
+        locale,
+        question=str(state.get("clarification_question") or ""),
+        reason=str(state.get("clarification_reason") or ""),
+        user_text=selectors.resolved_user_text(state),
+    )
+    if not question:
+        logger.error(
+            "answer.clarification_question_missing",
+            task_id=str(state.get("task_id") or ""),
+            thread_id=selectors.resolved_thread_id(state),
+        )
+        return None
     doc = ContentDocument(
         schema_version=1,
         locale=locale,
         title=None,
-        blocks=(ParagraphBlock(type="paragraph", text=str(question)[:8000]),),
+        blocks=(ParagraphBlock(type="paragraph", text=question[:8000]),),
         actions=(),
         meta=DocumentMeta(
             confidence=1.0,
@@ -1398,6 +2310,14 @@ def _formatter_clarification_result(
 def route_after_context(
     state: AgentGraphState,
 ) -> Literal["researcher", "coder", "analyst", "parallel_workers", "critic", "formatter"]:
+    if state.get("budget_exhausted"):
+        # SPEC-007: skipping the rest of the pipeline is the point — every step below would
+        # spend a request the turn no longer has, and the Formatter owes the answer.
+        return _record_handoff(
+            from_node=GRAPH_NODE_WEAVING,
+            to_node=GRAPH_NODE_FORMATTER,
+            reason="budget_exhausted",
+        )
     if state.get("requires_clarification"):
         return _record_handoff(
             from_node=GRAPH_NODE_WEAVING,
@@ -1452,14 +2372,80 @@ def route_after_context(
     )
 
 
+def route_after_worker(state: AgentGraphState) -> Literal["critic", "formatter"]:
+    """I2 at the graph level: a refusal never passes through Critic or Formatter prose.
+
+    The worker node already wrote the typed reason, because a router must stay pure in
+    LangGraph. Only ``refusal_reason`` takes the short edge: a refusal is rendered from a
+    machine code, and letting a model rewrite it would give the unsupported answer a second
+    chance to be restated. Clarification keeps its existing path (Critic → Formatter), where
+    ``route_after_critic`` already ends the turn — changing that is a separate decision.
+    """
+    if state.get("budget_exhausted"):
+        # SPEC-007: no revision loop on a turn out of calls — Critic would be refused too, and
+        # the partial answer must reach the user (or the honest exit) without more prose.
+        return _record_handoff(
+            from_node=GRAPH_NODE_RESEARCHER,
+            to_node=GRAPH_NODE_FORMATTER,
+            reason="budget_exhausted",
+        )
+    if (state.get("refusal_reason") or "").strip():
+        return _record_handoff(
+            from_node=GRAPH_NODE_RESEARCHER,
+            to_node=GRAPH_NODE_FORMATTER,
+            reason="grounding_required_no_evidence",
+        )
+    return _record_handoff(
+        from_node=GRAPH_NODE_RESEARCHER,
+        to_node=GRAPH_NODE_CRITIC,
+        reason="worker_ready",
+    )
+
+
+def route_after_agentless_stage(
+    *,
+    from_node: GraphNodeId,
+    to_node: GraphNodeId,
+    reason: str = "stage_ready",
+) -> Callable[[AgentGraphState], GraphNodeId]:
+    """Wrap an unconditional stage edge so an exhausted turn goes to the Formatter instead.
+
+    ``continuation → supervisor → weaving`` and ``coder/analyst/parallel → critic`` are
+    static edges: they exist because those stages always run. A turn that already has no
+    budget left must not walk them — each would be refused and the turn would end without a
+    writer. The normal next node is passed in, so a new static edge cannot forget the case.
+    """
+
+    def route(state: AgentGraphState) -> GraphNodeId:
+        if state.get("budget_exhausted"):
+            return _record_handoff(from_node=from_node, to_node=GRAPH_NODE_FORMATTER, reason="budget_exhausted")
+        return _record_handoff(from_node=from_node, to_node=to_node, reason=reason)
+
+    return route
+
+
 def route_after_critic(state: AgentGraphState) -> Literal["quality_revision", "formatter"]:
     """Critic → worker revision loop (bounded) or Formatter (HITL/finalize)."""
+    if state.get("budget_exhausted"):
+        return _record_handoff(
+            from_node=GRAPH_NODE_CRITIC,
+            to_node=GRAPH_NODE_FORMATTER,
+            reason="budget_exhausted",
+        )
     # Required-empty clarification and terminal MCP empty/error cannot improve via revision.
     if state.get("requires_clarification"):
         return _record_handoff(
             from_node=GRAPH_NODE_CRITIC,
             to_node=GRAPH_NODE_FORMATTER,
             reason="requires_clarification",
+        )
+    # I2 safety net for worker paths that reach Critic (parallel, coder, analyst): a refusal
+    # written by a worker is rendered, never revised into prose.
+    if (state.get("refusal_reason") or "").strip():
+        return _record_handoff(
+            from_node=GRAPH_NODE_CRITIC,
+            to_node=GRAPH_NODE_FORMATTER,
+            reason="grounding_required_no_evidence",
         )
     if _terminal_mcp_worker_failure(state):
         return _record_handoff(
@@ -1492,15 +2478,23 @@ def route_after_critic(state: AgentGraphState) -> Literal["quality_revision", "f
 
 
 def _terminal_mcp_worker_failure(state: AgentGraphState) -> bool:
-    """True when Researcher already closed on empty/error MCP — no revise."""
+    """True when Researcher already closed on empty/error MCP — no revision can help.
+
+    A rendered clarification is **not** a failure: the worker asked the user a question
+    instead of producing prose, and the turn ends in Formatter with ``requires_clarification``.
+    Such a turn must never be labelled ``terminal_mcp_failure`` (repro: empty-corpus
+    clarification showed up under the failure handoff reason instead of its own).
+    """
     from palatium_ai.domain.agents.researcher import (
         ATTACHMENT_REFERENCE_UNRESOLVED,
-        GROUNDING_REQUIRED_EMPTY,
+        MCP_EMPTY_CORPUS_RESULT,
         MCP_EMPTY_RESULT,
         MCP_SERVER_UNAVAILABLE,
         MCP_TOOL_ERROR,
     )
 
+    if state.get("requires_clarification"):
+        return False
     execution = state.get("execution")
     if execution is None or execution.status == "success":
         return False
@@ -1509,10 +2503,11 @@ def _terminal_mcp_worker_failure(state: AgentGraphState) -> bool:
     reason = execution.error
     return isinstance(reason, str) and reason in {
         MCP_EMPTY_RESULT,
+        # An empty scope will not fill itself on a retry either — same terminal gate.
+        MCP_EMPTY_CORPUS_RESULT,
         MCP_TOOL_ERROR,
         # A downed module will not come back within one revision: report degradation.
         MCP_SERVER_UNAVAILABLE,
-        GROUNDING_REQUIRED_EMPTY,
         # The thread's file set cannot change on retry: revision is pure waste.
         ATTACHMENT_REFERENCE_UNRESOLVED,
     }
@@ -1520,7 +2515,13 @@ def _terminal_mcp_worker_failure(state: AgentGraphState) -> bool:
 
 def route_after_quality_revision(
     state: AgentGraphState,
-) -> Literal["researcher", "coder", "analyst", "parallel_workers"]:
+) -> Literal["researcher", "coder", "analyst", "parallel_workers", "formatter"]:
+    if state.get("budget_exhausted"):
+        return _record_handoff(
+            from_node=GRAPH_NODE_QUALITY_REVISION,
+            to_node=GRAPH_NODE_FORMATTER,
+            reason="budget_exhausted",
+        )
     if ParallelWorkerPolicy.decide_from_steps(selectors.execution_plan_steps(state)).parallel:
         return _record_handoff(
             from_node=GRAPH_NODE_QUALITY_REVISION,

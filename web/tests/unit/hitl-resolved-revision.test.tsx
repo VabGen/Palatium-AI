@@ -19,10 +19,10 @@ import type {
   HitlRespondResponse,
 } from '../../src/types/contentDocument';
 
-const respondHitlCard = vi.fn<() => Promise<HitlRespondResponse>>();
+const respondHitlCard = vi.fn<(args: unknown[]) => Promise<HitlRespondResponse>>();
 
 vi.mock('../../src/api/client', () => ({
-  respondHitlCard: () => respondHitlCard(),
+  respondHitlCard: (...args: unknown[]) => respondHitlCard(args),
   fetchHitlStepUpChallenge: async () => ({ required: false, method: 'none' }),
 }));
 
@@ -125,6 +125,66 @@ describe('HitlCards resolved event', () => {
 
     await waitFor(() => expect(events).toHaveLength(1));
     expect(events[0].revision).toBeNull();
+  });
+
+  it('sends the human note with a review reject — «Переработать» is a choice', async () => {
+    respondWith(null, null);
+
+    render(<HitlCards cards={[card()]} onResolved={() => undefined} />);
+    fireEvent.change(screen.getByPlaceholderText(/Что изменить/), {
+      target: { value: '  добавь срок оплаты  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Доработать/ }));
+
+    await waitFor(() => expect(respondHitlCard).toHaveBeenCalled());
+    const args = respondHitlCard.mock.calls[0][0] as unknown[];
+    // respondHitlCard(cardId, actionId, token, idempotencyKey, userId, orgId, assertion, feedback)
+    expect(args[1]).toBe('reject');
+    expect(args[7]).toBe('добавь срок оплаты');
+  });
+
+  it('never sends a note on approve', async () => {
+    respondWith(
+      {
+        task_id: 'task-1',
+        agent_role: 'formatter',
+        status: 'success',
+        confidence: 0.9,
+        requires_review: false,
+        error: null,
+        output: doc('Принято.'),
+        hitl_cards: [],
+      } as never,
+      null
+    );
+
+    render(
+      <HitlCards
+        cards={[
+          card({
+            options: [
+              {
+                action_id: 'approve',
+                label: 'Подтвердить',
+                kind: 'approve',
+                style: 'primary',
+                action_token: 'token-token-token-token-1234',
+              },
+            ],
+          }),
+        ]}
+        onResolved={() => undefined}
+      />
+    );
+    fireEvent.change(screen.getByPlaceholderText(/Что изменить/), {
+      target: { value: 'не должно уйти' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Подтвердить/ }));
+
+    await waitFor(() => expect(respondHitlCard).toHaveBeenCalled());
+    const args = respondHitlCard.mock.calls[0][0] as unknown[];
+    expect(args[1]).toBe('approve');
+    expect(args[7]).toBeNull();
   });
 
   it('shows purpose-matched busy copy on file choice — never «Сохраняем…»', async () => {

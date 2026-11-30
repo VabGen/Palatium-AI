@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from palatium_ai.domain.agents.evidence import WorkerResult
 from palatium_ai.domain.memory import DialogTurnWindow
 
 from .context_packet import ContextPacket
@@ -25,12 +27,29 @@ EVIDENCE_EXCERPT_MAX_CHARS = 24_000
 ATTACHMENT_REFERENCE_UNRESOLVED = "attachment_reference_unresolved"
 # Machine codes. Formatter maps them; they are not user-facing prose.
 MCP_EMPTY_RESULT = "mcp_empty_result"
+#: The search scope holds no documents at all (EXISTS probe on a zero-hit search). A
+#: different sentence from a plain miss: the user can act on "nothing is loaded here",
+#: while "rephrase" would be a lie about a corpus that does not exist yet.
+MCP_EMPTY_CORPUS_RESULT = "mcp_empty_corpus"
 MCP_TOOL_ERROR = "mcp_tool_error"
 # The MCP server could not be reached at all (transport down / circuit open). The
 # answer is a degradation notice, never a tool-error line (Level 5, 035).
 MCP_SERVER_UNAVAILABLE = "mcp_server_unavailable"
 # Adaptive grounding: required retrieval returned empty — ask user for source.
 GROUNDING_REQUIRED_EMPTY = "grounding_required_empty"
+# Adaptive grounding: retrieval was empty because the scope holds no documents at all.
+# Same clarify gate as above, different sentence — "load a document" is actionable, while
+# "rephrase your question" would misdescribe an empty corpus.
+GROUNDING_REQUIRED_EMPTY_CORPUS = "grounding_required_empty_corpus"
+# Required grounding, measured evidence empty: the worker wrote prose nothing in the source
+# supports. A distinct code from the one above — "we found no source" and "we read the source
+# and cannot point at the sentence" need different user-facing answers (I2, I7).
+GROUNDING_REQUIRED_NO_EVIDENCE = "grounding_required_no_evidence"
+# The worker named the gap («a source is needed») and wrote no question of its own. The turn
+# still owes the user a question, but the sentence is *copy for this machine reason* — it lives
+# in the formatter's locale map next to ``mcp_tool_error``, resolved like ``refusal_reason``,
+# never authored at the node (owner S1).
+CLARIFICATION_SOURCE_REQUIRED = "clarification_source_required"
 
 
 class ResearcherInput(BaseModel):
@@ -47,6 +66,23 @@ class ResearcherInput(BaseModel):
     memory_hints: tuple[str, ...] = ()
 
 
+class ResearcherFinding(BaseModel):
+    """A claim the model makes plus the sentence it says it copied (SPEC-001 §4, I1/I3).
+
+    Only two fields, and both are checkable: the claim is the worker's own sentence, the quote
+    must be a verbatim substring of the body the model was given. ``page`` is deliberately absent
+    — the model does not know the page, it guesses, and a wrong page is a false anchor. The page
+    is derived from our own ``[[page N]]`` markers where the quote was found.
+    """
+
+    model_config = {"frozen": True}
+
+    claim: str = Field(min_length=1, max_length=500)
+    #: Copied text, not a paraphrase. ``min_length=8`` matches ``Evidence.quote``: short norms
+    #: are legitimate, and uniqueness in the source (not length) is the real defence.
+    quote: str = Field(min_length=8, max_length=2000)
+
+
 class ResearcherOutput(BaseModel):
     """Результат аналитического/поискового ответа."""
 
@@ -55,6 +91,10 @@ class ResearcherOutput(BaseModel):
     summary: str = Field(min_length=1)
     confidence: float = Field(ge=0.0, le=1.0)
     sources_used: tuple[str, ...] = Field(default_factory=tuple)
+    #: What the answer claims, with the quote that backs each claim. An empty tuple is honest:
+    #: an answer that cites nothing is not a failure, it is an answer with no evidence — and
+    #: the graph says so instead of guessing (I1).
+    findings: tuple[ResearcherFinding, ...] = ()
     grounding_satisfied: bool = False
     grounding_degraded: bool = False
     cannot_answer_without_source: bool = False
@@ -63,6 +103,14 @@ class ResearcherOutput(BaseModel):
     #: user asked us to summarize is a legitimate quote, not an invented PII leak.
     #: Never streamed to the client — only Critic consumes it as an allowed source.
     evidence_excerpt: str = Field(default="", max_length=EVIDENCE_EXCERPT_MAX_CHARS)
+    #: Reader metadata, never parsed from the LLM payload: which attachment ``evidence_excerpt``
+    #: came from. It is what lets the I1 producer cite a real ``attachment_id`` instead of a
+    #: guess (SPEC-001 §5). ``None`` when the body came from several files or from no file.
+    evidence_attachment_id: UUID | None = None
+    #: The measured record, produced by the path that held the **whole** attachment text. It is
+    #: absent for unmeasured turns (no attachment body in hand), and that is different from
+    #: "measured empty" — an I7 distinction the graph must not blur (SPEC-001 §5).
+    measured: WorkerResult | None = None
 
 
 class ResearcherTaskResult(TaskResult):
@@ -76,6 +124,14 @@ class ResearcherTaskResult(TaskResult):
     grounding_satisfied: bool = False
     grounding_degraded: bool = False
     cannot_answer_without_source: bool = False
+    #: The clarify question is "nothing is loaded in this scope", not "nothing matched".
+    #: Travels beside ``cannot_answer_without_source`` so the parallel merge can keep the
+    #: distinction (a lost flag would re-word an empty corpus as a plain miss).
+    empty_corpus: bool = False
     worker_kind: WorkerKind = "researcher"
     worker_language: str = ""
     worker_findings: tuple[str, ...] = ()
+    #: Measured evidence record for an answer written over one attachment (SPEC-001 §5).
+    #: ``None`` means "not measured" — no attachment body was in hand — and the log says so
+    #: instead of reporting a zero that looks like a violation (I7: no verdict without data).
+    worker_result: WorkerResult | None = None

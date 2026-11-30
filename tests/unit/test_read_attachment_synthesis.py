@@ -63,21 +63,18 @@ def _packet(
 
 
 class _Harness:
-    def __init__(self) -> None:
+    def __init__(self, payload: dict[str, object] | None = None) -> None:
         self.calls = 0
+        self.payload = payload
 
     async def call_llm(self, *_args: object, **_kwargs: object) -> SimpleNamespace:
         self.calls += 1
-        return SimpleNamespace(
-            content=json.dumps(
-                {
-                    "summary": "Рекомендации: уточнить срок и ответственность сторон.",
-                    "confidence": 0.9,
-                    "sources_used": ["mcp:platform.read_attachment"],
-                },
-                ensure_ascii=False,
-            )
-        )
+        payload = self.payload or {
+            "summary": "Рекомендации: уточнить срок и ответственность сторон.",
+            "confidence": 0.9,
+            "sources_used": ["mcp:platform.read_attachment"],
+        }
+        return SimpleNamespace(content=json.dumps(payload, ensure_ascii=False))
 
 
 def _deps(harness: _Harness) -> McpPathDeps:
@@ -130,6 +127,43 @@ async def test_analysis_output_carries_evidence_for_pii_checks() -> None:
     assert isinstance(output.output, ResearcherOutput)
     assert "ДОГОВОР № 15/2026" in output.output.evidence_excerpt
     assert output.output.evidence_excerpt.strip()
+
+
+@pytest.mark.asyncio()
+async def test_analysis_synthesis_carries_attachment_id_and_checks_its_quotes() -> None:
+    """The synthesized answer is measurable: real id + quotes the model must have copied (I1/I3)."""
+    from palatium_ai.application.orchestration.agent_bridge import _measured_worker_result
+
+    harness = _Harness(
+        {
+            "summary": "Договор № 15/2026 регулирует сроки и ответственность.",
+            "confidence": 0.8,
+            "sources_used": ["mcp:platform.read_attachment"],
+            "findings": [
+                {"claim": "Это договор 15/2026", "quote": "ДОГОВОР № 15/2026"},
+                {"claim": "Предусмотрен штраф", "quote": "штраф 50 000 рублей"},
+            ],
+        }
+    )
+    outcome = MCPToolCallOutcome(content=[{"type": "text", "text": _envelope(_CONTRACT_BODY)}])
+    output = await mcp_outcome_to_output(
+        _deps(harness),
+        ResearcherInput(task_id="t-rec", context_packet=_packet(strategy="retrieve_then_reason")),
+        outcome,
+        "platform",
+        "read_attachment",
+        uuid4(),
+    )
+
+    assert isinstance(output.output, ResearcherOutput)
+    assert output.output.evidence_attachment_id == UUID(_ATTACHMENT_ID)
+
+    measured = _measured_worker_result(output.output)
+    assert measured is not None
+    assert [finding.claim for finding in measured.findings] == ["Это договор 15/2026"]
+    # Two claims proposed, one quote really in the file: the ratio is the honest evidence term.
+    assert measured.coverage.findings_total == 2
+    assert measured.coverage.findings_with_evidence == 1
 
 
 @pytest.mark.asyncio()

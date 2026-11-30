@@ -10,6 +10,8 @@ leak both (ORION-7 after VEGA-9). Detection is structural subject-overlap via
 
 from __future__ import annotations
 
+from pydantic import BaseModel, Field
+
 from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
 from palatium_ai.domain.policies.memory_mutation import MemoryMutationPolicy
 
@@ -17,6 +19,20 @@ from palatium_ai.domain.policies.memory_mutation import MemoryMutationPolicy
 #: Lower than medium-memory ``MIN_EXISTING_OVERLAP`` (0.6): dialog corrections are
 #: short («клиент — X» → «клиент — Y») and share fewer tokens.
 CORRECTION_SUBJECT_RATIO = 0.4
+
+
+class CorrectionSignal(BaseModel):
+    """The user restated a claim in the same slot: which claim was replaced, by what.
+
+    A typed signal, not a phrase match: the structural way to tell «меня зовут Геннадий»
+    from «меня зовут Геннадий Петров» is *same subject slot, changed value*. The axis
+    stays with this policy (055) — the reply service renders, it does not detect.
+    """
+
+    model_config = {"frozen": True}
+
+    retracted: str = Field(min_length=1, max_length=4_000)
+    corrected: str = Field(min_length=1, max_length=4_000)
 
 
 class DialogCorrectionPolicy:
@@ -38,8 +54,9 @@ class DialogCorrectionPolicy:
     ) -> tuple[str, ...]:
         """Drop recall/scratchpad pins that a later dialog assertion revises (W10 2b).
 
-        ``as_prompt_block`` redacts dialog turns, then re-pins medium/scratchpad
-        hints — without this filter ORION-7 re-entered the prompt after VEGA-9.
+        ``history_messages`` redacts dialog turns, then adds medium/scratchpad hints as
+        ``system``/``memory_facts`` — without this filter ORION-7 re-entered the prompt
+        after VEGA-9.
         """
         assertions = tuple(turn.content for turn in turns if turn.role == "user" and not cls._is_question(turn.content))
         if not assertions:
@@ -83,6 +100,25 @@ class DialogCorrectionPolicy:
         return tuple(turn for index, turn in enumerate(turns) if index not in drop)
 
     @classmethod
+    def detect_correction(cls, turns: tuple[DialogTurn, ...]) -> CorrectionSignal | None:
+        """Newest user restatement that revises an earlier one (no phrase list).
+
+        Reuses ``supersedes`` — the same structural rule ``redact_superseded`` applies.
+        Returns ``None`` when nothing was revised: a plain new ask is not a correction,
+        and inventing a signal there would make the reply apologise for nothing.
+        """
+        user_turns = [turn for turn in turns if turn.role == "user"]
+        if len(user_turns) < 2:
+            return None
+        latest = user_turns[-1]
+        if cls._is_question(latest.content):
+            return None
+        for earlier in reversed(user_turns[:-1]):
+            if cls.supersedes(latest.content, earlier.content):
+                return CorrectionSignal(retracted=earlier.content.strip(), corrected=latest.content.strip())
+        return None
+
+    @classmethod
     def supersedes(cls, later: str, earlier: str) -> bool:
         """True when ``later`` revises the same subject slot as ``earlier``."""
         if cls._is_question(later):
@@ -109,4 +145,4 @@ class DialogCorrectionPolicy:
         return bool(stripped) and stripped.endswith("?")
 
 
-__all__ = ["CORRECTION_SUBJECT_RATIO", "DialogCorrectionPolicy"]
+__all__ = ["CORRECTION_SUBJECT_RATIO", "CorrectionSignal", "DialogCorrectionPolicy"]

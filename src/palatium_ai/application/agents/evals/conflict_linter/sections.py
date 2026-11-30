@@ -9,7 +9,11 @@ import re
 from dataclasses import dataclass
 from typing import Final
 
-_HEADER: Final[re.Pattern[str]] = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
+# H1..H6: agent prompts declare their real sections with ``##`` (only the identity
+# preamble uses ``#``), so splitting on H1 alone merged every section of a
+# formatter-shaped prompt into one "(preamble)" body and reported must/may pairs
+# from unrelated sections as a conflict.
+_HEADER: Final[re.Pattern[str]] = re.compile(r"^#{1,6}\s+(.+?)\s*$", re.MULTILINE)
 
 
 @dataclass(frozen=True, slots=True)

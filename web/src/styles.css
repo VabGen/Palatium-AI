@@ -2081,9 +2081,13 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   margin-inline: auto;
   padding: 0 var(--shell-pad-x);
   align-items: flex-start;
-  animation: fadeSlide var(--duration-slow) var(--ease-out) forwards;
-  opacity: 0;
-  transform: translateY(6px);
+  /*
+   * Entrance = `backwards`, not `forwards`: the base state is already painted and
+   * only the `from` frame hides the element. With `opacity: 0` in the base style a
+   * canceled/never-started animation left the whole transcript invisible — the
+   * «белый экран» after a HITL card appeared. Fail visible, animate the motion.
+   */
+  animation: msg-enter var(--duration-slow) var(--ease-out) backwards;
 }
 
 /* Column + full-width bubble: keep actions in a horizontal row under prose. */
@@ -3696,6 +3700,81 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-bottom: 0;
 }
 
+/*
+ * A wide table on a phone: one row per card.
+ *
+ * `.block-table td` pins `min-width: 6rem` plus 14px side padding, so a column needs
+ * ~124px and five columns need ~620px — on a 390px viewport a row can only be finished
+ * by scrolling sideways, and the first column leaves the screen while you read the last.
+ * Below the mobile breakpoint (same 720px the rest of the shell uses) a table with more
+ * than four columns becomes a stack of cards: the row keeps its own frame, and every
+ * value carries its column name, so a number is never orphaned from what it measures.
+ *
+ * `thead` is removed from the flow with `display: none`, not visually hidden: the label
+ * already repeats the header next to each value, and a hidden-but-announced header row
+ * would make a screen reader read five names twice. Tradeoff, stated out loud: in this
+ * mode the table reads as a description list, not as a grid — which is the honest form
+ * for a phone. Desktop keeps the real table with `scope="col"`.
+ */
+@media (max-width: 720px) {
+  .block-table-wrap--stacked {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .block-table-wrap--stacked .block-table,
+  .block-table-wrap--stacked .block-table tbody,
+  .block-table-wrap--stacked .block-table tr,
+  .block-table-wrap--stacked .block-table td {
+    display: block;
+    width: 100%;
+  }
+  .block-table-wrap--stacked .block-table thead {
+    display: none;
+  }
+  .block-table-wrap--stacked .block-table tr {
+    padding: 4px 0;
+    border: 1px solid var(--stroke);
+    border-radius: 12px;
+    background: var(--bg-elevated);
+  }
+  .block-table-wrap--stacked .block-table tr + tr {
+    margin-top: 8px;
+  }
+  .block-table-wrap--stacked .block-table td {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--stroke);
+  }
+  /*
+   * The value keeps its own box: a `<td>` turned into a flex container splits inline
+   * markdown into separate flex items (`**bold**` text, a cite chip), which adds a gap
+   * inside a sentence and wraps at the wrong place. The box keeps the value inline.
+   */
+  .block-table-wrap--stacked .block-table__value {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .block-table-wrap--stacked .block-table tr td:last-child {
+    border-bottom: 0;
+  }
+  .block-table-wrap--stacked .block-table td::before {
+    content: attr(data-label);
+    flex: 0 0 40%;
+    max-width: 40%;
+    color: var(--kimi-labels-tertiary);
+    font-size: 12px;
+    line-height: 20px;
+  }
+  /* A header that was empty on desktop stays empty here — no dangling label column. */
+  .block-table-wrap--stacked .block-table td[data-label='']::before {
+    content: none;
+  }
+}
+
 .block-callout {
   display: flex;
   align-items: flex-start;
@@ -4166,7 +4245,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
    Задержка нарастает с шагом 40 ms и не превышает 3-ю карточку — длинная
    лестница заставила бы ждать последнюю. */
 .hitl-stack > .hitl-card {
-  animation: fadeSlide var(--duration-base) var(--ease-out) backwards;
+  animation: msg-enter var(--duration-base) var(--ease-out) backwards;
 }
 .hitl-stack > .hitl-card:nth-child(2) {
   animation-delay: 40ms;
@@ -4211,6 +4290,11 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   color: var(--text);
   padding: 0.6rem 0.75rem;
   font: inherit;
+}
+/* Optional «what to change» note on a quality-review card — sits above the action strip. */
+.hitl-review-note {
+  display: block;
+  margin: 0 0 var(--space-2);
 }
 .hitl-card.status-resolved {
   border-color: color-mix(in srgb, var(--success) 45%, var(--stroke));
@@ -4488,6 +4572,22 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 @keyframes fadeSlide {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/*
+ * Entrance of a message row and of the HITL card inside it. The `from` frame is
+ * explicit on purpose: with only a `to` frame the animation animates the element
+ * from its base state, i.e. it is a silent no-op for an already-visible card.
+ */
+@keyframes msg-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
   to {
     opacity: 1;
     transform: translateY(0);

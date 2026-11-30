@@ -13,11 +13,18 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.logging.redact import redact_text
 from palatium_ai.core.observability.audit import get_audit_logger
 from palatium_ai.core.observability.metrics import agent_metrics
+from palatium_ai.core.prompting.fences import sanitize_user_text
 from palatium_ai.domain.agents.formatter import FormatterTaskResult
 from palatium_ai.domain.agents.intent import IntentTaskResult
 from palatium_ai.domain.content import ContentDocument, DocumentRevision, document_content_hash, document_revision
+from palatium_ai.domain.memory.profile_facts import coerce_profile_slot
 from palatium_ai.domain.memory.turns import DialogTurnWindow
-from palatium_ai.domain.policies.extract_admission import ExtractAdmissionPolicy
+from palatium_ai.domain.policies.extract_admission import (
+    PROFILE_CAPTURE_REASON_PREFIX,
+    PROFILE_SLOT_REASON_PREFIX,
+    ExtractAdmissionPolicy,
+)
+from palatium_ai.domain.policies.turn_input import require_turn_words
 
 if TYPE_CHECKING:
     from palatium_ai.application.orchestration.state import AgentGraphState
@@ -28,6 +35,12 @@ logger = get_logger(__name__)
 #: Payload schema tag for persisted assistant turns. History readers must keep treating
 #: unknown tags as "no structured document" instead of guessing a shape.
 ASSISTANT_TURN_SCHEMA = "assistant_turn_v1"
+
+#: Transcript text for a turn that produced no answer (F25). A dialog turn cannot be empty
+#: (``DialogTurn.content`` is ``min_length=1``) and must not carry the machine ``error``
+#: code: the marker says "there was no answer" to the next turn's model, and the client
+#: paints its own copy when a hydrated turn has no document.
+EMPTY_ASSISTANT_TURN = "(empty assistant response)"
 
 PENDING_ATTACHMENT_IDS_KEY = "pending_attachment_ids"
 
@@ -99,12 +112,52 @@ async def enqueue_turn_extract(
     task_kind = resolved_turn_kind(final_state)
     strategy = orch_selectors.selected_strategy(final_state)
     use_memory = bool(final_state.get("use_memory", True))
+    slot_answer = final_state.get("profile_slot_answer")
+    resolved_slot = None
+    if isinstance(slot_answer, dict):
+        resolved_slot = coerce_profile_slot(slot_answer.get("slot"))
     admission = ExtractAdmissionPolicy.decide(
         task_kind=task_kind,
         strategy=strategy,
         use_memory=use_memory,
+        # The user's own words only: a stated name/locale/org is the one fact the axes deny
+        # and a later turn cannot rebuild (SPEC-005 §11 п.1). Attachment text never lands here.
+        user_text=str(final_state.get("user_text") or ""),
+        # A slot the resolver read from our own question is a stated fact even without a
+        # signal phrase (owner X2). It is already stored; extract may still learn the rest.
+        slot_answer=resolved_slot,
     )
     if admission.admit:
+        if admission.reason.startswith(PROFILE_CAPTURE_REASON_PREFIX):
+            logger.info(
+                "memory_extract.profile_capture",
+                slot=admission.reason.removeprefix(PROFILE_CAPTURE_REASON_PREFIX),
+                task_kind=task_kind,
+                strategy=strategy,
+                thread_id=thread_id,
+                task_id=task_id,
+            )
+        elif admission.reason.startswith(PROFILE_SLOT_REASON_PREFIX):
+            logger.info(
+                "memory_extract.profile_slot_answer",
+                slot=admission.reason.removeprefix(PROFILE_SLOT_REASON_PREFIX),
+                task_kind=task_kind,
+                strategy=strategy,
+                thread_id=thread_id,
+                task_id=task_id,
+            )
+        else:
+            # A plain admit used to log nothing, so a window full of ordinary admissions
+            # read as "admission was never consulted" in the H0 audit (T16 ``no_data``).
+            # One row per admitted turn, with the reason, keeps the admit rate countable.
+            logger.info(
+                "memory_extract.admitted",
+                reason=admission.reason,
+                task_kind=task_kind,
+                strategy=strategy,
+                thread_id=thread_id,
+                task_id=task_id,
+            )
         await consolidation.enqueue(
             thread_id=thread_id,
             task_id=task_id,
@@ -133,24 +186,70 @@ def tenant_budget_key(*, user_id: str | None, org_id: str | None, thread_id: str
     return f"thread:{thread_id}"
 
 
-def derive_session_title(text: str) -> str:
-    """Build a stable human-readable title from the first user utterance."""
+def sanitize_turn_text(text: str) -> str:
+    """The one funnel a human message passes before anything stores or prompts with it.
+
+    Sanitise (``core/prompting``: look-alike brackets, default-ignorable code points,
+    ``<<<`` runs) **then** require words (``domain/policies/turn_input``). Both belong on
+    this side of the boundary: a message with nothing left must fail before a session is
+    touched or a token is spent (F27), and the refusal carries a machine reason — the
+    localized copy is the client's (``error.emptyMessage``), as with every other
+    user-facing string since F25.
+
+    Not applied to server-minted text (a HITL resume envelope): that path is not human
+    input and must keep its markers (``intent_service`` — ``user_typed=False``).
+    """
+    return require_turn_words(sanitize_user_text(text))
+
+
+def derive_session_title(text: str) -> str | None:
+    """Build a stable human-readable title from the first user utterance.
+
+    ``None`` when the utterance carries no words — whitespace, or a message made only of
+    invisible code points that ``sanitize_user_text`` removes. ``None`` is "no title yet":
+    the store keeps the column empty and the next message with words names the session
+    (``touch_session`` only fills an empty title). The empty state already has an owner —
+    the client catalog (``sidebar.untitled``, localised) — so inventing an English
+    placeholder here put a literal into a non-English UI *and*, being truthy, froze the
+    session under it: later messages could never name it (F26).
+    """
     normalized = " ".join(text.split())
-    return normalized[:80] if normalized else "Untitled session"
+    if not normalized:
+        return None
+    return normalized[:80]
 
 
 def response_preview(result: FormatterTaskResult) -> str:
-    """Return a short preview of the latest formatted response for session context."""
+    """Return a short preview of the latest formatted response for session context.
+
+    A turn with no answer has no preview: the machine ``error`` is a reason code, and putting
+    it here made the session context carry a code where a sentence belongs (F25).
+    """
     if result.output is None:
-        return result.error or ""
+        return ""
     return result.output.preview_text(200)
 
 
 def assistant_turn_content(result: FormatterTaskResult) -> str:
-    """Persist flattened assistant body for Contextualizer (not title-only preview)."""
+    """Persist flattened assistant body for Contextualizer (not title-only preview).
+
+    Protocol markup is stripped here too: this text becomes the next turn's assistant
+    message, and a tag the model reads back is a tag it mirrors into the next answer
+    (V1/S4). ``plain_text`` truncates first, so a cut tag is what the stripper sees —
+    a truncated opener takes the rest of its line, which is the documented rule.
+
+    A turn that produced no answer persists the neutral marker, never ``result.error``
+    (F25): the field is a reason code for logs, ``last_error`` and the repeat fuse, and a
+    code read as the assistant's words is a code the model mirrors into the next answer —
+    while the hydrated body showed the same string to the user as if it were the answer.
+    """
+    from palatium_ai.domain.policies.hitl_markup import strip_hitl_markup
+
     if result.output is None:
-        return result.error or "(empty assistant response)"
-    return result.output.plain_text(4000)
+        if result.error:
+            logger.warning("turn.assistant_content.no_document", error_code=result.error)
+        return EMPTY_ASSISTANT_TURN
+    return strip_hitl_markup(result.output.plain_text(4000))
 
 
 def previous_assistant_document(window: DialogTurnWindow | None) -> ContentDocument | None:
@@ -232,10 +331,34 @@ class FinalizedTurn:
     output, not store facts), yet every caller of a finalize step needs both — the SSE
     frame, the HITL resume envelope, the persisted payload. Returning the pair keeps a
     single computation and stops call sites from re-deriving "is this a revision?".
+
+    ``response_shape`` rides here for the same reason (C2b): the live frame is built by
+    the caller *after* finalize, and the artifact affordance is a client decision over
+    this axis. Re-resolving it at the SSE site would make the frame and the persisted
+    turn two sources of truth for one fact.
     """
 
     result: FormatterTaskResult
     revision: DocumentRevision | None = None
+    response_shape: str | None = None
+
+
+def _publishable_output(document: ContentDocument | None) -> tuple[ContentDocument | None, int]:
+    """The document as the user receives it: protocol markup never survives publication.
+
+    ``align_formatter_meta`` cleans every Formatter path, but a 0-LLM document that never
+    enters that funnel (a clarify turn asks the worker's own sentence, S1) reaches the
+    ``result`` frame and the persisted transcript as-is. Stripping here, in the one pair of
+    helpers that build those two payloads, keeps them equal to each other and to the
+    preview (``emit_content_document`` uses the same walk) — the same rule, one owner.
+
+    Returns the document unchanged (same object) when nothing was stripped.
+    """
+    from palatium_ai.domain.policies.hitl_markup import clean_document
+
+    if document is None:
+        return None, 0
+    return clean_document(document)
 
 
 def assistant_turn_payload(
@@ -254,9 +377,12 @@ def assistant_turn_payload(
 
     if result.output is None and not result.hitl_cards:
         return None
+    document, stripped = _publishable_output(result.output)
+    if stripped:
+        logger.warning("formatter.hitl.markup_stripped", surface="persisted_turn")
     payload: dict[str, object] = {
         "schema": ASSISTANT_TURN_SCHEMA,
-        "document": result.output.model_dump(mode="json") if result.output is not None else None,
+        "document": document.model_dump(mode="json") if document is not None else None,
         "hitl_cards": [hitl_card_public_dump(card) for card in result.hitl_cards],
     }
     if revision is not None:
@@ -272,6 +398,7 @@ def stream_result_frame(
     task_id: str,
     thread_id: str,
     revision: DocumentRevision | None = None,
+    response_shape: str | None = None,
 ) -> dict[str, object]:
     """Final SSE frame of a turn: the agent result plus the server-computed diff.
 
@@ -279,7 +406,18 @@ def stream_result_frame(
     the persist boundary, not by the Formatter, and must not become part of the agent
     contract (030). Key is absent when the answer is not a revision, matching the
     persisted turn payload — one shape for live and hydrated turns.
+
+    ``response_shape`` follows the same rule (C2b): the client's artifact affordance reads
+    the declared form of the answer body, and a live turn must expose the axis the
+    persisted turn already stores. Absent when the caller has no axis to declare, so an
+    older client sees exactly the frame it saw before.
     """
+    from palatium_ai.domain.policies.shape import ShapeRecipePolicy
+
+    document, stripped = _publishable_output(result.output)
+    if stripped:
+        logger.warning("formatter.hitl.markup_stripped", surface="result_frame")
+        result = result.model_copy(update={"output": document})
     frame: dict[str, object] = {
         "event": "result",
         "task_id": task_id,
@@ -288,6 +426,8 @@ def stream_result_frame(
     }
     if revision is not None:
         frame["revision"] = revision.model_dump(mode="json")
+    if response_shape is not None:
+        frame["response_shape"] = ShapeRecipePolicy.coerce(response_shape)
     return frame
 
 

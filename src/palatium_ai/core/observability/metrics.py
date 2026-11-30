@@ -7,12 +7,25 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from threading import Lock
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
+
+from palatium_ai.core.observability.error_report import error_codes
+from palatium_ai.core.types.w78_observability import (
+    INTENT_DEGRADED_REASONS as _INTENT_DEGRADED_REASONS,
+    INTENT_LABEL_DEFAULTED_KINDS as _INTENT_LABEL_DEFAULTED_KINDS,
+    INTENT_RETRY_GATE_REASONS as _INTENT_RETRY_GATE_REASONS,
+    RETRY_OUTCOMES as _RETRY_OUTCOMES,
+    IntentDegradedReason,
+    IntentLabelDefaultedKind,
+    IntentRetryGateReason,
+    RetryOutcome,
+)
 
 if TYPE_CHECKING:
     from palatium_ai.domain.policies.types import (
         FormatterGenerationPath,
         FormatterSchemaOutcome,
+        LocaleRepairOutcome,
         PartialBlockOutcome,
     )
 
@@ -29,6 +42,97 @@ GROUNDING_LATENCY_BUCKETS: Final[tuple[float, ...]] = (
     40.0,
     60.0,
 )
+
+#: Closed outcome set of ``palatium_memory_notes_block_total`` (D4b-3). Free-form labels
+#: would split the denominator silently: Prometheus never merges two spellings of one
+#: outcome, so a typo would look like a dropped series rather than a bug.
+_NOTES_BLOCK_OUTCOMES: Final[frozenset[str]] = frozenset({"delivered", "delivered_partial", "dropped_marker", "dropped_blank"})
+
+#: Closed outcome set of ``palatium_motive_attribution_total`` (C6): a fabricated
+#: motive sentence is either dropped with the rest of the answer kept, or it took the
+#: whole block with it. Anything else is a bug in the caller, not a new series.
+_MOTIVE_ATTRIBUTION_OUTCOMES: Final[frozenset[str]] = frozenset({"stripped", "emptied"})
+
+#: Closed ``ActionKind`` set (S-03): a dropped tag is labelled by the kind the model
+#: asked for, so the only extra series is ``unknown`` for a caller passing garbage.
+_HITL_ACTION_KINDS: Final[frozenset[str]] = frozenset({"approve", "reject", "confirm", "dismiss", "custom", "format"})
+
+#: Closed reasons of ``palatium_memory_extract_fact_dropped_total`` (S-06).
+_MEMORY_FACT_DROP_REASONS: Final[frozenset[str]] = frozenset({"quote_not_in_user_turn", "sensitive_pii", "scope_not_allowed"})
+
+#: Closed source set of ``palatium_memory_rewrite_hints_dropped_total``. ``MemoryHit.source``
+#: is typed ``str`` for wire compatibility, so a caller could pass anything; only these
+#: three select tiers exist today and everything else folds into ``other`` (040).
+_MEMORY_HINT_SOURCES: Final[frozenset[str]] = frozenset({"scratchpad", "medium", "graph"})
+
+#: Closed reason set of ``palatium_memory_graph_redacted_total``: the three paths that may
+#: erase graph text. A free-form label would let a typo mint a new series, and a label with
+#: user data in it would leak it to the scrape endpoint.
+_MEMORY_GRAPH_REDACT_REASONS: Final[frozenset[str]] = frozenset({"forget", "clear", "retention"})
+
+#: Closed stage set of ``palatium_memory_embedding_failed_total``. Only the write path
+#: degrades today (a failed embed stores ``embedding = NULL`` and retrieval falls back to
+#: FTS); a deferred ``embed_entry`` or a query-stage counter is a deliberate edit here, so
+#: a typo at a call site cannot mint a series no alert reads.
+_MEMORY_EMBED_FAIL_STAGES: Final[frozenset[str]] = frozenset({"put"})
+
+#: Closed ``error_type`` set of the same counter: reuses the ``ErrorCode`` vocabulary
+#: (``core/observability/error_report.py``), which is derived from the exception *type*
+#: and never from its message — a provider message can carry a key or a user quote, and a
+#: scrape endpoint is a durable sink.
+_MEMORY_EMBED_FAIL_TYPES: Final[frozenset[str]] = frozenset(error_codes())
+
+#: Closed reason set of ``palatium_memory_graph_fallback_total``: why a ``neo4j`` backend
+#: ended up serving from the in-memory stub. Each value is a *different* operator action
+#: (set a password / install the driver / fix the URI / accept that retention has no graph),
+#: so folding them into one label would hide which fix is needed.
+_MEMORY_GRAPH_FALLBACK_REASONS: Final[frozenset[str]] = frozenset(
+    {"missing_password", "import_error", "invalid_config", "retention_no_transport"}
+)
+
+#: Closed backend vocabulary for ``palatium_memory_graph_backend{configured,effective}``.
+#: ``configured`` is the setting, ``effective`` is what was actually built — the pair is the
+#: only way to tell "in_memory because that is the config" from "in_memory because we degraded".
+_MEMORY_GRAPH_BACKENDS: Final[frozenset[str]] = frozenset({"neo4j", "in_memory"})
+
+#: Closed outcome set of ``palatium_i18n_message_total`` (ADR 0020, Slice 3): the line was
+#: found in the locale's own catalog (``resolved``), in the script family's catalog
+#: (``fallback``), in none of them although the locale is known (``missing`` — a deleted
+#: key or a data-driven code), or the locale could not be mapped to a language at all
+#: (``unresolved`` — no ground to pick any language, so the line is dropped).
+_I18N_OUTCOMES: Final[frozenset[str]] = frozenset({"resolved", "fallback", "missing", "unresolved"})
+
+#: Declared catalog languages (``src/palatium_ai/locales``). Any other resolved subtag is
+#: folded into ``other`` so a user-supplied tag cannot create an unbounded label set.
+_I18N_LANGS: Final[frozenset[str]] = frozenset({"ru", "en", "uk", "be", "kk", "de", "fr", "es", "zh", "ar", "he"})
+
+#: Trust-notice axes (ADR 0022/0023). ``kind`` is which guarantee rendered; ``outcome`` is
+#: how the catalog answered. Closed because a typo would silently split the series and the
+#: alert ``no_catalog_copy > 0`` would stop firing on the exact locale that broke.
+_TRUST_NOTICE_KINDS: Final[frozenset[str]] = frozenset({"provenance", "assumption"})
+_TRUST_NOTICE_OUTCOMES: Final[frozenset[str]] = frozenset({"rendered", "no_catalog_copy", "basis_unknown"})
+#: Locale label set for ``palatium_trust_notice_total``; ``other`` absorbs everything else
+#: (including ``und`` and unmappable tags), so the label cannot grow with user input.
+_TRUST_NOTICE_LOCALES: Final[frozenset[str]] = _I18N_LANGS | {"other"}
+
+
+def _locale_label(locale: str) -> str:
+    """Fold a user-supplied locale into a closed label set (11 shipped languages + ``other``).
+
+    One normaliser for every counter whose only open axis is the locale: the tag reaches
+    us from the client, so without the fold a single request could mint a new Prometheus
+    series (040). Both ``-`` and ``_`` separate subtags — Java/HTTP clients send ``ru_RU``,
+    and splitting on ``-`` alone silently folded a known language into ``other``, hiding
+    which catalogue a turn actually needed.
+    """
+    language = locale.replace("_", "-").split("-", 1)[0].strip().lower()
+    return language if language in _TRUST_NOTICE_LOCALES else "other"
+
+
+#: Public types for the one call site (``formatter/notices.py``): the renderer cannot pass
+#: a label outside the closed set without a type error.
+TrustNoticeKind = Literal["provenance", "assumption"]
+TrustNoticeOutcome = Literal["rendered", "no_catalog_copy", "basis_unknown"]
 
 
 class _NoopMetric:
@@ -82,10 +186,17 @@ try:  # pragma: no cover - optional dependency
         "palatium_turn_hop_budget_exceeded_total",
         "Turns exceeding configured hop latency budget.",
     )
+    # SPEC-007: one series per axis, split by mode so a shadow rollout is measurable
+    # without being mistaken for a turn that was actually stopped.
+    _palatium_turn_budget_exhausted_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_turn_budget_exhausted_total",
+        "Model requests refused (or, in shadow, would have been refused) by the turn budget guard.",
+        ["axis", "mode"],
+    )
     _palatium_agent_token_usage_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_agent_token_usage_total",
         "LLM token usage total.",
-        ["model", "agent_type", "direction"],
+        ["model", "agent_type", "direction", "agent_name"],
     )
     _palatium_agent_cost_usd_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_agent_cost_usd_total",
@@ -93,15 +204,18 @@ try:  # pragma: no cover - optional dependency
         ["model", "direction"],
     )
     # W7.2 first-class cost surface (dual-write alongside legacy agent_* series).
+    # ``agent`` keeps the *role* (existing dashboards aggregate by it); ``agent_name`` is
+    # the concrete agent, because a role is not an agent: two context-enricher agents and
+    # ``attachment_map`` (role ``researcher``) would otherwise share one cost bucket (P2).
     _palatium_llm_tokens_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_llm_tokens_total",
         "LLM tokens by agent/model/direction (input|output).",
-        ["agent", "model", "direction"],
+        ["agent", "model", "direction", "agent_name"],
     )
     _palatium_llm_cost_usd_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_llm_cost_usd_total",
         "Estimated LLM cost in USD by agent/model.",
-        ["agent", "model"],
+        ["agent", "model", "agent_name"],
     )
     _palatium_subagent_cap_hits_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_subagent_cap_hits_total",
@@ -149,6 +263,13 @@ try:  # pragma: no cover - optional dependency
         "Worker execution slot outcomes by origin kind.",
         ["worker_kind", "status"],
     )
+    # I1: a non-zero ``missing`` rate is a defect, not a tuning knob — the worker reported
+    # success while citing nothing from the attachment it was given (000 I1, docs/slo.md SLO-B1).
+    _palatium_worker_evidence_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_worker_evidence_total",
+        "Worker success by measured evidence: verbatim-backed answer vs nothing cited.",
+        ["worker_kind", "outcome"],
+    )
     _palatium_circuit_breaker_state: _PromGauge | _NoopMetric = _PromGauge(
         "palatium_circuit_breaker_state",
         "Circuit breaker state (0=closed, 1=half_open, 2=open).",
@@ -162,6 +283,15 @@ try:  # pragma: no cover - optional dependency
         "palatium_memory_entry_size_bytes",
         "Memory entry size in bytes.",
         ["memory_type"],
+    )
+    # The write path must not depend on a reachable embedding provider: a failed embed
+    # stores the row with ``embedding = NULL`` and retrieval falls back to FTS, so the
+    # turn still answers. Silent by construction — this series is the only signal that
+    # recall quality dropped (``stage`` closed; ``error_type`` from the closed ErrorCode set).
+    _palatium_memory_embedding_failed_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_embedding_failed_total",
+        "Optional embedding failed; the row/query degraded to full-text only.",
+        ["stage", "error_type"],
     )
     _palatium_memory_extract_queue_depth: _PromGauge | _NoopMetric = _PromGauge(
         "palatium_memory_extract_queue_depth",
@@ -192,6 +322,14 @@ try:  # pragma: no cover - optional dependency
         "Extract jobs not enqueued because the turn carries nothing recallable.",
         ["reason"],
     )
+    # S-06: a candidate the extractor proposed and the server refused. ``reason`` is a
+    # closed set (quote/PII/scope); a non-zero series means poisoning or over-reach, not
+    # bad luck, so it is read next to ``memory_extract_fact`` counts (040).
+    _palatium_memory_extract_fact_dropped_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_extract_fact_dropped_total",
+        "Extract candidates dropped by the evidence/PII/scope gate, by reason.",
+        ["reason"],
+    )
     _palatium_memory_promote_errors_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_memory_promote_errors_total",
         "Medium→graph promote batch failures.",
@@ -208,6 +346,14 @@ try:  # pragma: no cover - optional dependency
         "palatium_memory_recall_source_total",
         "Hot-path memory Select outcomes by source (Super Brain SB0).",
         ["source"],
+    )
+    # D4b-3: the notes channel is the one prompt block whose loss is silent. A pin that quotes
+    # a protocol fence is withheld by the I4 guard, and before this series nothing anywhere
+    # said so — the answer just missed an instruction the user gave.
+    _palatium_memory_notes_block_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_notes_block_total",
+        "RECENT NOTES prompt channel: delivered vs withheld by the I4 marker guard.",
+        ["outcome"],
     )
     # CMD0/ADR 0008: origin ceiling + staged trust (labels closed; no user_id).
     _palatium_memory_trust_upgrade_total: _PromCounter | _NoopMetric = _PromCounter(
@@ -269,6 +415,14 @@ try:  # pragma: no cover - optional dependency
         "palatium_attachment_read_total",
         "On-demand attachment reads (platform.read_attachment).",
         ["kind", "ocr_applied", "ocr_engine", "ocr_cached"],
+    )
+    # Semantic input screen (P3): a flagged document is still admitted as fenced
+    # data, so this counter is the only aggregate view of how often the model layer
+    # disagrees with the regex gate. Closed labels: outcome x category.
+    _palatium_input_screen_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_input_screen_total",
+        "Semantic input-screen verdicts on extracted attachment text (P3).",
+        ["outcome", "category"],
     )
     # Every image that could have been sent to a vision model: allowed or refused with
     # a typed reason. A silent drop would look like "the model ignored my picture" (040).
@@ -386,6 +540,93 @@ try:  # pragma: no cover - optional dependency
         "Clarification responses emitted (hash8 + length bucket; never raw query).",
         ["query_hash", "len_bucket"],
     )
+    # Accepted-outcome observability: an empty scope is not a failure (see docs/slo.md),
+    # so its frequency needs a counter of its own, split by the decision it took.
+    _palatium_grounding_empty_corpus_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_grounding_empty_corpus_total",
+        "Empty retrieval over a scope with no documents (observation; not an error).",
+        ["grounding", "outcome"],
+    )
+    # ADR 0008 trust is monotone in the safe direction: a plain re-save must not demote
+    # a human-confirmed fact. Counted instead of raised, so the write still lands.
+    _palatium_memory_trust_downgrade_blocked_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_trust_downgrade_blocked_total",
+        "Writes that tried to demote a verified memory row; verified was kept.",
+    )
+    # Recall hygiene: a hit that exists but may not shape the rewritten ask. Split by the
+    # closed source set so the graph share is measurable against
+    # ``palatium_memory_recall_source_total{source="graph"}`` (plan §16 provenance).
+    _palatium_memory_rewrite_hints_dropped_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_rewrite_hints_dropped_total",
+        "Budgeted memory hints withheld from query rewriting (closed source set).",
+        ["source"],
+    )
+    # The 365-day ceiling is a silent-looking event: the write succeeds and only the
+    # trust axis changes. Counted so a fact that can no longer rewrite the ask is visible.
+    _palatium_memory_verified_ceiling_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_verified_ceiling_total",
+        "Verified writes past the absolute ceiling; the fact was demoted to inferred.",
+    )
+    # Not a gate and not a runtime metric: a nightly report counts the facts whose
+    # verification period ends inside the lead window, so the owner can size the
+    # re-confirmation UX before it exists (memory-max-pro §16).
+    _palatium_memory_verified_reconfirm_due: _PromGauge | _NoopMetric = _PromGauge(
+        "palatium_memory_verified_reconfirm_due",
+        "Verified facts whose verification period ends within the lead window (report job).",
+    )
+    # A cross-tenant count below the k-anonymity floor is withheld, never published: the
+    # gauge stays at 0 and this flag says why, so an alert on `due > 0` cannot fire on a
+    # number the database refused to reveal.
+    _palatium_memory_verified_reconfirm_suppressed: _PromGauge | _NoopMetric = _PromGauge(
+        "palatium_memory_verified_reconfirm_suppressed",
+        "1 when the re-confirmation count was withheld by the k-anonymity floor (report job).",
+    )
+    # P1-1 follow-up: "Clear my memories" resolves thread buckets through ``sessions``. The
+    # gauge is the size of one approved clear (how much personal data it had to walk), and
+    # the counter is the case that used to be silent — the user owns more threads than one
+    # page, so the clear erased the first ``MAX_CLEAR_THREADS`` and said so.
+    _palatium_memory_clear_threads: _PromGauge | _NoopMetric = _PromGauge(
+        "palatium_memory_clear_threads",
+        "Thread buckets one approved Clear walked (last observed; capped at MAX_CLEAR_THREADS).",
+    )
+    _palatium_memory_clear_thread_cap_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_clear_thread_cap_total",
+        "Approved clears that hit the thread cap: only the first page of buckets was erased.",
+    )
+    # Measurement, not deletion: rows owned by ``thread:<id>`` with no ``sessions`` row are
+    # unreachable by owner-scoped reads and can only be reclaimed by retention. Before this
+    # series nobody knew whether such rows exist or how many, so "clear left a residue" was
+    # an opinion. A gauge: rows leave the set when retention deletes them.
+    _palatium_memory_residual_thread_rows: _PromGauge | _NoopMetric = _PromGauge(
+        "palatium_memory_residual_thread_rows",
+        "memory.entries rows owned by a thread that has no sessions row (report job).",
+    )
+    # Graph erasure is a different store, so it needs its own series: "the clear ran" and
+    # "the graph text is gone" were previously the same statement, and that is exactly the
+    # gap the audit named. ``reason`` is a closed set (forget / clear / retention).
+    _palatium_memory_graph_redacted_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_graph_redacted_total",
+        "MemoryFact nodes whose text was replaced by the redaction marker (closed reason set).",
+        ["reason"],
+    )
+    _palatium_memory_graph_retention_deleted_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_graph_retention_deleted_total",
+        "MemoryFact nodes deleted by the neo4j_memory_fact retention class after grace.",
+    )
+    # A degraded graph is invisible to the user: recall silently loses the long-term tier
+    # and answers still look fine, so `GRAPH_QUERY_BACKEND=neo4j` with no password used to
+    # be a warning line at boot and nothing else. The counter says a build *degraded*; the
+    # gauge pair below distinguishes it from `in_memory` chosen on purpose.
+    _palatium_memory_graph_fallback_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_memory_graph_fallback_total",
+        "Graph ports built in-memory although a real backend was requested (closed reason set).",
+        ["reason"],
+    )
+    _palatium_memory_graph_backend: _PromGauge | _NoopMetric = _PromGauge(
+        "palatium_memory_graph_backend",
+        "1 for the built graph backend pair: configured (setting) vs effective (what was built).",
+        ["configured", "effective"],
+    )
     _palatium_transform_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_transform_total",
         "Requested prior-content transformation kind (closed label set).",
@@ -403,6 +644,11 @@ try:  # pragma: no cover - optional dependency
         "palatium_content_lint_findings_total",
         "Deterministic ContentDocument lint findings by rule and severity.",
         ["rule", "severity"],
+    )
+    _palatium_motive_attribution_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_motive_attribution_total",
+        "Fabricated self-attributed motive sentences removed at the formatter boundary (closed outcome set).",
+        ["outcome"],
     )
     # Schema validity, content lint and judge score answer three different questions
     # (prompt/model vs business rules vs meaning) and must never be averaged together.
@@ -422,12 +668,42 @@ try:  # pragma: no cover - optional dependency
         "Streamed ContentDocument blocks that never became a typed frame.",
         ["outcome"],
     )
+    # How the cosmetic locale repair ended (F1/F2). Its own counter, not a
+    # ``node_execution`` observation: that metric is a latency histogram, and a repair
+    # outcome is not a duration — reusing it would put zero-second samples into
+    # ``palatium_agent_request_duration_seconds`` for a name that never ran as a node.
+    # ``repaired`` means the answer actually changed language; a repair that ran and did
+    # not reach the requested locale is ``failed_kept_document`` (the turn kept the last
+    # valid document), ``skipped_budget`` is the hop-budget gate, and
+    # ``skipped_unsupported_block`` is a document whose GFM projection loses a block type
+    # (chart/widget) — a cosmetic rewrite must not downgrade it.
+    _palatium_formatter_locale_repair_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_formatter_locale_repair_total",
+        "Locale repair passes by outcome (repaired / failed_kept_document / skipped_budget / skipped_unsupported_block).",
+        ["outcome"],
+    )
     # Fraction of HeadingBlock slots with an IconToken after PresentationIconPolicy
     # enrich (kimi-answer-formatting F5). Observed per finished document; 1.0 is dense.
     _palatium_formatter_icon_coverage: _PromHistogram | _NoopMetric = _PromHistogram(
         "palatium_formatter_icon_coverage",
         "Share of headings carrying an icon after enrich (0..1).",
         buckets=(0.0, 0.25, 0.5, 0.75, 1.0),
+    )
+    # C23: the retry budgets nest (parse attempts × repairs × harness retries), so "how
+    # many LLM calls did one Formatter turn cost?" has to be measured, not inferred from
+    # logs. Buckets stop at 8 because >8 is already a defect, not a distribution tail.
+    _palatium_formatter_turn_llm_calls: _PromHistogram | _NoopMetric = _PromHistogram(
+        "palatium_formatter_turn_llm_calls",
+        "LLM calls started by one Formatter turn.",
+        buckets=(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0),
+    )
+    # The deadline changed the answer: a repair was skipped because the turn ran out of
+    # time. A turn that merely ends past its deadline is *not* counted — the ceiling is
+    # only a hit when it actually dropped work (C23).
+    _palatium_formatter_turn_deadline_hit_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_formatter_turn_deadline_hit_total",
+        "Formatter turns whose deadline forced a repair to be skipped.",
+        [],
     )
     # Denominator = every citation the provider emitted; numerator = outcome
     # "resolved". "unanchored" means the model attributed text it never wrote — a
@@ -449,13 +725,132 @@ try:  # pragma: no cover - optional dependency
         "Turns by resolved answer writer (single-writer contract).",
         ["owner", "reason"],
     )
+    # Which language actually supplied a shipped catalog line (ADR 0020, Slice 3). The
+    # ``unresolved`` outcome is the signal the plan asks for: an unmappable locale must
+    # not silently read as Russian — the line is dropped and counted here instead.
+    _palatium_i18n_message_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_i18n_message_total",
+        "Shipped catalog lines by resolution outcome and resolved language.",
+        ["outcome", "lang"],
+    )
+    # Trust chrome is rendered, not generated (ADR 0022/0023, I21), so its health is a
+    # catalog question: did the line exist for this locale, and did the assumption have a
+    # closed basis code? ``no_catalog_copy`` for a *supported* locale is the alert (a
+    # deleted key or a deploy with an incomplete catalog); ``basis_unknown`` means the
+    # policy handed over a code outside ``AssumptionBasis`` and only the guarantee shipped.
+    # One increment per render attempt — preview and final both count — so the alert reads
+    # existence, not a ratio.
+    _palatium_trust_notice_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_trust_notice_total",
+        "Trust notices by kind, catalog outcome and resolved language.",
+        ["kind", "outcome", "locale"],
+    )
+    # Seam 5 (ADR 0023): the share of turns that proceed on an assumption, measured before
+    # any caching rule is reconsidered. Denominator = ``palatium_answer_writer_total``.
+    _palatium_assumption_turn_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_assumption_turn_total",
+        "Formatter turns whose policy disposition is default_with_mark (assumed answer).",
+        [],
+    )
+    # Fail-closed explanation: the turn was assumed but its reason was not a closed code.
+    # Label-free on purpose — the value itself must never become a time series or a log.
+    _palatium_assumption_basis_unknown_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_assumption_basis_unknown_total",
+        "Assumption turns whose reason code is outside the closed AssumptionBasis set.",
+        [],
+    )
+    # Catalog health of the deterministic gap callout (I7 seam, 2026-11-25). The turn
+    # reached the deterministic draft with measured ``worker_missing`` but the locale has
+    # no ``grounded_missing_line``, so the explanation line is absent and the gaps ship as
+    # the measured codes themselves. That is lawful (no invented prose, no English inside
+    # a non-Latin answer) but incomplete: this counter is how the catalog PR proves which
+    # locales still need the key first. ``locale`` folds like the trust notice (shipped
+    # languages + ``other``), so a user-supplied tag cannot grow the series.
+    _palatium_formatter_gap_line_missing_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_formatter_gap_line_missing_total",
+        "Deterministic drafts whose locale lacks the grounded_missing_line copy.",
+        ["locale"],
+    )
+    # A2 shadow gate (ADR-0014). The denominator is ``palatium_answer_writer_total``
+    # (one series increment per resolved turn), so the ratio is "choice cards minted /
+    # turns" without a second turn counter that could drift. Truth is labelled by the
+    # structural source the options came from: a deterministic render emits ``ListBlock``
+    # for a plain bullet list, and ``promoted_from="list"`` is exactly the promotion the
+    # gate watches (baseline 2.94 % on the single-writer plan).
+    _palatium_hitl_choice_cards_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_hitl_choice_cards_total",
+        "Choice cards minted, by the structural source the options were promoted from.",
+        ["promoted_from"],
+    )
+    # S-03 (020): an action tag arrived from model text on a turn whose server policy
+    # expected no such action. The tag is removed, never minted into a control, so this
+    # series is the only visible trace of an injection attempt. ``kind`` is the closed
+    # ``ActionKind`` set plus ``unknown`` (040 cardinality).
+    _palatium_hitl_tag_dropped_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_hitl_tag_dropped_total",
+        "Model-authored HITL action tags removed by the server allowlist, by kind.",
+        ["kind"],
+    )
+    # V2/D1: a link, image or bare URL that the turn's own inputs did not spell out.
+    # ``reason`` is the closed StripReason set; ``surface`` keeps preview repaints from
+    # being added to the document count; ``outcome`` separates what was really removed
+    # from what ``observe`` mode only reported (that ratio decides the switch to
+    # enforce). 040 cardinality: 5 x 2 x 2 fixed values.
+    _palatium_urls_stripped_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_urls_stripped_total",
+        "URLs and images seen by the link allowlist, by reason, surface and outcome.",
+        ["reason", "surface", "outcome"],
+    )
+    # D9-2: degraded Intent turns. Six closed reasons (MASTER_PLAN §3.2.6 п.4); the 2 %-share
+    # rule divides this by ``palatium_turn_duration_seconds_count``, so the series must exist
+    # at zero from boot — a missing series makes ``increase()`` no-data, which is
+    # indistinguishable from "nothing degraded" (T-D9e), hence the warm-up below.
+    _palatium_intent_degraded_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_intent_degraded_total",
+        "Turns whose Intent hop degraded, by closed reason.",
+        ["reason"],
+    )
+    # D9-2: retry decisions, reusing the shared ``RetryOutcome`` vocabulary (no new type).
+    _palatium_intent_retry_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_intent_retry_total",
+        "Intent retry decisions, by outcome.",
+        ["outcome"],
+    )
+    # D9-2: the label the classifier failed to produce. Raw model text never becomes a
+    # label (040/020) — only "absent" vs "unknown", like the grounding-clarification bucket.
+    _palatium_intent_label_defaulted_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_intent_label_defaulted_total",
+        "Intent labels the parser had to default, by closed kind (absent|unknown).",
+        ["kind"],
+    )
+    # D9-2: gate events (speed) and gate duration (the 24h alert). Two series on purpose:
+    # a reason label on the duration series would blind ``min_over_time`` whenever the
+    # reason changed inside the window (MASTER_PLAN §3.2.7 п.2).
+    #
+    # The gauge is ``..._closed_state``, not ``..._closed``: ``prometheus_client`` munges
+    # ``Counter("x_total")`` into family ``x`` (OpenMetrics), so a gauge literally named
+    # ``palatium_intent_retry_gate_closed`` raises ``DuplicateTimeseries`` at import. A
+    # custom collector that emitted the bare name was rejected: new metric machinery for a
+    # suffix is worse than one honest suffix on the gauge (deviation recorded in the plan).
+    _palatium_intent_retry_gate_closed_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_intent_retry_gate_closed_total",
+        "Times the Intent retry gate was evaluated closed, by closed reason.",
+        ["reason"],
+    )
+    _palatium_intent_retry_gate_closed_state: _PromGauge | _NoopMetric = _PromGauge(
+        "palatium_intent_retry_gate_closed_state",
+        "1 while the Intent retry gate is closed, 0 while it is open.",
+    )
 except ImportError:  # pragma: no cover - fallback
     _palatium_agent_request_duration_seconds = _NoopMetric()
     _palatium_agent_errors_total = _NoopMetric()
     _palatium_agent_human_escalation_total = _NoopMetric()
     _palatium_hitl_deny_total = _NoopMetric()
     _palatium_hitl_card_replay_rejected_total = _NoopMetric()
+    _palatium_hitl_tag_dropped_total = _NoopMetric()
+    _palatium_urls_stripped_total = _NoopMetric()
     _palatium_turn_hop_budget_exceeded_total = _NoopMetric()
+    _palatium_turn_budget_exhausted_total = _NoopMetric()
     _palatium_agent_token_usage_total = _NoopMetric()
     _palatium_agent_cost_usd_total = _NoopMetric()
     _palatium_llm_tokens_total = _NoopMetric()
@@ -469,18 +864,22 @@ except ImportError:  # pragma: no cover - fallback
     _palatium_tool_call_duration_seconds = _NoopMetric()
     _palatium_agent_handoffs_total = _NoopMetric()
     _palatium_worker_execution_total = _NoopMetric()
+    _palatium_worker_evidence_total = _NoopMetric()
     _palatium_circuit_breaker_state = _NoopMetric()
     _palatium_memory_query_duration_seconds = _NoopMetric()
     _palatium_memory_entry_size_bytes = _NoopMetric()
+    _palatium_memory_embedding_failed_total = _NoopMetric()
     _palatium_memory_extract_queue_depth = _NoopMetric()
     _palatium_memory_extract_queue_lag_seconds = _NoopMetric()
     _palatium_memory_extract_dead_letter_total = _NoopMetric()
     _palatium_memory_extract_enqueue_refused_total = _NoopMetric()
     _palatium_memory_extract_skipped_total = _NoopMetric()
+    _palatium_memory_extract_fact_dropped_total = _NoopMetric()
     _palatium_memory_recall_at_k = _NoopMetric()
     _palatium_memory_promote_errors_total = _NoopMetric()
     _palatium_memory_promote_blocked_pii_total = _NoopMetric()
     _palatium_memory_recall_source_total = _NoopMetric()
+    _palatium_memory_notes_block_total = _NoopMetric()
     _palatium_memory_trust_upgrade_total = _NoopMetric()
     _palatium_memory_origin_ceiling_total = _NoopMetric()
     _palatium_prompt_cache_hint_total = _NoopMetric()
@@ -515,15 +914,40 @@ except ImportError:  # pragma: no cover - fallback
     _palatium_judge_failed_total = _NoopMetric()
     _palatium_grounding_judge_failed_total = _NoopMetric()
     _palatium_grounding_clarification_total = _NoopMetric()
+    _palatium_grounding_empty_corpus_total = _NoopMetric()
+    _palatium_memory_trust_downgrade_blocked_total = _NoopMetric()
+    _palatium_memory_rewrite_hints_dropped_total = _NoopMetric()
+    _palatium_memory_verified_ceiling_total = _NoopMetric()
+    _palatium_memory_verified_reconfirm_due = _NoopMetric()
+    _palatium_memory_verified_reconfirm_suppressed = _NoopMetric()
+    _palatium_memory_clear_threads = _NoopMetric()
+    _palatium_memory_clear_thread_cap_total = _NoopMetric()
+    _palatium_memory_residual_thread_rows = _NoopMetric()
+    _palatium_memory_graph_redacted_total = _NoopMetric()
+    _palatium_memory_graph_retention_deleted_total = _NoopMetric()
+    _palatium_memory_graph_fallback_total = _NoopMetric()
+    _palatium_memory_graph_backend = _NoopMetric()
+    _palatium_formatter_turn_llm_calls = _NoopMetric()
+    _palatium_formatter_turn_deadline_hit_total = _NoopMetric()
     _palatium_transform_total = _NoopMetric()
     _palatium_response_shape_total = _NoopMetric()
     _palatium_answer_writer_total = _NoopMetric()
+    _palatium_i18n_message_total = _NoopMetric()
+    _palatium_hitl_choice_cards_total = _NoopMetric()
     _palatium_content_lint_findings_total = _NoopMetric()
+    _palatium_motive_attribution_total = _NoopMetric()
     _palatium_citation_resolution_total = _NoopMetric()
     _palatium_citation_highlight_total = _NoopMetric()
     _palatium_formatter_schema_total = _NoopMetric()
     _palatium_formatter_partial_block_total = _NoopMetric()
+    _palatium_formatter_locale_repair_total = _NoopMetric()
+    _palatium_formatter_gap_line_missing_total = _NoopMetric()
     _palatium_formatter_icon_coverage = _NoopMetric()
+    _palatium_intent_degraded_total = _NoopMetric()
+    _palatium_intent_retry_total = _NoopMetric()
+    _palatium_intent_label_defaulted_total = _NoopMetric()
+    _palatium_intent_retry_gate_closed_total = _NoopMetric()
+    _palatium_intent_retry_gate_closed_state = _NoopMetric()
 
 
 @dataclass
@@ -535,12 +959,38 @@ class AgentMetrics:
     _errors: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _escalations: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _hitl_denies: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _intent_degraded: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _intent_retries: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _extract_refusals: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _extract_skips: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _extract_fact_drops: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _notes_block_outcomes: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _lint_findings: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _response_shapes: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _schema_outcomes: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _partial_blocks: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _locale_repairs: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _gap_line_missing: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _grounding_empty_corpus: dict[tuple[str, str], int] = field(
+        default_factory=lambda: defaultdict(int),
+        repr=False,
+    )
+    _memory_trust_downgrades_blocked: int = field(default=0, repr=False)
+    _memory_verified_ceiling_hits: int = field(default=0, repr=False)
+    _memory_verified_reconfirm_due: int = field(default=-1, repr=False)
+    _memory_verified_reconfirm_suppressed: int = field(default=-1, repr=False)
+    _memory_clear_threads: int = field(default=-1, repr=False)
+    _memory_clear_thread_cap_hits: int = field(default=0, repr=False)
+    _memory_residual_thread_rows: int = field(default=-1, repr=False)
+    _memory_graph_redacted: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _memory_embedding_failed: dict[tuple[str, str], int] = field(
+        default_factory=lambda: defaultdict(int),
+        repr=False,
+    )
+    _memory_graph_fallback: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _memory_graph_backend: tuple[str, str] | None = field(default=None, repr=False)
+    _memory_graph_retention_deleted: int = field(default=0, repr=False)
+    _memory_rewrite_hints_dropped: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _icon_coverage_samples: list[float] = field(default_factory=list, repr=False)
     _citation_outcomes: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _highlight_outcomes: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
@@ -552,6 +1002,10 @@ class AgentMetrics:
         repr=False,
     )
     _worker_executions: dict[tuple[str, str], int] = field(
+        default_factory=lambda: defaultdict(int),
+        repr=False,
+    )
+    _worker_evidence: dict[tuple[str, str], int] = field(
         default_factory=lambda: defaultdict(int),
         repr=False,
     )
@@ -573,11 +1027,20 @@ class AgentMetrics:
     _pii_detections: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _constitution_violations: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _attachment_parses: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _input_screens: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _attachment_reads: dict[tuple[str, str, str, str], int] = field(
         default_factory=lambda: defaultdict(int),
         repr=False,
     )
     _vision_images: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _trust_notices: dict[tuple[str, str, str], int] = field(
+        default_factory=lambda: defaultdict(int),
+        repr=False,
+    )
+    _assumption_turns: int = field(default=0, repr=False)
+    _assumption_basis_unknown: int = field(default=0, repr=False)
+    _formatter_turn_calls: list[int] = field(default_factory=list, repr=False)
+    _formatter_turn_deadline_hits: int = field(default=0, repr=False)
 
     def record_node_execution(
         self,
@@ -609,6 +1072,55 @@ class AgentMetrics:
 
     def record_hitl_replay_rejected(self) -> None:
         _palatium_hitl_card_replay_rejected_total.inc()
+
+    # --- D9-2 Intent retry / degradation ------------------------------------------------
+    # Every write goes through a closed-set map built from ``get_args`` (T-D9b): an unknown
+    # label is dropped instead of minting a new Prometheus series (040), and a forgotten
+    # reason in the ``Literal`` is caught by the warm-up rather than by a silent gap.
+
+    def record_intent_degraded(self, reason: IntentDegradedReason) -> None:
+        if reason not in _INTENT_DEGRADED_REASONS:
+            return
+        with self._lock:
+            self._intent_degraded[reason] += 1
+        _palatium_intent_degraded_total.labels(reason=reason).inc()
+
+    def record_intent_retry(self, outcome: RetryOutcome) -> None:
+        if outcome not in _RETRY_OUTCOMES:
+            return
+        with self._lock:
+            self._intent_retries[outcome] += 1
+        _palatium_intent_retry_total.labels(outcome=outcome).inc()
+
+    def record_intent_label_defaulted(self, kind: IntentLabelDefaultedKind) -> None:
+        if kind not in _INTENT_LABEL_DEFAULTED_KINDS:
+            return
+        _palatium_intent_label_defaulted_total.labels(kind=kind).inc()
+
+    def record_intent_retry_gate_closed(self, reason: IntentRetryGateReason) -> None:
+        """Events of a closed gate; the caller also sets the 0/1 gauge."""
+        if reason not in _INTENT_RETRY_GATE_REASONS:
+            return
+        _palatium_intent_retry_gate_closed_total.labels(reason=reason).inc()
+
+    def set_intent_retry_gate_closed(self, *, closed: bool) -> None:
+        _palatium_intent_retry_gate_closed_state.set(1 if closed else 0)
+
+    def warm_intent_observability(self) -> None:
+        """Create the D9-2 series at zero so ``increase()`` is never no-data (T-D9e).
+
+        Idempotent (``.inc(0)`` may be called on every ``create_app``) and a no-op on
+        ``_NoopMetric``, which is exactly what the dev/test fallback returns.
+        """
+        for reason in sorted(_INTENT_DEGRADED_REASONS):
+            _palatium_intent_degraded_total.labels(reason=reason).inc(0)
+        for outcome in sorted(_RETRY_OUTCOMES):
+            _palatium_intent_retry_total.labels(outcome=outcome).inc(0)
+        for kind in sorted(_INTENT_LABEL_DEFAULTED_KINDS):
+            _palatium_intent_label_defaulted_total.labels(kind=kind).inc(0)
+        for gate_reason in sorted(_INTENT_RETRY_GATE_REASONS):
+            _palatium_intent_retry_gate_closed_total.labels(reason=gate_reason).inc(0)
+        _palatium_intent_retry_gate_closed_state.set(0)
 
     def record_rbac_denied(self, agent_type: str, tool_name: str) -> None:
         safe_type = (agent_type or "unknown").strip()[:64] or "unknown"
@@ -668,6 +1180,20 @@ class AgentMetrics:
             self._worker_executions[(safe_kind, safe_status)] += 1
         _palatium_worker_execution_total.labels(worker_kind=safe_kind, status=safe_status).inc()
 
+    def record_worker_evidence(self, *, worker_kind: str, outcome: str) -> None:
+        """Count what a worker's *success* was actually backed by (I1, SLO-B1)."""
+        from palatium_ai.core.types.agent_observability import coerce_worker_evidence_outcome
+
+        safe_kind = (worker_kind or "unknown").strip()[:32] or "unknown"
+        safe_outcome = coerce_worker_evidence_outcome(outcome)
+        with self._lock:
+            self._worker_evidence[(safe_kind, safe_outcome)] += 1
+        _palatium_worker_evidence_total.labels(worker_kind=safe_kind, outcome=safe_outcome).inc()
+
+    def worker_evidence_count(self, *, worker_kind: str, outcome: str) -> int:
+        with self._lock:
+            return self._worker_evidence[(worker_kind, outcome)]
+
     def agent_handoff_count(self, *, from_node: str, to_node: str, reason: str) -> int:
         with self._lock:
             return self._agent_handoffs[(from_node, to_node, reason)]
@@ -696,8 +1222,166 @@ class AgentMetrics:
         with self._lock:
             return self._hitl_denies[reason]
 
+    def grounding_empty_corpus_count(self, *, grounding: str, outcome: str) -> int:
+        with self._lock:
+            return self._grounding_empty_corpus[(grounding, outcome)]
+
+    def record_memory_trust_downgrade_blocked(self) -> None:
+        """One write tried to demote ``verified`` memory to ``inferred``; verified kept."""
+        with self._lock:
+            self._memory_trust_downgrades_blocked += 1
+        _palatium_memory_trust_downgrade_blocked_total.inc()
+
+    def memory_trust_downgrade_blocked_count(self) -> int:
+        with self._lock:
+            return self._memory_trust_downgrades_blocked
+
+    def record_memory_verified_ceiling(self) -> None:
+        """One verified write hit the absolute ceiling; the fact was demoted to inferred."""
+        with self._lock:
+            self._memory_verified_ceiling_hits += 1
+        _palatium_memory_verified_ceiling_total.inc()
+
+    def memory_verified_ceiling_count(self) -> int:
+        with self._lock:
+            return self._memory_verified_ceiling_hits
+
+    def record_memory_verified_reconfirm_due(self, *, due: int) -> None:
+        """Publish the report's count of verified facts nearing their ceiling.
+
+        A gauge, not a counter: the number goes down when a human re-confirms or when the
+        fact is demoted, and a monotonic series would hide both. ``-1`` before the first
+        report distinguishes "never measured" from "measured, nothing due". A measured
+        report also clears the suppression flag.
+        """
+        value = max(0, int(due))
+        with self._lock:
+            self._memory_verified_reconfirm_due = value
+            self._memory_verified_reconfirm_suppressed = 0
+        _palatium_memory_verified_reconfirm_due.set(value)
+        _palatium_memory_verified_reconfirm_suppressed.set(0)
+
+    def record_memory_verified_reconfirm_suppressed(self) -> None:
+        """Publish "withheld: cohort below the k-anonymity floor" — not a measured zero.
+
+        The count gauge is reset to ``0`` so a naive ``due > 0`` alert cannot fire, and the
+        suppression gauge carries the actual state; the in-process count returns to ``-1``
+        ("unknown"), never to ``0`` ("measured, nothing due").
+        """
+        with self._lock:
+            self._memory_verified_reconfirm_due = -1
+            self._memory_verified_reconfirm_suppressed = 1
+        _palatium_memory_verified_reconfirm_due.set(0)
+        _palatium_memory_verified_reconfirm_suppressed.set(1)
+
+    def memory_verified_reconfirm_due(self) -> int:
+        """Last published count (``-1`` when no report has run or the count was withheld)."""
+        with self._lock:
+            return self._memory_verified_reconfirm_due
+
+    def memory_verified_reconfirm_suppressed(self) -> int:
+        """``1`` when the last report withheld its count, ``0`` when published, ``-1`` before."""
+        with self._lock:
+            return self._memory_verified_reconfirm_suppressed
+
+    def record_memory_clear_threads(self, *, threads: int, truncated: bool) -> int:
+        """Publish one approved clear: buckets walked, and whether the cap cut the list.
+
+        Returns the count actually walked so the caller can log the same number it
+        published. ``-1`` is not an outcome here: a clear always walks zero or more
+        buckets, and "not measured" would mean the approval never ran.
+        """
+        walked = max(0, int(threads))
+        with self._lock:
+            self._memory_clear_threads = walked
+            if truncated:
+                self._memory_clear_thread_cap_hits += 1
+        _palatium_memory_clear_threads.set(walked)
+        if truncated:
+            _palatium_memory_clear_thread_cap_total.inc()
+        return walked
+
+    def memory_clear_threads(self) -> int:
+        """Buckets walked by the last approved clear (``-1`` before the first one)."""
+        with self._lock:
+            return self._memory_clear_threads
+
+    def memory_clear_thread_cap_count(self) -> int:
+        """Approved clears that hit ``MAX_CLEAR_THREADS`` since process start."""
+        with self._lock:
+            return self._memory_clear_thread_cap_hits
+
+    def record_memory_residual_thread_rows(self, *, rows: int) -> None:
+        """Publish the report's count of thread-owned rows with no ``sessions`` row.
+
+        A gauge, not a counter: retention deleting a stranded bucket lowers the number, and
+        a monotonic series would hide the fix. ``-1`` stays "never measured" — a report that
+        did not run must not look like a measured zero.
+        """
+        value = max(0, int(rows))
+        with self._lock:
+            self._memory_residual_thread_rows = value
+        _palatium_memory_residual_thread_rows.set(value)
+
+    def memory_residual_thread_rows(self) -> int:
+        """Last published residual-row count (``-1`` before the first report)."""
+        with self._lock:
+            return self._memory_residual_thread_rows
+
+    def record_memory_graph_redacted(self, *, reason: str, count: int) -> None:
+        """Count MemoryFact nodes whose text was replaced, labelled by a closed reason set.
+
+        ``count <= 0`` records nothing: a retention pass that found no due node is not a
+        redaction, and a zero increment would only add noise to a counter.
+
+        The counter is **action-scoped**: a repeated ``forget`` of an already-marked key
+        matches again (``expire_fact`` returns «matched», not «changed») and counts again.
+        That is one increment per user action, never a loop, so the series stays bounded.
+        """
+        if count <= 0:
+            return
+        label = reason if reason in _MEMORY_GRAPH_REDACT_REASONS else "other"
+        with self._lock:
+            self._memory_graph_redacted[label] += count
+        _palatium_memory_graph_redacted_total.labels(reason=label).inc(count)
+
+    def memory_graph_redacted_count(self, reason: str) -> int:
+        label = reason if reason in _MEMORY_GRAPH_REDACT_REASONS else "other"
+        with self._lock:
+            return self._memory_graph_redacted.get(label, 0)
+
+    def record_memory_graph_retention_deleted(self, *, count: int) -> None:
+        """Count nodes the retention class deleted after the anonymize grace window."""
+        if count <= 0:
+            return
+        with self._lock:
+            self._memory_graph_retention_deleted += count
+        _palatium_memory_graph_retention_deleted_total.inc(count)
+
+    def memory_graph_retention_deleted_count(self) -> int:
+        with self._lock:
+            return self._memory_graph_retention_deleted
+
+    def record_memory_rewrite_hint_dropped(self, *, source: str) -> None:
+        """One budgeted hint withheld from the rewritten ask, labelled by closed source."""
+        label = source if source in _MEMORY_HINT_SOURCES else "other"
+        with self._lock:
+            self._memory_rewrite_hints_dropped[label] += 1
+        _palatium_memory_rewrite_hints_dropped_total.labels(source=label).inc()
+
+    def memory_rewrite_hints_dropped_count(self, source: str) -> int:
+        label = source if source in _MEMORY_HINT_SOURCES else "other"
+        with self._lock:
+            return self._memory_rewrite_hints_dropped.get(label, 0)
+
     def record_turn_hop_budget_exceeded(self) -> None:
         _palatium_turn_hop_budget_exceeded_total.inc()
+
+    def record_turn_budget_exhausted(self, *, axis: str, mode: str) -> None:
+        """Count one refusal on the pre-send guard, labelled by axis and enforcement mode."""
+        safe_axis = (axis or "calls").strip()[:16] or "calls"
+        safe_mode = (mode or "enforce").strip()[:16] or "enforce"
+        _palatium_turn_budget_exhausted_total.labels(axis=safe_axis, mode=safe_mode).inc()
 
     def record_grounding_mode(self, mode: str) -> None:
         safe = (mode or "optional").strip()[:32] or "optional"
@@ -709,6 +1393,19 @@ class AgentMetrics:
 
     def record_grounding_required_empty(self) -> None:
         _palatium_grounding_required_empty_total.inc()
+
+    def record_grounding_empty_corpus(self, *, grounding: str, outcome: str) -> None:
+        """Count an empty scope by mode and the decision it took (stub/degrade/clarify).
+
+        This is an *observation*, not an error: an empty scope is an accepted outcome.
+        Labelled so the accepted ``required`` + ``clarify`` frequency is ``count{grounding=required, outcome=clarify}``
+        while the denominator (how often an empty scope is seen at all) stays visible.
+        """
+        safe_grounding = (grounding or "optional").strip()[:32] or "optional"
+        safe_outcome = outcome if outcome in {"stub", "degrade_reason", "clarify"} else "other"
+        with self._lock:
+            self._grounding_empty_corpus[(safe_grounding, safe_outcome)] += 1
+        _palatium_grounding_empty_corpus_total.labels(grounding=safe_grounding, outcome=safe_outcome).inc()
 
     def record_grounding_satisfied(self, mode: str = "optional") -> None:
         safe = (mode or "optional").strip()[:32] or "optional"
@@ -791,6 +1488,48 @@ class AgentMetrics:
         safe_reason = (reason or "unknown").strip()[:64] or "unknown"
         _palatium_answer_writer_total.labels(owner=safe_owner, reason=safe_reason).inc()
 
+    def record_hitl_choice_cards(self, *, promoted_from: str) -> None:
+        """Shadow gate for A2: how often a turn mints a choice card, and from what.
+
+        Observation only — nothing in the turn changes. Divide by
+        ``palatium_answer_writer_total`` to get cards-per-turn; ``promoted_from="list"``
+        isolates the ``ListBlock`` → menu promotion the grounded renderer could increase.
+        """
+        safe_source = (promoted_from or "none").strip()[:16] or "none"
+        _palatium_hitl_choice_cards_total.labels(promoted_from=safe_source).inc()
+
+    def record_hitl_tag_dropped(self, *, kind: str) -> None:
+        """Count a model-authored action tag removed by the server allowlist (S-03).
+
+        A non-zero series means a turn produced a control it had no right to produce:
+        an injected document, or a prompt that invites tags on non-review turns.
+        """
+        safe_kind = kind if kind in _HITL_ACTION_KINDS else "unknown"
+        _palatium_hitl_tag_dropped_total.labels(kind=safe_kind).inc()
+
+    def record_urls_stripped(self, *, reason: str, surface: str, outcome: str) -> None:
+        """Count a URL or image the link allowlist saw (V2/D1).
+
+        ``reason`` is the closed ``StripReason`` set (``not_in_allowlist``, ``scheme``,
+        ``userinfo``, ``label_mismatch``, ``image``); ``surface`` separates the stream
+        preview from the finished document, because the preview paints the same text
+        once and summing the two would inflate the count; ``outcome`` says whether the
+        occurrence was really removed (``stripped``) or only reported because the turn
+        ran in ``observe`` mode (``observed``).
+
+        A non-zero ``observed`` ratio for ``not_in_allowlist`` is the measurement that
+        decides the switch to prose enforcement: it is the share of legitimate prose
+        addresses (usually quoted from a search/MCP result) the allowlist would cut.
+        """
+        safe_reason = (reason or "unknown").strip()[:32] or "unknown"
+        safe_surface = (surface or "unknown").strip()[:16] or "unknown"
+        safe_outcome = (outcome or "unknown").strip()[:16] or "unknown"
+        _palatium_urls_stripped_total.labels(
+            reason=safe_reason,
+            surface=safe_surface,
+            outcome=safe_outcome,
+        ).inc()
+
     def record_content_lint_finding(self, *, rule: str, severity: str) -> None:
         """Count a deterministic ContentDocument defect; the answer is not changed."""
         safe_rule = (rule or "unknown").strip()[:64] or "unknown"
@@ -803,12 +1542,81 @@ class AgentMetrics:
         with self._lock:
             return self._lint_findings[(rule, severity)]
 
+    def record_i18n_message(self, *, outcome: str, lang: str) -> None:
+        """Count one shipped catalog line by where its wording came from (ADR 0020).
+
+        ``unresolved`` means the locale mapped to no language: the caller drops the line
+        (honest silence) and this series is how often that happens — silence must be
+        visible, not inferred from a Russian sentence nobody asked for.
+        """
+        safe_outcome = outcome if outcome in _I18N_OUTCOMES else "unknown"
+        safe_lang = lang if lang in _I18N_LANGS else "other"
+        _palatium_i18n_message_total.labels(outcome=safe_outcome, lang=safe_lang).inc()
+
+    def record_trust_notice(self, *, kind: TrustNoticeKind, outcome: TrustNoticeOutcome, locale: str) -> None:
+        """Count one trust-notice render by axis, catalog outcome and resolved language.
+
+        The only open label is ``locale`` (it can come from the user's tag), and it is
+        folded into ``other`` unless the language is one we actually ship. ``kind`` and
+        ``outcome`` are typed at the single call site, so a new series needs a code change
+        and a test, not a typo.
+        """
+        language = _locale_label(locale)
+        _palatium_trust_notice_total.labels(kind=kind, outcome=outcome, locale=language).inc()
+        with self._lock:
+            self._trust_notices[(kind, outcome, language)] += 1
+
+    def trust_notice_count(self, kind: str, outcome: str, locale: str) -> int:
+        # ``.get`` and not ``[...]``: this mirror dict is a ``defaultdict``, so a read would
+        # mint a series and ``trust_notice_labels()`` would report a label no turn emitted —
+        # exactly what the closed-set assertion is meant to catch.
+        with self._lock:
+            return self._trust_notices.get((kind, outcome, locale), 0)
+
+    def trust_notice_labels(self) -> tuple[tuple[str, str, str], ...]:
+        """Every series the counter has emitted (tests assert the set is closed)."""
+        with self._lock:
+            return tuple(self._trust_notices)
+
+    def record_assumption_turn(self) -> None:
+        """Count one Formatter turn that proceeds on a policy assumption (ADR 0023, seam 5)."""
+        _palatium_assumption_turn_total.inc()
+        with self._lock:
+            self._assumption_turns += 1
+
+    def assumption_turn_count(self) -> int:
+        with self._lock:
+            return self._assumption_turns
+
+    def record_assumption_basis_unknown(self) -> None:
+        """Count an assumed turn whose reason was outside ``AssumptionBasis`` (fail closed)."""
+        _palatium_assumption_basis_unknown_total.inc()
+        with self._lock:
+            self._assumption_basis_unknown += 1
+
+    def assumption_basis_unknown_count(self) -> int:
+        with self._lock:
+            return self._assumption_basis_unknown
+
+    def record_motive_attribution(self, *, outcome: str) -> None:
+        """Count one fabricated-motive edit by what it did to the answer (C6).
+
+        Closed set: ``stripped`` (the sentence was dropped, the rest of the answer
+        stayed) and ``emptied`` (nothing factual remained, the block was dropped).
+        An unknown label is counted as ``unknown`` instead of creating an open series.
+        """
+        safe_outcome = outcome if outcome in _MOTIVE_ATTRIBUTION_OUTCOMES else "unknown"
+        _palatium_motive_attribution_total.labels(outcome=safe_outcome).inc()
+
     def record_formatter_schema(self, *, path: FormatterGenerationPath, outcome: FormatterSchemaOutcome) -> None:
         """Count one generation attempt by contract and schema verdict (W0b).
 
-        The schema-validity rate is ``valid / (valid + invalid)``. ``unsupported``
-        carries no verdict and ``empty_blocks`` is a content defect, not a schema
-        failure — folding either into the ratio would hide the real signal (040).
+        The schema-validity rate is ``valid / (valid + invalid)``. ``incomplete`` (a
+        length stop) carries no schema verdict — the JSON was cut by the ceiling, not
+        produced wrong by the model — so it stays out of the ratio and is read as a
+        budget-calibration signal instead (ADR-0015). ``unsupported`` carries no verdict
+        and ``empty_blocks`` is a content defect, not a schema failure — folding any of
+        them into the ratio would hide the real signal (040).
         Transport failures are counted by ``record_error``, not here.
         """
         _palatium_formatter_schema_total.labels(path=path, outcome=outcome).inc()
@@ -829,6 +1637,58 @@ class AgentMetrics:
         with self._lock:
             return self._partial_blocks[outcome]
 
+    def record_locale_repair(self, *, outcome: LocaleRepairOutcome) -> None:
+        """Count how one cosmetic locale-repair pass ended (F1/F2).
+
+        Four values, one decision each: ``repaired`` (the answer reached the requested
+        locale), ``failed_kept_document`` (the pass did not — a parse error, a dropped
+        citation anchor or an exhausted retry — so the turn kept the last valid document),
+        ``skipped_budget`` (the hop-budget gate never ran it) and
+        ``skipped_unsupported_block`` (the document carries a chart/widget, whose GFM
+        projection loses the block type, so a cosmetic rewrite is refused). A turn whose
+        locale already matched is not counted: no repair was attempted, and folding it
+        into ``repaired`` would inflate the success ratio with passes that never happened.
+        """
+        _palatium_formatter_locale_repair_total.labels(outcome=outcome).inc()
+        with self._lock:
+            self._locale_repairs[outcome] += 1
+
+    def formatter_locale_repair_count(self, outcome: str) -> int:
+        # ``.get`` not ``[...]``: reading an unseen outcome must not create a series in the
+        # mirror dict, or ``formatter_locale_repair_labels`` would report labels the counter
+        # never emitted and the closed-set test below would pass on a lie.
+        with self._lock:
+            return self._locale_repairs.get(outcome, 0)
+
+    def formatter_locale_repair_labels(self) -> tuple[str, ...]:
+        """Every outcome series the counter has emitted (tests assert the set is closed)."""
+        with self._lock:
+            return tuple(self._locale_repairs)
+
+    def record_gap_line_missing(self, *, locale: str) -> None:
+        """Count a deterministic draft whose locale has no ``grounded_missing_line`` (I7 seam).
+
+        The gaps still reach the user as the measured codes in a warning callout, so this
+        is not silence — it is a missing *explanation*. The label follows the trust-notice
+        rule: the shipped languages keep their own series and everything else folds into
+        ``other``, so the cardinality stays fixed while the catalog PR works locale by
+        locale.
+        """
+        safe_locale = _locale_label(locale)
+        _palatium_formatter_gap_line_missing_total.labels(locale=safe_locale).inc()
+        with self._lock:
+            self._gap_line_missing[safe_locale] += 1
+
+    def gap_line_missing_count(self, locale: str) -> int:
+        # Same reason as ``formatter_locale_repair_count``: a read must not mint a series.
+        with self._lock:
+            return self._gap_line_missing.get(locale, 0)
+
+    def gap_line_missing_labels(self) -> tuple[str, ...]:
+        """Every locale series the counter has emitted (tests assert the set is closed)."""
+        with self._lock:
+            return tuple(self._gap_line_missing)
+
     def record_formatter_icon_coverage(self, *, with_icon: int, headings: int) -> None:
         """Observe heading-icon density after enrich (0 when the answer has no headings)."""
         ratio = 0.0 if headings <= 0 else min(max(with_icon / headings, 0.0), 1.0)
@@ -839,6 +1699,31 @@ class AgentMetrics:
     def formatter_icon_coverage_samples(self) -> tuple[float, ...]:
         with self._lock:
             return tuple(self._icon_coverage_samples)
+
+    def record_formatter_turn(self, *, llm_calls: int, deadline_hit: bool) -> None:
+        """Close one Formatter turn: its LLM-call count and whether the deadline bit (C23).
+
+        Recorded once per turn in ``FormatterAgent.run``'s ``finally`` — including the
+        failing turns, otherwise the expensive ones would be exactly the ones missing
+        from the distribution. ``deadline_hit`` is set by the repair gates themselves, so
+        a turn that ran long *without* dropping a repair is not miscounted as a hit.
+        """
+        calls = max(0, int(llm_calls))
+        _palatium_formatter_turn_llm_calls.observe(float(calls))
+        if deadline_hit:
+            _palatium_formatter_turn_deadline_hit_total.inc()
+        with self._lock:
+            self._formatter_turn_calls.append(calls)
+            self._formatter_turn_deadline_hits += int(deadline_hit)
+
+    def formatter_turn_llm_calls(self) -> tuple[int, ...]:
+        """Every turn's call count, in order (tests read the distribution)."""
+        with self._lock:
+            return tuple(self._formatter_turn_calls)
+
+    def formatter_turn_deadline_hit_count(self) -> int:
+        with self._lock:
+            return self._formatter_turn_deadline_hits
 
     def record_citation_resolution(self, *, anchor: str, outcome: str) -> None:
         """Count one provider citation by anchor and resolution outcome (W3a).
@@ -897,19 +1782,30 @@ class AgentMetrics:
         prompt_tokens: int,
         completion_tokens: int,
         cost_usd: float = 0.0,
+        agent_name: str | None = None,
     ) -> None:
+        """Token/cost series by role (``agent_type``/``agent``) **and** by agent name.
+
+        ``agent_name`` is the concrete agent (``config.name``); ``agent_type`` stays the
+        role so existing ``sum by (agent)`` queries keep their meaning. Without the name
+        two agents that share a role (both context-enricher agents, ``attachment_map``)
+        collapse into one cost bucket — the P2 finding of the H0 audit.
+        """
         safe_agent = (agent_type or "unknown").strip()[:64] or "unknown"
+        safe_name = (agent_name or safe_agent).strip()[:64] or safe_agent
         safe_model = (model or "unknown").strip()[:128] or "unknown"
         if prompt_tokens > 0:
             _palatium_agent_token_usage_total.labels(
                 model=safe_model,
                 agent_type=safe_agent,
                 direction="prompt",
+                agent_name=safe_name,
             ).inc(prompt_tokens)
             _palatium_llm_tokens_total.labels(
                 agent=safe_agent,
                 model=safe_model,
                 direction="input",
+                agent_name=safe_name,
             ).inc(prompt_tokens)
             with self._lock:
                 self._llm_tokens[(safe_agent, safe_model, "input")] += prompt_tokens
@@ -918,17 +1814,19 @@ class AgentMetrics:
                 model=safe_model,
                 agent_type=safe_agent,
                 direction="completion",
+                agent_name=safe_name,
             ).inc(completion_tokens)
             _palatium_llm_tokens_total.labels(
                 agent=safe_agent,
                 model=safe_model,
                 direction="output",
+                agent_name=safe_name,
             ).inc(completion_tokens)
             with self._lock:
                 self._llm_tokens[(safe_agent, safe_model, "output")] += completion_tokens
         if cost_usd > 0.0:
             _palatium_agent_cost_usd_total.labels(model=safe_model, direction="llm").inc(cost_usd)
-            _palatium_llm_cost_usd_total.labels(agent=safe_agent, model=safe_model).inc(cost_usd)
+            _palatium_llm_cost_usd_total.labels(agent=safe_agent, model=safe_model, agent_name=safe_name).inc(cost_usd)
             with self._lock:
                 self._llm_cost_usd[(safe_agent, safe_model)] += cost_usd
 
@@ -1056,6 +1954,23 @@ class AgentMetrics:
         with self._lock:
             return self._attachment_parses[(extraction_source, media_kind)]
 
+    def record_input_screen(self, *, outcome: str, category: str) -> None:
+        """Count a semantic input-screen verdict (P3, 040).
+
+        ``outcome`` is one of ``clean``/``flagged``/``error``; ``category`` comes
+        from the closed :data:`ScreenCategory` vocabulary. Neither label can carry
+        document text, so the series stays finite and leak-free.
+        """
+        safe_outcome = (outcome or "error").strip()[:16] or "error"
+        safe_category = (category or "none").strip()[:32] or "none"
+        with self._lock:
+            self._input_screens[(safe_outcome, safe_category)] += 1
+        _palatium_input_screen_total.labels(outcome=safe_outcome, category=safe_category).inc()
+
+    def input_screen_count(self, outcome: str, category: str) -> int:
+        with self._lock:
+            return self._input_screens[(outcome, category)]
+
     def record_attachment_read(
         self,
         *,
@@ -1110,6 +2025,82 @@ class AgentMetrics:
         safe_type = (memory_type or "unknown").strip()[:32] or "unknown"
         _palatium_memory_entry_size_bytes.labels(memory_type=safe_type).observe(max(0, size_bytes))
 
+    def record_memory_embedding_failed(self, *, stage: str, error_type: str) -> None:
+        """Count a degraded embedding step: the write landed, recall is textual only.
+
+        A failed embed on ``put`` is **not** a failed write — the row is stored with
+        ``embedding = NULL`` and ``_search_fts`` still finds it. That is exactly why the
+        event needs a series: the user-visible turn is unchanged, so without this counter
+        a dead provider silently drops every row out of vector recall.
+
+        Both labels are closed sets: ``stage`` is the write path (a new stage is an edit
+        here, not a string at a call site) and ``error_type`` is the ``ErrorCode``
+        vocabulary, which classifies by exception *type*. The provider's message never
+        reaches a label — it can carry a key or a user quote, and this endpoint is scraped.
+        """
+        stage_label = stage if stage in _MEMORY_EMBED_FAIL_STAGES else "other"
+        type_label = error_type if error_type in _MEMORY_EMBED_FAIL_TYPES else "unknown"
+        with self._lock:
+            self._memory_embedding_failed[(stage_label, type_label)] += 1
+        _palatium_memory_embedding_failed_total.labels(stage=stage_label, error_type=type_label).inc()
+
+    def memory_embedding_failed_count(self, *, stage: str, error_type: str) -> int:
+        """In-process count for the same closed labels (tests and CLI reports)."""
+        stage_label = stage if stage in _MEMORY_EMBED_FAIL_STAGES else "other"
+        type_label = error_type if error_type in _MEMORY_EMBED_FAIL_TYPES else "unknown"
+        with self._lock:
+            return self._memory_embedding_failed.get((stage_label, type_label), 0)
+
+    def record_memory_graph_fallback(self, *, reason: str) -> None:
+        """Count one *degradation* of the graph tier (not a chosen in-memory backend).
+
+        ``GRAPH_QUERY_BACKEND=neo4j`` with an empty ``GRAPHITI_NEO4J_PASSWORD`` builds the
+        in-memory ports: the API still answers, recall just loses the long-term tier. Before
+        this series that only produced a boot-time ``logger.warning``, which nobody reads
+        after a deploy — the counter is the durable signal, and ``reason`` says which fix
+        the operator owes (secret / driver / config / retention).
+
+        Deliberately **not** called for ``backend=in_memory``: that is a configuration, not
+        a degradation, and counting it would make the alert fire on every dev install.
+        """
+        label = reason if reason in _MEMORY_GRAPH_FALLBACK_REASONS else "other"
+        with self._lock:
+            self._memory_graph_fallback[label] += 1
+        _palatium_memory_graph_fallback_total.labels(reason=label).inc()
+
+    def memory_graph_fallback_count(self, reason: str) -> int:
+        """In-process count of degraded graph builds by closed reason."""
+        label = reason if reason in _MEMORY_GRAPH_FALLBACK_REASONS else "other"
+        with self._lock:
+            return self._memory_graph_fallback.get(label, 0)
+
+    def record_memory_graph_backend(self, *, configured: str, effective: str) -> None:
+        """Publish the built backend pair (1 = current), sanitized to the closed vocabulary.
+
+        A pair, not a single value: ``{configured="neo4j",effective="in_memory"}`` is an
+        incident and ``{configured="in_memory",effective="in_memory"}`` is a dev box. One
+        gauge without both labels cannot tell them apart.
+
+        The previous pair is set back to 0 rather than left at 1. ``prometheus_client`` keeps
+        every label combination it has ever seen, so a process that built the ports twice
+        (bootstrap, then a test harness or a reconfigure) would otherwise leave two series
+        at 1 — and an alert written as ``== 1`` would page on the *old* pair forever.
+        """
+        configured_label = configured if configured in _MEMORY_GRAPH_BACKENDS else "unknown"
+        effective_label = effective if effective in _MEMORY_GRAPH_BACKENDS else "unknown"
+        pair = (configured_label, effective_label)
+        with self._lock:
+            previous = self._memory_graph_backend
+            self._memory_graph_backend = pair
+        if previous is not None and previous != pair:
+            _palatium_memory_graph_backend.labels(configured=previous[0], effective=previous[1]).set(0)
+        _palatium_memory_graph_backend.labels(configured=configured_label, effective=effective_label).set(1)
+
+    def memory_graph_backend(self) -> tuple[str, str] | None:
+        """Last published ``(configured, effective)`` pair, or ``None`` before any build."""
+        with self._lock:
+            return self._memory_graph_backend
+
     def record_memory_extract_queue(self, *, depth: int, lag_seconds: float, dead: int = 0) -> None:
         """Publish durable extract queue depth / lag / DLQ size (Wave M3)."""
         _palatium_memory_extract_queue_depth.set(max(0, int(depth)))
@@ -1138,6 +2129,21 @@ class AgentMetrics:
         with self._lock:
             return self._extract_skips[reason]
 
+    def record_memory_extract_fact_dropped(self, *, reason: str) -> None:
+        """Count one candidate refused by the extract evidence/PII/scope gate (S-06).
+
+        The reason is a closed set owned by ``memory_keeper.parsing``; anything else is
+        counted as ``unknown`` so a caller typo cannot open a new Prometheus series (040).
+        """
+        safe_reason = reason if reason in _MEMORY_FACT_DROP_REASONS else "unknown"
+        with self._lock:
+            self._extract_fact_drops[safe_reason] += 1
+        _palatium_memory_extract_fact_dropped_total.labels(reason=safe_reason).inc()
+
+    def memory_extract_fact_dropped_count(self, reason: str) -> int:
+        with self._lock:
+            return self._extract_fact_drops[reason]
+
     def record_memory_recall_at_k(self, *, k: int, value: float) -> None:
         """Publish offline-eval Recall@k (0..1). Runtime traffic must not call this."""
         safe_k = str(max(1, min(int(k), 50)))
@@ -1157,6 +2163,32 @@ class AgentMetrics:
         """Count hot-path Select by source (scratchpad/medium/graph/skipped_*)."""
         safe = (source or "unknown").strip()[:64] or "unknown"
         _palatium_memory_recall_source_total.labels(source=safe).inc()
+
+    def record_memory_notes_block(self, *, outcome: str) -> None:
+        """Count the ``RECENT NOTES`` channel by outcome (D4b-3).
+
+        Four closed outcomes, because "nothing was delivered" has two different causes
+        and one of them is not a loss at all:
+
+        * ``delivered`` — every standing pin reached the prompt (the denominator);
+        * ``delivered_partial`` — some pins did, and at least one was withheld by the I4
+          marker guard: a mixed batch hides a lost instruction behind a rendered block;
+        * ``dropped_marker`` — the I4 marker guard withheld the pin. That *is* a lost
+          instruction, and it used to be invisible in every log;
+        * ``dropped_blank`` — the pin was whitespace; nothing was lost, and folding it
+          into ``dropped_marker`` would dress a no-op up as an incident.
+
+        A turn with no pins calls nothing: a drop label must not be a synonym for
+        "ordinary turn", or the ratio would be unreadable.
+        """
+        safe_outcome = outcome if outcome in _NOTES_BLOCK_OUTCOMES else "unknown"
+        with self._lock:
+            self._notes_block_outcomes[safe_outcome] += 1
+        _palatium_memory_notes_block_total.labels(outcome=safe_outcome).inc()
+
+    def memory_notes_block_count(self, outcome: str) -> int:
+        with self._lock:
+            return self._notes_block_outcomes[outcome]
 
     def record_memory_trust_upgrade(self, *, reason: str) -> None:
         """Count inferred→verified upgrades (ADR 0008 corroboration / CMD3 verify)."""
@@ -1253,3 +2285,12 @@ class AgentMetrics:
 
 
 agent_metrics = AgentMetrics()
+
+
+def warm_intent_observability() -> None:
+    """D9-2 zero-initialisation, callable once per boot (``create_app``).
+
+    A thin wrapper so the presentation layer does not reach into ``agent_metrics`` internals
+    and so the name reads as an action at the call site (T-D9e).
+    """
+    agent_metrics.warm_intent_observability()

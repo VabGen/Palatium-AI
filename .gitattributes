@@ -8,3 +8,16 @@ scripts/docker-entrypoint.sh text eol=lf
 # регенерация манифеста даёт другие байты, и гейт `npm run cem:check` падает локально
 # при зелёном CI. Явный `eol=lf` убирает зависимость результата от платформы.
 web/** text eol=lf
+
+# Source and docs — LF on every OS (C17). This pins the *attribute* only: no
+# renormalisation of existing files in this change, because rewriting every blob
+# would bury the actual fix in a whole-repo diff. Run `git add --renormalize .` as
+# its own commit once the attribute is on `dev`.
+*.py text eol=lf
+*.md text eol=lf
+*.mdc text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf

@@ -24,7 +24,16 @@ from palatium_ai.infrastructure.llm.litellm_adapter import build_provider_respon
 #: few-shot (2026-11-11). Guard still forbids a return to the 11.6k monolith.
 #: Rebaseline 2026-11-16 after document_analysis few-shot + CTCO audit waves (~9918).
 #: Rebaseline 2026-11-17 after the response_shape axis wave (~10,682 measured).
-_CEILING_CHARS = 11_216
+#: Rebaseline 2026-11-23 after Phase Voice (ADR 0020): social turns are composed by the
+#: writer again, so the persona / behaviour few-shot returned to the prompt and the
+#: greeting is no longer a template (~12,371 measured; ceiling = measured +5 %).
+#: Rebaseline 2026-11-25 after T3 (D2/D3/D4): the icon policy now also states what the
+#: boundary enforces and the shape rules are generated from the ``shape_rules`` registry
+#: (~13,475 measured; ceiling = measured +5 %).
+#: Rebaseline 2026-11-26: the social voice got a positive shape rule (answer, then stop;
+#: no closing help-offer) plus three examples of different shapes, and the writer now
+#: receives the ``phatic_opening`` thread fact (~14,782 measured; ceiling = measured +5 %).
+_CEILING_CHARS = 15_521
 
 
 def test_formatter_prompt_stays_below_the_documented_ceiling() -> None:
@@ -37,6 +46,12 @@ def test_formatter_prompt_keeps_transform_rule_for_shorten_rewrite() -> None:
     # the composer saw no explicit transform intent and pulled the thread topic (055).
     assert "transformation ∈ {expand, shorten, rewrite}" in FORMATTER_SYSTEM_PROMPT
     assert "compare files" in FORMATTER_SYSTEM_PROMPT
+
+
+def test_formatter_prompt_binds_the_phatic_opening_fact() -> None:
+    """The writer must see the thread fact by its payload key, not a wording hint."""
+    assert "phatic_opening" in FORMATTER_SYSTEM_PROMPT
+    assert "Greet only when it is `opening`" in FORMATTER_SYSTEM_PROMPT
 
 
 def test_formatter_prompt_keeps_behavior_and_drops_format_rules() -> None:

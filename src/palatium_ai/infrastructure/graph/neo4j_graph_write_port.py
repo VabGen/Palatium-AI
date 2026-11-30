@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 from palatium_ai.domain.graph.temporal import EXPIRED_AT_SENTINEL
-from palatium_ai.domain.graph.write_port import GraphFactRecord, GraphFactUpsert
+from palatium_ai.domain.graph.write_port import REDACTED_FACT_TEXT, GraphFactRecord, GraphFactUpsert
 from palatium_ai.domain.memory.hebbian import bump_hebbian_weight
 from palatium_ai.domain.policies.graph_fact import GraphFactPolicy
 
@@ -25,7 +25,8 @@ WHERE (f.invalid_at IS NULL OR f.invalid_at > datetime())
   AND (f.expired_at IS NULL OR f.expired_at > datetime())
 RETURN f.text AS text, f.node_id AS node_id, f.version AS version,
        coalesce(f.contains_pii, false) AS contains_pii,
-       coalesce(f.hebbian_weight, 0.0) AS hebbian_weight
+       coalesce(f.hebbian_weight, 0.0) AS hebbian_weight,
+       coalesce(f.trust, 'inferred') AS trust
 ORDER BY coalesce(f.version, 1) DESC
 LIMIT 1
 """.strip()
@@ -34,6 +35,7 @@ _REFRESH_CYPHER = """
 MATCH (f:MemoryFact {node_id: $node_id})
 SET f.importance = $importance,
     f.confidence = $confidence,
+    f.trust = coalesce($trust, f.trust),
     f.updated_at = datetime()
 RETURN f.node_id AS node_id
 """.strip()
@@ -57,6 +59,7 @@ _NODE_SET_ON_CREATE = """
   f.source_namespace = $source_namespace,
   f.source_type = $source_type,
   f.contains_pii = $contains_pii,
+  f.trust = $trust,
   f.valid_at = datetime($valid_at),
   f.created_at = datetime(),
   f.invalid_at = null,
@@ -98,11 +101,61 @@ MATCH (f:MemoryFact {user_id: $user_id, entry_key: $entry_key})
 RETURN coalesce(max(f.version), 0) AS max_version
 """.strip()
 
+# Forget/clear must erase the text of **every** version of the key, including rows that are
+# already expired: the temporal Select (`expired_at > datetime($as_of)`) still serves a node
+# that was expired a minute ago to any `as_of` before that moment. Hence no ``expired_at``
+# filter here, and ``coalesce`` keeps a scheduled/future expiry instead of overwriting it.
 _EXPIRE_CYPHER = """
 MATCH (f:MemoryFact {user_id: $user_id, entry_key: $entry_key})
-WHERE f.expired_at IS NULL OR f.expired_at > datetime()
-SET f.expired_at = datetime(), f.updated_at = datetime()
+SET f.text = $redacted_text,
+    f.redacted_at = datetime(),
+    f.expired_at = coalesce(f.expired_at, datetime()),
+    f.updated_at = datetime()
 RETURN count(f) AS n
+""".strip()
+
+# --- retention class ``neo4j_memory_fact`` (graph_pii_days → anonymize → grace → delete) ---
+#
+# PII only, and the clock is creation (``created_at``), the same pairing ``memory_pii`` uses
+# in ``memory.retention_count_expired``. The ``redacted_at IS NULL`` guard makes a re-run a
+# no-op instead of rewriting the marker timestamp and restarting the grace window.
+_COUNT_PII_DUE_CYPHER = """
+MATCH (f:MemoryFact)
+WHERE f.contains_pii = true
+  AND f.redacted_at IS NULL
+  AND f.created_at <= datetime($cutoff)
+RETURN count(f) AS n
+""".strip()
+
+# ``expired_at`` is set unconditionally: a redacted fact that stayed active would keep being
+# served by the ``as_of`` Select as "[redacted]" — the text is gone but the answer is polluted.
+_REDACT_PII_DUE_CYPHER = """
+MATCH (f:MemoryFact)
+WHERE f.contains_pii = true
+  AND f.redacted_at IS NULL
+  AND f.created_at <= datetime($cutoff)
+WITH f
+LIMIT $limit
+SET f.text = $redacted_text,
+    f.redacted_at = datetime(),
+    f.expired_at = datetime(),
+    f.updated_at = datetime()
+RETURN count(f) AS n
+""".strip()
+
+# ``DETACH DELETE`` also drops ``SUPERSEDES`` edges: once the text is gone the node is only
+# structural, and the policy's second half is a real delete. ``FOREACH`` returns the exact
+# count of the batch (``count(*)`` after a ``DELETE`` is easy to get wrong).
+_DELETE_REDACTED_CYPHER = """
+MATCH (f:MemoryFact)
+WHERE f.contains_pii = true
+  AND f.redacted_at IS NOT NULL
+  AND f.redacted_at <= datetime($cutoff)
+WITH f
+LIMIT $limit
+WITH collect(f) AS victims, count(f) AS n
+FOREACH (v IN victims | DETACH DELETE v)
+RETURN n AS n
 """.strip()
 
 _SET_HEBBIAN_CYPHER = """
@@ -132,7 +185,8 @@ RETURN f.node_id AS node_id, f.user_id AS user_id, f.entry_key AS entry_key,
        f.text AS text, f.kind AS kind, coalesce(f.importance, 0.0) AS importance,
        coalesce(f.confidence, 0.0) AS confidence, coalesce(f.version, 1) AS version,
        coalesce(f.source_type, 'promote') AS source_type,
-       coalesce(f.contains_pii, false) AS contains_pii
+       coalesce(f.contains_pii, false) AS contains_pii,
+       coalesce(f.trust, 'inferred') AS trust
 ORDER BY coalesce(f.importance, 0.0) DESC, coalesce(f.confidence, 0.0) DESC
 LIMIT $limit
 """.rstrip()
@@ -181,6 +235,18 @@ def _row_float(value: object, *, default: float) -> float:
     return default
 
 
+def _datetime_param(value: datetime) -> str:
+    """ISO-8601 UTC string for ``datetime($cutoff)``.
+
+    A naive instant is a caller bug, not "UTC by convention": the retention cutoff decides
+    which rows are PII-due, and a silent 3-hour offset would move that boundary.
+    """
+    if value.tzinfo is None or value.utcoffset() is None:
+        msg = "graph retention cutoff must be timezone-aware (UTC)"
+        raise ValueError(msg)
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
 class Neo4jWriteTransport(Protocol):
     """Minimal async write surface (injectable in tests)."""
 
@@ -213,12 +279,14 @@ class Neo4jGraphWritePort:
         old_node_id: str | None = None
         old_version = 0
         existing_pii = False
+        existing_trust: str | None = None
         if find_rows:
             existing_text = str(find_rows[0].get("text", "") or "") or None
             raw_id = find_rows[0].get("node_id")
             old_node_id = str(raw_id).strip() if raw_id else None
             old_version = _row_int(find_rows[0].get("version"), default=0)
             existing_pii = bool(find_rows[0].get("contains_pii", False))
+            existing_trust = str(find_rows[0].get("trust", "") or "") or None
 
         action = GraphFactPolicy.decide_write(
             existing_text=existing_text,
@@ -227,6 +295,12 @@ class Neo4jGraphWritePort:
         )
         if action == "blocked_pii":
             return ""
+
+        # One provenance rule for both adapters (``GraphFactPolicy``): an explicit label
+        # wins (an explicit ``inferred`` is a legitimate demotion from the 365-day
+        # ceiling), otherwise a supersede inherits what the replaced fact carried, and a
+        # create falls back to ``inferred``.
+        trust = GraphFactPolicy.resolve_trust(explicit=command.trust, inherited=existing_trust)
 
         valid_at = command.valid_at or datetime.now(UTC)
         if valid_at.tzinfo is None:
@@ -240,6 +314,8 @@ class Neo4jGraphWritePort:
                     "node_id": old_node_id,
                     "importance": float(command.importance),
                     "confidence": float(command.confidence),
+                    # ``None`` = no label: Cypher keeps the stored trust.
+                    "trust": command.trust,
                 },
             )
             return _row_node_id(rows, fallback=old_node_id)
@@ -271,6 +347,7 @@ class Neo4jGraphWritePort:
             "contains_pii": bool(command.contains_pii),
             "valid_at": valid_at_iso,
             "sentinel": EXPIRED_AT_SENTINEL,
+            "trust": trust,
         }
         if action == "supersede" and old_node_id:
             rows = await self._transport.run_write(
@@ -285,11 +362,51 @@ class Neo4jGraphWritePort:
     async def expire_fact(self, *, user_id: str, entry_key: str) -> bool:
         rows = await self._transport.run_write(
             cypher=_EXPIRE_CYPHER,
-            params={"user_id": user_id.strip(), "entry_key": entry_key.strip()},
+            params={
+                "user_id": user_id.strip(),
+                "entry_key": entry_key.strip(),
+                "redacted_text": REDACTED_FACT_TEXT,
+            },
         )
         if not rows:
             return False
         return _row_int(rows[0].get("n"), default=0) > 0
+
+    # --- retention: ``neo4j_memory_fact`` (GraphFactRetentionPort) ---
+
+    async def count_pii_due(self, *, cutoff: datetime) -> int:
+        """PII facts created at/before ``cutoff`` that still carry their text."""
+        rows = await self._transport.run_write(
+            cypher=_COUNT_PII_DUE_CYPHER,
+            params={"cutoff": _datetime_param(cutoff)},
+        )
+        if not rows:
+            return 0
+        return _row_int(rows[0].get("n"), default=0)
+
+    async def redact_pii_due(self, *, cutoff: datetime, limit: int) -> int:
+        """Replace ``f.text`` with the constant marker and retire the node (batch)."""
+        rows = await self._transport.run_write(
+            cypher=_REDACT_PII_DUE_CYPHER,
+            params={
+                "cutoff": _datetime_param(cutoff),
+                "limit": max(1, int(limit)),
+                "redacted_text": REDACTED_FACT_TEXT,
+            },
+        )
+        if not rows:
+            return 0
+        return _row_int(rows[0].get("n"), default=0)
+
+    async def delete_redacted(self, *, cutoff: datetime, limit: int) -> int:
+        """``DETACH DELETE`` PII facts redacted at/before ``cutoff`` (grace elapsed)."""
+        rows = await self._transport.run_write(
+            cypher=_DELETE_REDACTED_CYPHER,
+            params={"cutoff": _datetime_param(cutoff), "limit": max(1, int(limit))},
+        )
+        if not rows:
+            return 0
+        return _row_int(rows[0].get("n"), default=0)
 
     async def bump_hebbian_on_entry(self, *, user_id: str, entry_key: str) -> float:
         """Reinforce the active fact's Hebbian weight (M8 curve, same as in-memory port).
@@ -369,6 +486,9 @@ class Neo4jGraphWritePort:
                     version=max(1, version),
                     source_type=str(row.get("source_type", "promote") or "promote")[:32],
                     contains_pii=bool(row.get("contains_pii", False)),
+                    # A node written before the field existed is an explicit ``inferred``,
+                    # never a guess about what the response shape means (ADR 0008).
+                    trust=GraphFactPolicy.resolve_trust(explicit=row.get("trust"), inherited=None),
                 )
             )
         return out

@@ -149,10 +149,11 @@ class MemoryVerifyService:
             conversation_id=payload.thread_id,
             repository=self._mcp_tool_call_repository,
         )
-        await self._delete_pending(task_id)
         if outcome.is_error:
+            # A retry must reach the same MCP failure, not "pending payload missing".
             msg = "memory_verify MCP call failed"
             raise RuntimeError(msg)
+        await self._delete_pending(task_id)
         logger.info(
             "memory_verify.committed",
             task_id=task_id,
@@ -166,9 +167,9 @@ class MemoryVerifyService:
             "namespace_kind": payload.namespace_kind,
             "scope_id": payload.scope_id,
             "verdict": payload.verdict,
-            "summary": (
-                "Факт подтверждён (trust=verified)." if payload.verdict == "confirmed" else "Факт отклонён (trust=quarantined)."
-            ),
+            # The verdict is data (a closed Literal) and already rides above; the sentence is
+            # chrome, so the renderer localizes it instead of this service picking a language.
+            "summary_code": ("off_graph_memory_verified" if payload.verdict == "confirmed" else "off_graph_memory_rejected"),
         }
 
     async def discard_pending(self, *, task_id: str) -> None:

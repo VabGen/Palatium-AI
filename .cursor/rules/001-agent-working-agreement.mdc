@@ -1,7 +1,10 @@
 ---
 description: Рабочее соглашение агента — формат ответа и выбор решения (2026)
-globs: []
-alwaysApply: true
+globs:
+  - ".cursor/**"
+  - "AGENTS.md"
+  - "**/*.md"
+alwaysApply: false
 ---
 
 # Рабочее соглашение

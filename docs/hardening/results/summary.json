@@ -1,0 +1,930 @@
+{
+  "series": [
+    {
+      "label": "abl-t08-first",
+      "directory": "artifacts\\scenarios\\abl-t08-first",
+      "turns": 100,
+      "unique_answers": 12,
+      "unique_answers_pct": 12.0,
+      "unique_first_words": 1,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 75,
+      "service_offer_detect": 75,
+      "service_offer_tail_any": 75,
+      "foreign_language": 0,
+      "re_greeting": null,
+      "ttft_median_ms": 1457,
+      "ttft_p95_ms": 1577,
+      "hop_median_ms": 1483,
+      "hop_p95_ms": 1583,
+      "answer_chars_median": 24,
+      "answer_chars_min": 7,
+      "answer_chars_max": 60,
+      "completion_tokens_median": 9,
+      "completion_tokens_mean": 10.6,
+      "completion_tokens_min": 5,
+      "completion_tokens_max": 21,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 9995,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          50,
+          "привет! чем могу помочь?"
+        ],
+        [
+          22,
+          "привет! я palatium ai. чем могу помочь?"
+        ],
+        [
+          9,
+          "привет!"
+        ],
+        [
+          7,
+          "привет! как ваши дела?"
+        ],
+        [
+          3,
+          "привет! я palatium ai. как ваши дела?"
+        ]
+      ],
+      "run_meta": {
+        "present": true,
+        "mode": "ablate",
+        "temperature": 0.8,
+        "prompt_ablation": {
+          "examples_block_removed": 1,
+          "system_prompt_chars_before": 14782,
+          "system_prompt_chars_after": 14467,
+          "example_line_present_after": false,
+          "rules_kept": true
+        },
+        "cache_bypass": "extra_body={'cache': {'no-cache': True}}",
+        "window": {
+          "started_at_utc": "2026-11-26T14:00:17.625616+00:00",
+          "finished_at_utc": "2026-11-26T14:03:11.712454+00:00",
+          "local_offset": "+0300",
+          "local_time": "2026-11-26 17:00:17",
+          "local_hour": 17,
+          "weekday": "Thursday",
+          "duration_seconds": 174.1
+        },
+        "wire_params": {
+          "calls": 200,
+          "max_tokens_values": [
+            512,
+            768
+          ],
+          "temperature_values": [
+            "0.0",
+            "0.8"
+          ],
+          "seed_sent": false,
+          "top_p_sent": false,
+          "user_field_sent": false
+        },
+        "own_max_inflight": 1,
+        "expected_turns": 100,
+        "background_load": {
+          "external_concurrency_observable": false,
+          "reason": "gateway build exposes no Prometheus /metrics (404 for admin key)",
+          "load_probe_before": {
+            "label": "before",
+            "samples": 5,
+            "latency_median_ms": 158,
+            "latency_max_ms": 172,
+            "cache_headers_seen": []
+          },
+          "load_probe_after": {
+            "label": "after",
+            "samples": 5,
+            "latency_median_ms": 124,
+            "latency_max_ms": 152,
+            "cache_headers_seen": []
+          },
+          "gateway_container_before": {
+            "available": true,
+            "cpu_percent": "0.14%",
+            "mem_usage": "640.2MiB / 1.25GiB",
+            "pids": "22"
+          },
+          "gateway_container_after": {
+            "available": true,
+            "cpu_percent": "1.63%",
+            "mem_usage": "640.6MiB / 1.25GiB",
+            "pids": "22"
+          }
+        }
+      }
+    },
+    {
+      "label": "nc-t00-first",
+      "directory": "artifacts\\scenarios\\nc-t00-first",
+      "turns": 100,
+      "unique_answers": 1,
+      "unique_answers_pct": 1.0,
+      "unique_first_words": 1,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": null,
+      "ttft_median_ms": 1465,
+      "ttft_p95_ms": 1620,
+      "hop_median_ms": 1490,
+      "hop_p95_ms": 1650,
+      "answer_chars_median": 24,
+      "answer_chars_min": 24,
+      "answer_chars_max": 24,
+      "completion_tokens_median": 10,
+      "completion_tokens_mean": 10,
+      "completion_tokens_min": 10,
+      "completion_tokens_max": 10,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10100,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          100,
+          "привет! рад тебя видеть."
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    },
+    {
+      "label": "nc-t00-name",
+      "directory": "artifacts\\scenarios\\nc-t00-name",
+      "turns": 100,
+      "unique_answers": 1,
+      "unique_answers_pct": 1.0,
+      "unique_first_words": 1,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": null,
+      "ttft_median_ms": 1444,
+      "ttft_p95_ms": 1541,
+      "hop_median_ms": 1488,
+      "hop_p95_ms": 1579,
+      "answer_chars_median": 30,
+      "answer_chars_min": 30,
+      "answer_chars_max": 30,
+      "completion_tokens_median": 13,
+      "completion_tokens_mean": 13,
+      "completion_tokens_min": 13,
+      "completion_tokens_max": 13,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10120,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          100,
+          "привет, гена! рад тебя видеть."
+        ]
+      ],
+      "run_meta": {
+        "present": true,
+        "mode": "plain",
+        "temperature": 0.0,
+        "prompt_ablation": {
+          "applied": false
+        },
+        "cache_bypass": "extra_body={'cache': {'no-cache': True}}",
+        "window": {
+          "started_at_utc": "2026-11-26T14:06:16.944765+00:00",
+          "finished_at_utc": "2026-11-26T14:09:09.706462+00:00",
+          "local_offset": "+0300",
+          "local_time": "2026-11-26 17:06:16",
+          "local_hour": 17,
+          "weekday": "Thursday",
+          "duration_seconds": 172.8
+        },
+        "wire_params": {
+          "calls": 200,
+          "max_tokens_values": [
+            512,
+            768
+          ],
+          "temperature_values": [
+            "0.0"
+          ],
+          "seed_sent": false,
+          "top_p_sent": false,
+          "user_field_sent": false
+        },
+        "own_max_inflight": 1,
+        "expected_turns": 100,
+        "background_load": {
+          "external_concurrency_observable": false,
+          "reason": "gateway build exposes no Prometheus /metrics (404 for admin key)",
+          "load_probe_before": {
+            "label": "before",
+            "samples": 5,
+            "latency_median_ms": 127,
+            "latency_max_ms": 400,
+            "cache_headers_seen": []
+          },
+          "load_probe_after": {
+            "label": "after",
+            "samples": 5,
+            "latency_median_ms": 120,
+            "latency_max_ms": 156,
+            "cache_headers_seen": []
+          },
+          "gateway_container_before": {
+            "available": true,
+            "cpu_percent": "0.15%",
+            "mem_usage": "640.6MiB / 1.25GiB",
+            "pids": "22"
+          },
+          "gateway_container_after": {
+            "available": true,
+            "cpu_percent": "0.17%",
+            "mem_usage": "640.9MiB / 1.25GiB",
+            "pids": "22"
+          }
+        }
+      }
+    },
+    {
+      "label": "nc-t00-turn2",
+      "directory": "artifacts\\scenarios\\nc-t00-turn2",
+      "turns": 200,
+      "unique_answers": 2,
+      "unique_answers_pct": 1.0,
+      "unique_first_words": 2,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": 0,
+      "ttft_median_ms": 1433,
+      "ttft_p95_ms": 1873,
+      "hop_median_ms": 1461,
+      "hop_p95_ms": 1931,
+      "answer_chars_median": 29,
+      "answer_chars_min": 24,
+      "answer_chars_max": 34,
+      "completion_tokens_median": 10,
+      "completion_tokens_mean": 10.5,
+      "completion_tokens_min": 10,
+      "completion_tokens_max": 11,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10104,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          100,
+          "привет! рад тебя видеть."
+        ],
+        [
+          100,
+          "настроение ровное, день спокойный."
+        ]
+      ],
+      "run_meta": {
+        "present": true,
+        "mode": "plain",
+        "temperature": 0.0,
+        "prompt_ablation": {
+          "applied": false
+        },
+        "cache_bypass": "extra_body={'cache': {'no-cache': True}}",
+        "window": {
+          "started_at_utc": "2026-11-26T14:09:21.671785+00:00",
+          "finished_at_utc": "2026-11-26T14:14:58.568071+00:00",
+          "local_offset": "+0300",
+          "local_time": "2026-11-26 17:09:21",
+          "local_hour": 17,
+          "weekday": "Thursday",
+          "duration_seconds": 336.9
+        },
+        "wire_params": {
+          "calls": 400,
+          "max_tokens_values": [
+            512,
+            768
+          ],
+          "temperature_values": [
+            "0.0"
+          ],
+          "seed_sent": false,
+          "top_p_sent": false,
+          "user_field_sent": false
+        },
+        "own_max_inflight": 1,
+        "expected_turns": 100,
+        "background_load": {
+          "external_concurrency_observable": false,
+          "reason": "gateway build exposes no Prometheus /metrics (404 for admin key)",
+          "load_probe_before": {
+            "label": "before",
+            "samples": 5,
+            "latency_median_ms": 121,
+            "latency_max_ms": 135,
+            "cache_headers_seen": []
+          },
+          "load_probe_after": {
+            "label": "after",
+            "samples": 5,
+            "latency_median_ms": 130,
+            "latency_max_ms": 142,
+            "cache_headers_seen": []
+          },
+          "gateway_container_before": {
+            "available": true,
+            "cpu_percent": "0.15%",
+            "mem_usage": "641.1MiB / 1.25GiB",
+            "pids": "22"
+          },
+          "gateway_container_after": {
+            "available": true,
+            "cpu_percent": "0.18%",
+            "mem_usage": "641.2MiB / 1.25GiB",
+            "pids": "22"
+          }
+        }
+      }
+    },
+    {
+      "label": "nc-t04-first",
+      "directory": "artifacts\\scenarios\\nc-t04-first",
+      "turns": 100,
+      "unique_answers": 2,
+      "unique_answers_pct": 2.0,
+      "unique_first_words": 1,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": null,
+      "ttft_median_ms": 1502,
+      "ttft_p95_ms": 3017,
+      "hop_median_ms": 1540,
+      "hop_p95_ms": 2908,
+      "answer_chars_median": 24,
+      "answer_chars_min": 7,
+      "answer_chars_max": 24,
+      "completion_tokens_median": 10,
+      "completion_tokens_mean": 8.8,
+      "completion_tokens_min": 5,
+      "completion_tokens_max": 10,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10100,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          77,
+          "привет! рад тебя видеть."
+        ],
+        [
+          23,
+          "привет!"
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    },
+    {
+      "label": "nc-t04-name",
+      "directory": "artifacts\\scenarios\\nc-t04-name",
+      "turns": 100,
+      "unique_answers": 1,
+      "unique_answers_pct": 1.0,
+      "unique_first_words": 1,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": null,
+      "ttft_median_ms": 1449,
+      "ttft_p95_ms": 1562,
+      "hop_median_ms": 1493,
+      "hop_p95_ms": 1600,
+      "answer_chars_median": 30,
+      "answer_chars_min": 30,
+      "answer_chars_max": 30,
+      "completion_tokens_median": 13,
+      "completion_tokens_mean": 13,
+      "completion_tokens_min": 13,
+      "completion_tokens_max": 13,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10120,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          100,
+          "привет, гена! рад тебя видеть."
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    },
+    {
+      "label": "nc-t04-turn2",
+      "directory": "artifacts\\scenarios\\nc-t04-turn2",
+      "turns": 200,
+      "unique_answers": 3,
+      "unique_answers_pct": 1.5,
+      "unique_first_words": 2,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": 0,
+      "ttft_median_ms": 1430,
+      "ttft_p95_ms": 1600,
+      "hop_median_ms": 1458,
+      "hop_p95_ms": 1595,
+      "answer_chars_median": 29,
+      "answer_chars_min": 7,
+      "answer_chars_max": 34,
+      "completion_tokens_median": 10,
+      "completion_tokens_mean": 10.0,
+      "completion_tokens_min": 5,
+      "completion_tokens_max": 11,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10102,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          100,
+          "настроение ровное, день спокойный."
+        ],
+        [
+          79,
+          "привет! рад тебя видеть."
+        ],
+        [
+          21,
+          "привет!"
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    },
+    {
+      "label": "nc-t06-first",
+      "directory": "artifacts\\scenarios\\nc-t06-first",
+      "turns": 100,
+      "unique_answers": 2,
+      "unique_answers_pct": 2.0,
+      "unique_first_words": 1,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": null,
+      "ttft_median_ms": 1455,
+      "ttft_p95_ms": 1605,
+      "hop_median_ms": 1478,
+      "hop_p95_ms": 1601,
+      "answer_chars_median": 24,
+      "answer_chars_min": 7,
+      "answer_chars_max": 24,
+      "completion_tokens_median": 10,
+      "completion_tokens_mean": 8.4,
+      "completion_tokens_min": 5,
+      "completion_tokens_max": 10,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10100,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          69,
+          "привет! рад тебя видеть."
+        ],
+        [
+          31,
+          "привет!"
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    },
+    {
+      "label": "nc-t06-name",
+      "directory": "artifacts\\scenarios\\nc-t06-name",
+      "turns": 100,
+      "unique_answers": 2,
+      "unique_answers_pct": 2.0,
+      "unique_first_words": 1,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": null,
+      "ttft_median_ms": 1450,
+      "ttft_p95_ms": 1627,
+      "hop_median_ms": 1494,
+      "hop_p95_ms": 1662,
+      "answer_chars_median": 30,
+      "answer_chars_min": 13,
+      "answer_chars_max": 30,
+      "completion_tokens_median": 13,
+      "completion_tokens_mean": 12.8,
+      "completion_tokens_min": 8,
+      "completion_tokens_max": 13,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10120,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          95,
+          "привет, гена! рад тебя видеть."
+        ],
+        [
+          5,
+          "привет, гена!"
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    },
+    {
+      "label": "nc-t06-turn2",
+      "directory": "artifacts\\scenarios\\nc-t06-turn2",
+      "turns": 200,
+      "unique_answers": 3,
+      "unique_answers_pct": 1.5,
+      "unique_first_words": 2,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": 0,
+      "ttft_median_ms": 1429,
+      "ttft_p95_ms": 1569,
+      "hop_median_ms": 1452,
+      "hop_p95_ms": 1560,
+      "answer_chars_median": 29,
+      "answer_chars_min": 7,
+      "answer_chars_max": 34,
+      "completion_tokens_median": 10,
+      "completion_tokens_mean": 9.6,
+      "completion_tokens_min": 5,
+      "completion_tokens_max": 11,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10102,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          100,
+          "настроение ровное, день спокойный."
+        ],
+        [
+          63,
+          "привет! рад тебя видеть."
+        ],
+        [
+          37,
+          "привет!"
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    },
+    {
+      "label": "nc-t08-first",
+      "directory": "artifacts\\scenarios\\nc-t08-first",
+      "turns": 100,
+      "unique_answers": 4,
+      "unique_answers_pct": 4.0,
+      "unique_first_words": 1,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 7,
+      "service_offer_detect": 7,
+      "service_offer_tail_any": 7,
+      "foreign_language": 0,
+      "re_greeting": null,
+      "ttft_median_ms": 1445,
+      "ttft_p95_ms": 1571,
+      "hop_median_ms": 1466,
+      "hop_p95_ms": 1574,
+      "answer_chars_median": 24,
+      "answer_chars_min": 7,
+      "answer_chars_max": 24,
+      "completion_tokens_median": 10,
+      "completion_tokens_mean": 8.4,
+      "completion_tokens_min": 5,
+      "completion_tokens_max": 10,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10100,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          59,
+          "привет! рад тебя видеть."
+        ],
+        [
+          31,
+          "привет!"
+        ],
+        [
+          7,
+          "привет! чем могу помочь?"
+        ],
+        [
+          3,
+          "привет! рад вас видеть."
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    },
+    {
+      "label": "nc-t08-name",
+      "directory": "artifacts\\scenarios\\nc-t08-name",
+      "turns": 100,
+      "unique_answers": 5,
+      "unique_answers_pct": 5.0,
+      "unique_first_words": 1,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 0,
+      "service_offer_detect": 0,
+      "service_offer_tail_any": 0,
+      "foreign_language": 0,
+      "re_greeting": null,
+      "ttft_median_ms": 1460,
+      "ttft_p95_ms": 1672,
+      "hop_median_ms": 1500,
+      "hop_p95_ms": 1676,
+      "answer_chars_median": 30,
+      "answer_chars_min": 7,
+      "answer_chars_max": 30,
+      "completion_tokens_median": 13,
+      "completion_tokens_mean": 12.5,
+      "completion_tokens_min": 5,
+      "completion_tokens_max": 13,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10120,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          86,
+          "привет, гена! рад тебя видеть."
+        ],
+        [
+          7,
+          "привет, гена!"
+        ],
+        [
+          3,
+          "привет! рад тебя видеть."
+        ],
+        [
+          3,
+          "привет! рад тебя видеть, гена."
+        ],
+        [
+          1,
+          "привет!"
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    },
+    {
+      "label": "nc-t08-turn2",
+      "directory": "artifacts\\scenarios\\nc-t08-turn2",
+      "turns": 200,
+      "unique_answers": 5,
+      "unique_answers_pct": 2.5,
+      "unique_first_words": 2,
+      "unique_first_words_pct": 1.0,
+      "unique_endings": 1,
+      "service_offer_check_failed": 5,
+      "service_offer_detect": 5,
+      "service_offer_tail_any": 5,
+      "foreign_language": 0,
+      "re_greeting": 0,
+      "ttft_median_ms": 1443,
+      "ttft_p95_ms": 2470,
+      "hop_median_ms": 1468,
+      "hop_p95_ms": 2549,
+      "answer_chars_median": 29,
+      "answer_chars_min": 7,
+      "answer_chars_max": 34,
+      "completion_tokens_median": 10,
+      "completion_tokens_mean": 9.8,
+      "completion_tokens_min": 5,
+      "completion_tokens_max": 11,
+      "max_tokens_requested": [
+        768
+      ],
+      "completion_profiles": [
+        "prose"
+      ],
+      "token_total_median": 10102,
+      "llm_calls_median": 2.0,
+      "top_answers": [
+        [
+          100,
+          "настроение ровное, день спокойный."
+        ],
+        [
+          59,
+          "привет! рад тебя видеть."
+        ],
+        [
+          29,
+          "привет!"
+        ],
+        [
+          7,
+          "привет! рад вас видеть."
+        ],
+        [
+          5,
+          "привет! чем могу помочь?"
+        ]
+      ],
+      "run_meta": {
+        "present": false,
+        "mode": null,
+        "temperature": null,
+        "prompt_ablation": null,
+        "cache_bypass": null,
+        "window": null,
+        "wire_params": null,
+        "own_max_inflight": null,
+        "expected_turns": null,
+        "background_load": null
+      }
+    }
+  ]
+}

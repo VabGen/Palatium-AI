@@ -10,6 +10,7 @@ import json
 from typing import TYPE_CHECKING
 
 from palatium_ai.core.logging import get_logger
+from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
 from palatium_ai.core.types.coerce import coerce_float
 from palatium_ai.domain.memory.promotion import PromotionCandidate
@@ -144,6 +145,11 @@ class MemoryOpWorker:
                     expired += 1
             if batch == 0:
                 break
+        # The text of every one of these facts is now the marker, not the statement
+        # (``expire_fact`` contract). ``clear`` is one of the three closed reasons of
+        # ``palatium_memory_graph_redacted_total``; without this line the metric would only
+        # ever count retention, and a mass forget would be invisible on the dashboard.
+        agent_metrics.record_memory_graph_redacted(reason="clear", count=expired)
         logger.info(
             "memory_op_worker.clear_user_graph_done",
             user_id=record.user_id,

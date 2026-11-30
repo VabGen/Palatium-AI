@@ -12,6 +12,8 @@ another (040: ``layout_shift_count``). Pad / truncate here so progressive
 
 from __future__ import annotations
 
+import math
+
 
 def coerce_layout_fields(node: object) -> tuple[object, int]:
     """Align table rows and chart series to their declared widths; return ``(node, fixes)``."""
@@ -54,14 +56,19 @@ def _coerce_table(node: dict[str, object]) -> tuple[dict[str, object], int]:
             next_rows.append(row)
             continue
         cells = [_cell_text(cell) for cell in row]
-        if len(cells) == width:
-            next_rows.append(cells)
+        # A cell type is part of the table contract, not only the row width: a number in
+        # a correctly sized row fails schema validation *after* the stream painted it, so
+        # the whole document restarts on the legacy path (C6 / F9).
+        rewritten = len(cells) != width or any(not isinstance(cell, str) for cell in row)
+        if len(cells) < width:
+            cells = [*cells, *([""] * (width - len(cells)))]
+        elif len(cells) > width:
+            cells = cells[:width]
+        if not rewritten:
+            next_rows.append(row)
             continue
         fixed += 1
-        if len(cells) < width:
-            next_rows.append([*cells, *([""] * (width - len(cells)))])
-        else:
-            next_rows.append(cells[:width])
+        next_rows.append(cells)
     if fixed == 0:
         return node, 0
     return {**node, "rows": next_rows}, fixed
@@ -80,12 +87,21 @@ def _coerce_chart(node: dict[str, object]) -> tuple[dict[str, object], int]:
             next_series.append(entry)
             continue
         values = entry.get("values")
-        if not isinstance(values, list) or len(values) == width:
+        if not isinstance(values, list):
+            next_series.append(entry)
+            continue
+        nums = [_num(v) for v in values]
+        rewritten = len(nums) != width or any(not _is_finite_number(v) for v in values)
+        if len(nums) < width:
+            aligned = [*nums, *([0.0] * (width - len(nums)))]
+        elif len(nums) > width:
+            aligned = nums[:width]
+        else:
+            aligned = nums
+        if not rewritten:
             next_series.append(entry)
             continue
         fixed += 1
-        nums = [_num(v) for v in values]
-        aligned = [*nums, *([0.0] * (width - len(nums)))] if len(nums) < width else nums[:width]
         next_series.append({**entry, "values": aligned})
     if fixed == 0:
         return node, 0
@@ -100,15 +116,25 @@ def _cell_text(value: object) -> str:
     return str(value)
 
 
+def _is_finite_number(value: object) -> bool:
+    """True when the value already *is* a JSON number the chart can serialise."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return math.isfinite(float(value))
+
+
 def _num(value: object) -> float:
     if isinstance(value, bool):
         return float(value)
     if isinstance(value, int | float):
-        return float(value)
-    try:
-        return float(str(value))
-    except TypeError, ValueError:
-        return 0.0
+        number = float(value)
+    else:
+        try:
+            number = float(str(value))
+        except TypeError, ValueError:
+            return 0.0
+    # ``NaN``/``Infinity`` are not JSON numbers: a point that cannot be drawn is 0.0 (C7).
+    return number if math.isfinite(number) else 0.0
 
 
 __all__ = ["coerce_layout_fields"]

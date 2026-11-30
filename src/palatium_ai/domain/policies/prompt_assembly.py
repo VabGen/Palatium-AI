@@ -9,10 +9,11 @@ identity/rules cache (Anthropic / Hermes pattern; ADR-adjacent to 0008).
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from palatium_ai.domain.dialog.messages import Message
 from palatium_ai.domain.llm.models import ChatMessage, DocumentPart, ImagePart
 
 PromptTier = Literal["stable", "context", "volatile"]
@@ -39,12 +40,39 @@ class PromptAssemblyParts(BaseModel):
     tool_guidance: str = Field(default="", max_length=50_000)
     thread_meta: str = Field(default="", max_length=8_000)
     skill_catalog: str = Field(default="", max_length=20_000)
+    #: Блок ``KNOWN FACTS`` (SPEC-005) — только подтверждённое. Приходит уже отрендеренным
+    #: (``domain/memory/known_facts.py``), поэтому заголовок внутри текста, а не здесь:
+    #: у блока один владелец разметки, иначе префиксы разъедутся с ``build_messages``.
+    known_facts_block: str = Field(default="", max_length=16_000)
+    #: Блок ``PROFILE (UNCONFIRMED)`` — выведенные факты (D4b). Отдельное поле, а не строки
+    #: внутри ``known_facts_block``: статус догадки живёт в заголовке своего банка.
+    profile_inferred_block: str = Field(default="", max_length=16_000)
+    #: Блок ``ACTIVE DOCUMENT`` (SPEC-002 ``TurnState``). Только идентификаторы: имена файлов
+    #: здесь не появляются, их знает чтение вложения (I7).
+    turn_state_block: str = Field(default="", max_length=8_000)
+    #: Блок ``ADDRESS FORMALITY`` (C4): регистр «вы/ты» как состояние хода, а не выбор модели
+    #: заново каждый ход. Пусто — свидетельства нет, и промпт молчит.
+    address_formality_block: str = Field(default="", max_length=2_000)
+    #: Блок ``RECENT NOTES`` — пин пользователя в этом треде (D4b-2). Не ``memory_block``:
+    #: просьба треда и находка recall — разные статусы, и блок называется по-своему.
+    recent_notes_block: str = Field(default="", max_length=8_000)
     memory_block: str = Field(default="", max_length=16_000)
+    #: История хода как типизированные реплики (SPEC-003 §5). Взаимоисключающе с
+    #: ``dialog_block``: два источника истории в одном промпте = история дважды.
+    dialog_messages: tuple[Message, ...] = ()
     dialog_block: str = Field(default="", max_length=100_000)
     timestamp: str = Field(default="", max_length=64)
     user_content: str = Field(min_length=1, max_length=500_000)
     image_parts: tuple[ImagePart, ...] = ()
     document_parts: tuple[DocumentPart, ...] = ()
+
+    @model_validator(mode="after")
+    def _one_history_source(self) -> Self:
+        """``dialog_messages`` и ``dialog_block`` не сосуществуют (SPEC-003 §5)."""
+        if self.dialog_messages and self.dialog_block.strip():
+            msg = "history must be passed either as dialog_messages or dialog_block, not both"
+            raise ValueError(msg)
+        return self
 
 
 class AssembledPrompt(BaseModel):
@@ -77,11 +105,25 @@ class PromptAssemblyPolicy:
             _CONTEXT_HEADER,
             _section(_META_HEADER, parts.thread_meta),
             _section(_SKILLS_HEADER, parts.skill_catalog),
+            # Порядок как у ``build_messages`` (SPEC-003 §4): подтверждённые факты, догадки,
+            # затем документ хода, затем память-подсказки. Блоки несут собственный заголовок.
+            parts.known_facts_block,
+            parts.profile_inferred_block,
+            parts.turn_state_block,
+            parts.address_formality_block,
+            parts.recent_notes_block,
             _section(_MEMORY_HEADER, parts.memory_block),
         )
         if context.strip() and context.strip() != _CONTEXT_HEADER:
             messages.append(ChatMessage(role="system", content=context))
             tiers.append("context")
+
+        # История идёт живыми репликами (SPEC-003 §5): модель видит чередование ролей, а не
+        # «user: …» внутри системного блока. Тир — volatile: история меняется каждый ход и
+        # не должна попасть под prefix-cache (кэшируется только stable).
+        for history_message in parts.dialog_messages:
+            messages.append(ChatMessage(role=history_message.role, content=history_message.content))
+            tiers.append("volatile")
 
         volatile = _join_nonempty(
             _VOLATILE_HEADER,

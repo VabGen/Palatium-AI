@@ -11,10 +11,11 @@ from time import perf_counter
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID, uuid4
 
+from palatium_ai.application.orchestration.policy import shipped_policy_version
+from palatium_ai.application.services.attachment_read_memo import turn_attachment_read_memo
 from palatium_ai.application.services.cost_budget import CostBudgetService
 from palatium_ai.application.services.intent_graph_runner import IntentGraphRunner
 from palatium_ai.application.services.intent_hitl_flow import (
-    _MAX_QUALITY_REVISIONS,
     IntentHitlFlow,
     max_quality_revisions,
 )
@@ -26,6 +27,7 @@ from palatium_ai.application.services.intent_turn_helpers import (
     derive_session_title as _derive_session_title,
     extract_interrupt as _extract_interrupt,
     parse_pending_attachment_ids,
+    sanitize_turn_text as _sanitize_turn_text,
     serialize_pending_attachment_ids,
     snapshot_awaits_resume as _snapshot_awaits_resume,
     stream_result_frame,
@@ -44,6 +46,12 @@ from palatium_ai.application.services.turn_response_cache import (
     turn_response_cache,
 )
 from palatium_ai.application.services.turn_sse_bridge import TurnSseBridge, turn_sse_bridge
+from palatium_ai.application.services.turn_state_service import TurnStateService
+from palatium_ai.application.services.turn_state_session_repo import (
+    SessionContextTurnStateRepo,
+    SessionServiceTurnStateStore,
+    project_turn_state,
+)
 from palatium_ai.core.config.formatter import FormatterMode
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.formatter_rollout import resolve_formatter_mode
@@ -57,9 +65,11 @@ from palatium_ai.domain.content import DocumentRevision
 from palatium_ai.domain.hitl.cards import HITLCardView
 from palatium_ai.domain.memory.turns import attachment_ids_payload
 from palatium_ai.domain.policies.attachment_stickiness import AttachmentStickinessPolicy
+from palatium_ai.domain.policies.link_safety import ProseMode
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
 from palatium_ai.domain.policies.response_cache import ResponseCacheKeyPolicy
 from palatium_ai.domain.policies.types import ComposerMode, StreamingContract
+from palatium_ai.domain.ports.turn_state import TurnStateVersionConflictError
 from palatium_ai.domain.sessions.context_privacy import session_user_text_preview
 
 _DEFAULT_DIALOG_WINDOW = 12
@@ -77,11 +87,11 @@ if TYPE_CHECKING:
     from palatium_ai.application.services.vision_images import VisionImageService
     from palatium_ai.domain.graph.write_port import GraphWritePort
     from palatium_ai.domain.memory.ports import DialogTurnStore, MemoryPort
+    from palatium_ai.domain.sessions.models import SessionRecord
 
 logger = get_logger(__name__)
 
 __all__ = [
-    "_MAX_QUALITY_REVISIONS",
     "IntentService",
     "_assistant_turn_content",
     "_assistant_turn_payload",
@@ -121,6 +131,7 @@ class IntentService:
         formatter_mode: FormatterMode = "legacy",
         formatter_rollout_pct: int = 0,
         origin_ceiling: bool = True,
+        link_prose_mode: ProseMode = "enforce",
     ) -> None:
         self._session_service = session_service
         self._hitl_service = hitl_service
@@ -131,6 +142,9 @@ class IntentService:
         self._consolidation = consolidation
         self._option_synthesizer = option_synthesizer
         self._attachment_service = attachment_service
+        # B2: the free-text answer to a file-choice card is resolved against the card's
+        # own candidates. Absent resolver → the pending question simply expires.
+        self._file_reference_resolver = file_reference_resolver
         self._response_cache = response_cache or ResponseCacheService(None, enabled=False)
         # The Formatter owns generation; the streaming contract is derived from the
         # same two-key rollout so the SSE layer can never disagree with the agent
@@ -158,6 +172,7 @@ class IntentService:
             file_reference_resolver=file_reference_resolver,
             vision_images=vision_images,
             origin_ceiling=origin_ceiling,
+            link_prose_mode=link_prose_mode,
         )
         self._hitl_flow = IntentHitlFlow(
             graph_runner=self._graph_runner,
@@ -172,6 +187,16 @@ class IntentService:
             file_reference_resolver=file_reference_resolver,
         )
         self._graph_runner.bind_attach_hitl_cards(self._hitl_flow.attach_hitl_cards)
+        # State is read at turn start (graph runner) and written here exactly once, when
+        # the turn is over (SPEC-002 §5): a node never persists the turn's document itself.
+        policy_version = shipped_policy_version()
+        self._turn_state = TurnStateService(
+            repo=SessionContextTurnStateRepo(
+                sessions=SessionServiceTurnStateStore(session_service),
+                policy_version=policy_version,
+            ),
+            policy_version=policy_version,
+        )
 
     async def _turn_attachment_context(
         self,
@@ -229,15 +254,22 @@ class IntentService:
 
     async def _pending_attachment_ids(self, *, thread_id: str) -> list[UUID]:
         session = await self._session_service.get_session(thread_id=thread_id)
-        if session is None or not isinstance(session.context, dict):
+        return self._pending_ids_from_session(session)
+
+    def _pending_ids_from_session(self, session: SessionRecord | None) -> list[UUID]:
+        context = session.context if session is not None else None
+        if not isinstance(context, dict):
             return []
-        return self._parse_pending_attachment_ids(session.context.get(PENDING_ATTACHMENT_IDS_KEY))
+        return self._parse_pending_attachment_ids(context.get(PENDING_ATTACHMENT_IDS_KEY))
 
     async def _resolve_turn_attachment_ids(
         self,
         attachment_ids: Sequence[UUID] | None,
         *,
         thread_id: str,
+        text: str = "",
+        user_id: str | None = None,
+        turn_id: str = "",
         restore_pending: bool = False,
     ) -> list[UUID] | None:
         """Explicit upload ids win; sticky pending is not auto-fenced (SB1).
@@ -245,9 +277,23 @@ class IntentService:
         Session ``pending_attachment_ids`` stay for mid-graph rehydrate (SB2) when
         Continuity marks a file-bound format/answer. Blind restore poisoned
         follow-ups (joke after webp) by clearing dialog prior (055/Continuity).
+
+        A file picked **by words** («второй», «СФОТ_Банки») is an explicit choice for
+        this turn, exactly like an upload or a card click: it fences the file even
+        though no new row was uploaded (B2, ``pending_file_choice``).
         """
-        pending = await self._pending_attachment_ids(thread_id=thread_id) if restore_pending else []
+        session = await self._session_service.get_session(thread_id=thread_id)
+        pending = self._pending_ids_from_session(session) if restore_pending else []
+        picked = await self._consume_pending_file_choice(
+            session=session,
+            text=text,
+            thread_id=thread_id,
+            user_id=user_id,
+            turn_id=turn_id,
+        )
         explicit = tuple(attachment_ids) if attachment_ids else ()
+        if picked is not None:
+            explicit = tuple(dict.fromkeys((picked, *explicit)))
         decision = AttachmentStickinessPolicy.decide_entry(
             explicit_ids=explicit or None,
             pending_ids=tuple(pending),
@@ -264,6 +310,68 @@ class IntentService:
             thread_id=thread_id,
             context_patch={PENDING_ATTACHMENT_IDS_KEY: ""},
         )
+
+    async def _consume_pending_file_choice(
+        self,
+        *,
+        session: SessionRecord | None,
+        text: str,
+        thread_id: str,
+        user_id: str | None,
+        turn_id: str,
+    ) -> UUID | None:
+        """Bind a worded answer to the card the previous turn minted (B2).
+
+        The card's question lives one turn: either these words pick a file, or the
+        question expires and the turn runs its ordinary path (no stale card can bind a
+        later ask). A machine resume envelope already carries its own pick, so it is
+        never re-read here — double-binding would fence two files.
+
+        Returns the picked attachment id, or ``None`` when nothing was picked.
+        """
+        from palatium_ai.domain.hitl.choice_resume import ChoiceResumePolicy
+
+        # ``getattr`` because unit tests build a bare instance via ``__new__``: the
+        # resolver is optional, and an absent one means the question simply expires.
+        resolver = cast("AttachmentReferenceResolver | None", getattr(self, "_file_reference_resolver", None))
+        if resolver is None:
+            return None
+        if ChoiceResumePolicy.try_parse_graph_user_text(text) is not None:
+            return None
+        state = project_turn_state(
+            session,
+            thread_id=thread_id,
+            policy_version=shipped_policy_version(),
+        )
+        choice = state.pending_file_choice
+        if choice is None:
+            return None
+        owner = (user_id or "").strip()
+        if not owner:
+            return None
+        resolution = await resolver.resolve_choice_answer(
+            user_id=owner,
+            thread_id=thread_id,
+            choice=choice,
+            user_text=text,
+            turn_id=turn_id,
+        )
+        if resolution is None or resolution.attachment_id is None:
+            logger.info(
+                "pending_file_choice.expired",
+                thread_id=thread_id,
+                turn_id=turn_id,
+                card_option_count=len(choice.names),
+            )
+            return None
+        logger.info(
+            "pending_file_choice.consumed",
+            thread_id=thread_id,
+            turn_id=turn_id,
+            reason=resolution.reason,
+            card_option_count=len(choice.names),
+        )
+        return resolution.attachment_id
 
     def _attachment_context_patch(self, attachment_ids: Sequence[UUID] | None) -> dict[str, object]:
         if not attachment_ids:
@@ -291,6 +399,7 @@ class IntentService:
         thread_id: str,
         user_id: str | None,
         primed: AttachmentTurnContext | None = None,
+        task_id: str = "",
     ) -> TurnAttachmentContext:
         """Callbacks for continuation_node rehydrate / clear sticky (SB2).
 
@@ -334,6 +443,7 @@ class IntentService:
                 text=text,
                 thread_id=thread_id,
                 user_id=user_id,
+                turn_id=task_id,
             )
 
         return TurnAttachmentContext(
@@ -358,6 +468,11 @@ class IntentService:
         use_memory: bool = True,
     ) -> IntentTaskResult:
         """Возвращает platform-level классификацию задачи."""
+        # A human typed this: neutralize protocol look-alikes before anything stores or
+        # prompts with it. Without this, a hand-typed ``<<<HITL_CHOICE_RESUME …>>>`` routed
+        # the turn as a card resume and a ``<<<`` anywhere turned the dialog row into a
+        # service marker that history sanitation later deleted whole (S1).
+        text = _sanitize_turn_text(text)
         resolved_task_id = task_id or str(uuid4())
         await self._session_service.assert_thread_access(
             thread_id=thread_id,
@@ -566,13 +681,20 @@ class IntentService:
         attachment_ids: Sequence[UUID] | None = None,
         composer_mode: ComposerMode | None = None,
         use_memory: bool = True,
+        user_typed: bool = True,
     ) -> FinalizedTurn:
         """Run one turn and hand back the agent result with the diff it produced.
 
         The JSON endpoint only needs ``result`` (``process``), while a HITL resume must
         also ship ``revision``: both sides of the API then describe the same turn instead
         of one of them re-deriving "is this a revision?".
+
+        ``user_typed`` is fail-closed by default: text from a human is sanitized here.
+        The one caller that passes ``False`` is the server-minted HITL envelope, which
+        must keep its markers (they were built from the card, not typed).
         """
+        if user_typed:
+            text = _sanitize_turn_text(text)
         started = perf_counter()
         resolved_task_id = task_id or str(uuid4())
         logger.info(
@@ -594,6 +716,9 @@ class IntentService:
         resolved_attachments = await self._resolve_turn_attachment_ids(
             attachment_ids,
             thread_id=thread_id,
+            text=text,
+            user_id=user_id,
+            turn_id=resolved_task_id,
             restore_pending=True,
         )
         # Overlap attachment fence build with session/dialog I/O (Phase 2 latency).
@@ -644,8 +769,13 @@ class IntentService:
             thread_id=thread_id,
             user_id=user_id,
             primed=turn_attachments,
+            task_id=resolved_task_id,
         )
-        with turn_response_cache(cache_ctx), turn_attachment_context(attach_ctx):
+        with (
+            turn_response_cache(cache_ctx),
+            turn_attachment_context(attach_ctx),
+            turn_attachment_read_memo(),
+        ):
             final_state = await self._graph_runner.run_graph(
                 text=text,
                 thread_id=thread_id,
@@ -660,6 +790,7 @@ class IntentService:
             )
         interrupted = _extract_interrupt(final_state)
         revision: DocumentRevision | None = None
+        finalized: FinalizedTurn | None = None
         if interrupted is not None:
             formatted = await self._hitl_flow.finalize_tool_interrupt(
                 interrupt_payload=interrupted,
@@ -691,7 +822,36 @@ class IntentService:
             started=started,
             skip_cache=bool(resolved_attachments),
         )
-        return FinalizedTurn(result=formatted, revision=revision)
+        await self._commit_turn_state(final_state)
+        return FinalizedTurn(
+            result=formatted,
+            revision=revision,
+            # C2b: one resolution of the answer-body form per finished turn. A tool
+            # interrupt has no answer body, so it declares nothing.
+            response_shape=finalized.response_shape if finalized is not None else None,
+        )
+
+    async def _commit_turn_state(self, final_state: AgentGraphState | None) -> None:
+        """Persist this turn's documents once, after the answer exists (SPEC-002 §5).
+
+        A version conflict means a parallel turn in the same thread saved first. The answer
+        is already produced, so failing the user's turn over bookkeeping would be worse than
+        what the check protects: the row keeps the other turn's state, and the next turn
+        re-reads and re-resolves. The conflict is logged, never swallowed silently (050).
+        """
+        if final_state is None:
+            return
+        state = final_state.get("turn_state")
+        if state is None:
+            return
+        try:
+            await self._turn_state.commit(state)
+        except TurnStateVersionConflictError:
+            logger.warning(
+                "turn_state.commit_conflict",
+                thread_id=state.thread_id,
+                version=state.version,
+            )
 
     async def _resolve_response_locale(self, *, thread_id: str, user_text: str) -> str:
         session = await self._session_service.get_session(thread_id=thread_id)
@@ -783,6 +943,7 @@ class IntentService:
         use_memory: bool = True,
     ) -> AsyncGenerator[dict[str, Any]]:
         """SSE-oriented process: yield hop events, then a final FormatterTaskResult payload."""
+        text = _sanitize_turn_text(text)
         started = perf_counter()
         resolved_task_id = task_id or str(uuid4())
         logger.info(
@@ -805,6 +966,9 @@ class IntentService:
         resolved_attachments = await self._resolve_turn_attachment_ids(
             attachment_ids,
             thread_id=thread_id,
+            text=text,
+            user_id=user_id,
+            turn_id=resolved_task_id,
             restore_pending=True,
         )
         # Overlap attachment fence build with session/dialog I/O (Phase 2 latency).
@@ -855,11 +1019,13 @@ class IntentService:
             thread_id=thread_id,
             user_id=user_id,
             primed=turn_attachments,
+            task_id=resolved_task_id,
         )
         with (
             turn_response_cache(cache_ctx),
             turn_sse_bridge(TurnSseBridge(stream_contract=self._stream_contract(user_id))),
             turn_attachment_context(attach_ctx),
+            turn_attachment_read_memo(),
         ):
             async for event in self._graph_runner.stream_graph(
                 text=text,
@@ -889,6 +1055,7 @@ class IntentService:
 
         interrupted = _extract_interrupt(final_state)
         revision: DocumentRevision | None = None
+        finalized: FinalizedTurn | None = None
         if interrupted is not None:
             formatted = await self._hitl_flow.finalize_tool_interrupt(
                 interrupt_payload=interrupted,
@@ -920,11 +1087,13 @@ class IntentService:
             started=started,
             skip_cache=bool(resolved_attachments),
         )
+        await self._commit_turn_state(final_state)
         frame = stream_result_frame(
             formatted,
             task_id=resolved_task_id,
             thread_id=thread_id,
             revision=revision,
+            response_shape=finalized.response_shape if finalized is not None else None,
         )
         yield frame
 
@@ -975,6 +1144,7 @@ class IntentService:
         user_id: str | None = None,
         org_id: str | None = None,
         is_admin: bool = False,
+        feedback: str | None = None,
     ) -> FinalizedTurn:
         """Re-run graph with critic/human reject feedback (no new user turn)."""
         return await self._hitl_flow.revise_after_quality_reject(
@@ -983,6 +1153,7 @@ class IntentService:
             user_id=user_id,
             org_id=org_id,
             is_admin=is_admin,
+            feedback=feedback,
         )
 
     async def resume_after_tool_approval(

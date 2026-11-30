@@ -1,7 +1,14 @@
 ---
 description: Антипаттерны, которые запрещено генерировать молча
-globs: ["**/*"]
-alwaysApply: true
+globs:
+  - "src/**/*.py"
+  - "web/src/**"
+  - "scripts/**/*.py"
+  - "tests/**/*.py"
+  - "mcp_servers/**/*.py"
+  - ".github/workflows/**"
+  - ".cursor/hooks/**"
+alwaysApply: false
 ---
 
 # Запрещённые антипаттерны

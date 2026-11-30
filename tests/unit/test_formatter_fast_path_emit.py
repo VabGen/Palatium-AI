@@ -67,6 +67,42 @@ def test_document_from_source_builds_ordered_list_with_emphasis() -> None:
     assert unordered.items[0].emphasis == "Субъективность заключений"
 
 
+def test_a_gfm_table_becomes_a_table_block_not_raw_pipes() -> None:
+    """Live defect 2026-11-23 (screenshot 5): the text-only path printed ``|`` cell walls.
+
+    A worker draft that already carries a GFM table must reach the screen as a ``TableBlock``:
+    the deterministic path now reads the same block vocabulary as the Formatter response.
+    """
+    source = (
+        "Реквизиты сторон:\n"
+        "| Параметр | Поставщик | Заказчик |\n"
+        "|---|---|---|\n"
+        "| Директор | Чернышев Ю.С. | Иванов И.И. |\n"
+        "| УНП | 190123456 | 191987654 |\n"
+    )
+
+    doc = document_from_source_content(source, task_input=_task())
+
+    tables = [block for block in doc.blocks if block.type == "table"]
+    assert len(tables) == 1, "the table is one block, not paragraphs of pipes"
+    table = tables[0]
+    assert table.columns == ("Параметр", "Поставщик", "Заказчик")
+    assert table.rows[1] == ("УНП", "190123456", "191987654")
+    assert not any("|" in block.text for block in doc.blocks if block.type == "paragraph")
+
+
+def test_the_paragraph_cap_still_applies_to_prose_around_a_table() -> None:
+    """The shared parser must not lose the fast path's own rule: long prose is split."""
+    long_paragraph = ("абзац " * 2_000).strip()
+    source = f"{long_paragraph}\n\n| Параметр | Значение |\n|---|---|\n| Срок | 30 дней |\n"
+
+    doc = document_from_source_content(source, task_input=_task())
+
+    paragraphs = [block for block in doc.blocks if block.type == "paragraph"]
+    assert len(paragraphs) >= 2, "the cap from FORMATTER_SOURCE_MAX_CHARS still splits prose"
+    assert any(block.type == "table" for block in doc.blocks)
+
+
 def test_try_fast_path_always_defers_to_llm() -> None:
     """Presentation always needs Formatter LLM — node fast-path never emits."""
     for task_kind, strategy in (

@@ -162,6 +162,50 @@ describe('isArtifactWorthy', () => {
   });
 });
 
+describe('declared response shape (C2b)', () => {
+  /**
+   * The artifact pane is a client view, but its input is the server-declared form of the
+   * answer body (``response_shape``). The 20.11 audit found a conversational turn opening
+   * an artifact card: the client judged only block mass, so a prose answer with one dense
+   * block looked like a deliverable. The declared ``prose`` is a ceiling: a chat answer
+   * never becomes a side-pane artifact, however its blocks happen to be composed.
+   */
+  it('never promotes a declared prose answer, even when blocks look dense', () => {
+    expect(
+      isArtifactWorthy(
+        doc({
+          blocks: [
+            { type: 'paragraph', text: 'Коротко ответил.' },
+            { type: 'kv', items: [{ label: 'Статус', value: 'Ок' }] },
+          ],
+        }),
+        'prose'
+      )
+    ).toBe(false);
+  });
+
+  it('never promotes a long declared prose answer (it is still a chat reply)', () => {
+    const text = 'а'.repeat(ARTIFACT_MIN_PARAGRAPH_CHARS * 2);
+    expect(isArtifactWorthy(doc({ blocks: [{ type: 'paragraph', text }] }), 'prose')).toBe(false);
+  });
+
+  it('keeps the structural rule for a declared structured shape', () => {
+    expect(
+      isArtifactWorthy(
+        doc({ blocks: [{ type: 'steps', items: [{ title: 'Шаг', body: 'Тело' }] }] }),
+        'plan'
+      )
+    ).toBe(true);
+  });
+
+  it('keeps the structural rule when the server declared no explicit shape', () => {
+    expect(
+      isArtifactWorthy(doc({ blocks: [{ type: 'table', columns: ['A'], rows: [['1']] }] }), 'auto')
+    ).toBe(true);
+    expect(isArtifactWorthy(doc(), null)).toBe(false);
+  });
+});
+
 describe('artifactPreviewText', () => {
   it('returns the first paragraph truncated', () => {
     const long = 'Слово '.repeat(40).trim();

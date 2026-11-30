@@ -97,6 +97,31 @@ function documentWithAnimatedCallout(icon: 'success' | 'danger'): ContentDocumen
   return document;
 }
 
+/**
+ * Пять колонок — та же граница, на которой срабатывает серверный lint
+ * `table_too_wide` (``_MAX_TABLE_COLUMNS`` в ``domain/content/lint/rules.py``).
+ */
+function documentWithWideTable(): ContentDocument {
+  return {
+    schema_version: 1,
+    locale: 'ru-RU',
+    title: 'Сравнение вариантов',
+    blocks: [
+      { type: 'paragraph', text: 'Сравнение четырёх вариантов по двум признакам.' },
+      {
+        type: 'table',
+        columns: ['Признак', 'Вариант A', 'Вариант B', 'Вариант C', 'Вариант D'],
+        rows: [
+          ['Цена', '10', '12', '14', '16'],
+          ['Срок', '3 месяца', '4 месяца', '5 месяцев', '6 месяцев'],
+        ],
+      },
+    ],
+    actions: [],
+    meta: { confidence: 0.9, requires_review: false, source_refs: [] },
+  };
+}
+
 async function scan(page: Page): Promise<void> {
   // Тег `palatium-assistant` добавлен в исключения быть не может: виджет — часть
   // проверяемой поверхности. Сканируем весь документ, Shadow DOM axe обходит сам.
@@ -423,5 +448,56 @@ test.describe('reduced motion', () => {
     await expect(page.locator('.block-callout .token-lottie')).toHaveCount(1);
     // Lucide-фоллбек при этом не рисуется — иначе статус был бы двойным.
     await expect(page.locator('.block-callout svg.icon-animated')).toHaveCount(0);
+  });
+});
+
+test.describe('широкая таблица на телефоне', () => {
+  /**
+   * Пять колонок при `min-width: 6rem` на ячейку — это ~620px: строку нельзя
+   * дочитать, не уехав вбок, и первая колонка уходит с экрана. Поэтому на
+   * мобильном брейкпоинте такая таблица становится стопкой карточек, где у
+   * каждого значения стоит имя колонки. Проверяется вычисленная раскладка, а не
+   * только класс: `display: none` у шапки и отсутствие бокового переполнения
+   * доказывают, что CSS применился.
+   */
+  test('пять колонок читаются карточками, без боковой прокрутки', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await runStream(page, documentWithWideTable());
+
+    const wraps = page.locator('.block-table-wrap');
+    await expect(wraps.first()).toBeVisible();
+    const stacked = page.locator('.block-table-wrap--stacked');
+    await expect(stacked).toHaveCount(await wraps.count());
+
+    // Шапка убрана из потока: подпись уже стоит рядом с каждым значением, а
+    // скрытая-но-объявляемая строка заставила бы скринридер читать имена дважды.
+    await expect(page.locator('.block-table-wrap--stacked thead').first()).toBeHidden();
+
+    const labels = await page
+      .locator('.block-table-wrap--stacked td')
+      .evaluateAll(cells => cells.map(cell => cell.getAttribute('data-label')));
+    expect(labels).toContain('Вариант D');
+
+    const overflows = await stacked.evaluateAll(nodes =>
+      nodes.map(node => node.scrollWidth - node.clientWidth)
+    );
+    expect(Math.max(...overflows)).toBeLessThanOrEqual(1);
+  });
+
+  test('контроль: та же таблица на десктопе остаётся сеткой', async ({ page }) => {
+    // Без этого кейса предыдущий был бы зелёным и в сборке, где карточки
+    // включаются всегда — а тогда обычная таблица теряет сетку без причины.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await runStream(page, documentWithWideTable());
+
+    const wraps = page.locator('.block-table-wrap');
+    await expect(wraps.first()).toBeVisible();
+    const stacked = page.locator('.block-table-wrap--stacked');
+    await expect(stacked).toHaveCount(await wraps.count());
+    await expect(page.locator('.block-table-wrap--stacked thead').first()).toBeVisible();
+    const grid = await stacked
+      .first()
+      .evaluate(wrap => getComputedStyle(wrap.querySelector('table')!).display);
+    expect(grid).toBe('table');
   });
 });

@@ -27,6 +27,7 @@ dependencies = [
     # Exact pin: MCP surface is a contract (070). 4.1.3 carries the GHSA-7xgj-8392-5q4r /
     # GHSA-vqqp-x5qm-5qp4 fixes; 4.0.x is no longer acceptable for pip-audit.
     "fastmcp (==4.1.3)",
+    "fluent-runtime>=0.4.0",
     "fpdf2 (>=2.8.8,<3.0.0)",
     "httpx (>=0.28.0,<0.29.0)",
     "json-repair (>=0.63.4,<0.64.0)",
@@ -124,6 +125,10 @@ line-length = 130
 target-version = "py314"
 exclude = [
     "mcp_servers/edms/edms-ai-assistant",
+    # Hardening package is a proposal pack (MASTER_PLAN + appendices), not product code.
+    # Ruff formats python blocks inside Markdown; reformatting a draft appendix rewrites
+    # its prose examples and makes review diffs unreadable (086: docs are not code).
+    "docs/hardening/**",
     ".tmp-*.py",
     ".tmp*.py",
 ]
@@ -317,6 +322,7 @@ exclude_lines = [
 # === Очистка кеша - uv cache clean                                                                            ~~ ===
 # === Дерево зависимостей - uv tree                                                                            ~~ ===
 # === Разово для текущей сессии (PowerShell) - $env:UV_LINK_MODE = "copy"                                      ~~ ===
+# ===                                          $env:Path = "C:\nvm4w\nodejs;" + $env:Path                      ~~ ===
 # === Навсегда (PowerShell) - [Environment]::SetEnvironmentVariable("UV_LINK_MODE", "copy", "User")            ~~ ===
 # === Активация виртуального окружения PowerShell - .\.venv\Scripts\Activate.ps1                               ~~ ===
 # === === === === === === === === === === === === === === === === === === === === === === === === === === === === ===

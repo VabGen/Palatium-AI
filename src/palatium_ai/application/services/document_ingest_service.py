@@ -17,7 +17,7 @@ from palatium_ai.application.tools.mcp import MCPToolCallParams, call_mcp_tool
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.tracing import traceable
 from palatium_ai.domain.agents.text_ingestor import TextIngestorInput, TextIngestorTaskResult
-from palatium_ai.domain.hitl.cards import HITLCardView
+from palatium_ai.domain.hitl.cards import HITLCardView, required_pending_ttl
 from palatium_ai.domain.ingest.commit import IngestCommitPayload
 from palatium_ai.domain.mcp.tool_policy import risk_score_for_tier
 
@@ -32,7 +32,10 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _PENDING_PREFIX = "doc_ingest:pending:"
-_PENDING_TTL_SECONDS = 30 * 60
+#: The card window stays five minutes; the payload must outlive the card and its escalation.
+#: Thirty minutes is kept as the floor because it is the window operators already know.
+_CARD_TTL_SECONDS = 5 * 60
+_PENDING_TTL_SECONDS = max(30 * 60, required_pending_ttl(_CARD_TTL_SECONDS))
 _PLATFORM_SERVER = "platform"
 _INGEST_TOOL = "ingest_document"
 _DOC_INGEST_TASK_PREFIX = "doc-ingest-"
@@ -149,7 +152,7 @@ class DocumentIngestService:
             argument_preview=preview,
             owner_user_id=owner_user_id,
             org_id=org_id,
-            ttl_seconds=5 * 60,
+            ttl_seconds=_CARD_TTL_SECONDS,
         )
         await self._delete_pending(prepare_task_id)
         await self._store_pending(payload.model_copy(update={"user_id": owner_user_id, "prepare_task_id": commit_task_id}))
@@ -197,11 +200,13 @@ class DocumentIngestService:
             conversation_id=payload.thread_id,
             repository=self._mcp_tool_call_repository,
         )
-        await self._delete_pending(task_id)
-        await self._delete_pending(payload.prepare_task_id)
         if outcome.is_error:
+            # Both pending keys survive the failure: the commit could not be replayed
+            # otherwise, because the payload is the only record of the chunks.
             msg = "ingest_document MCP call failed"
             raise RuntimeError(msg)
+        await self._delete_pending(task_id)
+        await self._delete_pending(payload.prepare_task_id)
         logger.info(
             "document_ingest.committed",
             thread_id=payload.thread_id,

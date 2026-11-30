@@ -193,6 +193,69 @@ def test_yaml_assets_parse(path: Path) -> None:
     assert _load_yaml(path)
 
 
+def _alert_by_name(name: str) -> dict[str, Any]:
+    rules = {rule.get("alert"): rule for _, rule in _iter_rules() if rule.get("alert")}
+    assert name in rules, f"alert {name!r} is missing; known: {sorted(k for k in rules if k)}"
+    return rules[name]
+
+
+def test_memory_embedding_degradation_is_alerted_on_the_put_stage() -> None:
+    """A silent recall loss needs a rule, and the rule must not drift into an aggregate.
+
+    The counter exists (``palatium_memory_embedding_failed_total``); the generic metric-name
+    check above only proves the *name* is registered, not that anything acts on it. This
+    pins the operator-facing contract:
+
+    * the rule exists and is a warning (recall degrades, the turn still answers);
+    * it is scoped to ``stage="put"`` — the only stage that exists today, so a new stage is
+      a deliberate edit here rather than an unreviewed widening;
+    * it splits by ``error_type``, because "which ErrorCode" is the whole triage; an
+      aggregate rate says "something failed" and nothing else;
+    * the description names the FTS fallback, otherwise an on-call reader assumes data loss
+      and starts restoring rows that are all still there.
+    """
+    rule = _alert_by_name("PalatiumMemoryEmbeddingDegraded")
+    expr = str(rule["expr"])
+
+    assert "palatium_memory_embedding_failed_total" in expr
+    assert 'stage="put"' in expr, "the rule must stay scoped to the write path it was written for"
+    assert "error_type" in expr, "triage needs the closed ErrorCode label"
+    assert (rule.get("labels") or {}).get("severity") == "warning"
+    description = str((rule.get("annotations") or {}).get("description", ""))
+    assert "FTS" in description or "full-text" in description, (
+        "the description must say the row is still written and found by FTS — without it "
+        "an operator treats a recall regression as data loss"
+    )
+
+
+def test_graph_backend_degradation_is_alerted_on_the_pair_not_the_counter() -> None:
+    """The incident is "serving in-memory while neo4j was asked for", not "a build degraded".
+
+    ``palatium_memory_graph_fallback_total`` answers "how often did we degrade" and is
+    cumulative — it cannot say whether the process is degraded *now*. The gauge pair can,
+    and the alert must read the pair. Two properties are pinned because each one is a
+    different false positive:
+
+    * both labels appear in the selector, otherwise ``{configured="in_memory",
+      effective="in_memory"}`` — every dev box — fires the rule;
+    * the comparison is ``== 1``, not ``> 0``: a stale pair that was set back to 0 must not
+      keep the alert open (``record_memory_graph_backend`` zeroes the previous pair, so
+      ``> 0`` would have been "correct by accident" until the first reconfigure).
+    """
+    rule = _alert_by_name("PalatiumMemoryGraphBackendDegraded")
+    expr = str(rule["expr"])
+
+    assert "palatium_memory_graph_backend" in expr
+    assert 'configured="neo4j"' in expr, "without configured=neo4j the rule also matches a dev box"
+    assert 'effective="in_memory"' in expr, "without effective=in_memory the rule matches a healthy Neo4j build"
+    assert "== 1" in expr, "a zeroed (stale) pair must not hold the alert open"
+    assert (rule.get("labels") or {}).get("severity") == "warning"
+    description = str((rule.get("annotations") or {}).get("description", ""))
+    assert "fallback_total" in description, "the gauge says *that* it degraded; only the counter's reason says what to fix"
+    for reason in ("missing_password", "import_error", "invalid_config", "retention_no_transport"):
+        assert reason in description, f"reason {reason!r} must be named so triage is one hop"
+
+
 def test_compose_overlay_binds_loopback_only() -> None:
     """020: the observability stack must never listen on a public interface."""
     overlay = _load_yaml(_OBSERVABILITY_DIR / "compose.observability.yml")

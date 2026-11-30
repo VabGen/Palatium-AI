@@ -94,6 +94,8 @@ uv run python scripts/run_agent_evals_nightly.py
 - [ ] Verify kill switch: `POST /api/admin/kill-switch/engage` (admin JWT) → classify/process 503
 - [ ] Audit chain writable (`AUDIT_LOG_FILE`); corrupt tail fails closed (`AuditChainIntegrityError`)
 - [ ] Daily audit verify: `uv run python scripts/verify_audit_chain.py` (workflow `audit-chain-daily.yml`)
+- [ ] Monthly audit rotation: `uv run python scripts/rotate_audit_chain.py --dry-run` → `--apply`;
+      после ротации ежедневная проверка горячего файла идёт с `--anchor-file <cold>`
 - [ ] Session context stores user-text **preview** only; full text in `dialog_turns`
 - [ ] **Host-профиль**: после `.\scripts\dev-up.ps1 -WithGateway` команда
       `.\scripts\dev-status.ps1` показывает `8090/8091` healthy
@@ -124,6 +126,8 @@ uv run python scripts/run_agent_evals_nightly.py
 | Agent evals PR | `scripts/run_agent_evals.py` + `tests/eval/test_agent_eval_assets.py` (CI) |
 | Agent evals nightly | `scripts/run_agent_evals_nightly.py` · см. `docs/agent-evals.md` |
 | Audit chain daily | `scripts/verify_audit_chain.py` · `.github/workflows/audit-chain-daily.yml` |
+| Audit hot→cold rotation | `scripts/rotate_audit_chain.py`, `core/observability/audit_rotation.py`, `tests/unit/test_audit_rotation*.py` |
+| Sanitation rollout gate | `scripts/clean_thread_history.py --verify-clean --all-threads`, `tests/unit/test_history_sanitation_gate.py` |
 | MAX_QUALITY_REVISIONS / CIRCUIT_* | `ObservabilityConfig` → HITL revise + node circuits |
 | Live judge smoke | `scripts/run_agent_evals_judge_smoke.py` (staging, `PALATIUM_EVAL_LIVE_JUDGE=1`) |
 | Memory HITL (save/forget/extract) | `memory.py` router, `MemoryNamespacePolicy`, `test_memory_*`, adversarial drills MEM-HITL |

@@ -24,8 +24,14 @@ class SessionStore(Protocol):
         title: str | None = None,
         context_patch: dict[str, object] | None = None,
         status: str = "active",
+        expected_turn_state_version: int | None = None,
     ) -> SessionRecord:
-        """Create or update a session identified by `thread_id`."""
+        """Create or update a session identified by `thread_id`.
+
+        ``expected_turn_state_version`` включает атомарный compare-and-swap версии
+        ``context["turn_state"]`` под замком строки (R1): несовпадение — исключение, а не
+        перезапись. Без него метод остаётся merge-обновлением для остальных патчей.
+        """
         ...
 
     async def list_sessions(
@@ -37,6 +43,20 @@ class SessionStore(Protocol):
         project_id: str | None = None,
     ) -> list[SessionRecord]:
         """Return recently updated sessions (optionally scoped to user/project)."""
+        ...
+
+    async def list_thread_ids(
+        self,
+        *,
+        user_id: str,
+        limit: int = 5000,
+    ) -> list[str]:
+        """Return every thread id owned by ``user_id`` (any status, archived included).
+
+        Used by the HITL-approved "clear my memory": thread-scoped memory rows are
+        owned by ``thread:<id>``, so the session row is the only ownership record that
+        can name them without scanning memory payloads.
+        """
         ...
 
     async def set_project_id(

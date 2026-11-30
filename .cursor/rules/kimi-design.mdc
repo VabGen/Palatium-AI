@@ -1,7 +1,7 @@
 ---
 description: "Kimi Design System — токены, зонирование, правила вёрстки"
 globs: ["**/*.{tsx,jsx,html,css}"]
-alwaysApply: true
+alwaysApply: false
 ---
 
 # Kimi Design System — обязательные правила

@@ -59,11 +59,11 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.agents.intent import IntentClassifierOutput
 from palatium_ai.domain.agents.user_choice_intent import UserChoiceIntentPolicy
 from palatium_ai.domain.memory.budget import DEFAULT_PROMPT_BUDGET
 from palatium_ai.domain.policies.clarification import CLARIFY_MIN_CONFIDENCE, ClarificationGatePolicy
 from palatium_ai.domain.policies.file_reference import FileReferencePolicy
+from palatium_ai.domain.policies.rewrite_coverage import RewriteCoveragePolicy
 from palatium_ai.domain.policies.transform import TransformPolicy
 from palatium_ai.domain.policies.types import (
     ATTACHMENT_FOCUS_DEFAULT,
@@ -83,11 +83,16 @@ from palatium_ai.domain.policies.types import (
     TransformationKind,
     UnderspecificationKind,
 )
+from palatium_ai.domain.types import IntentClassifierOutput
 
 #: Intent ``attachment_scope`` values that mean the ask *explicitly* targets
 #: upload identity (singular pick or whole set). Bare ``auto`` + ``thread_file``
 #: is history-blind noise — Continuity demotes it (055 / evidence-first file axis).
 _EXPLICIT_FILE_SCOPES: frozenset[AttachmentScope] = frozenset({"single", "all"})
+
+#: Capabilities whose answer *is* prose about the turn's own upload. On such a turn the
+#: answer cannot be honest without a verbatim anchor, so grounding may only be raised.
+_ATTACHMENT_EVIDENCE_CAPS: frozenset[str] = frozenset({"draft", "summarize"})
 
 if TYPE_CHECKING:
     from palatium_ai.domain.memory.contextualizer import ContextualizerOutput
@@ -102,14 +107,6 @@ _HITL_RESUME_MARKER = "HITL_CHOICE_RESUME"
 # Rewrite enrichment beyond typo/whitespace cleanup → depends on prior (055 structural).
 _REWRITE_ENRICHMENT_MIN_CHARS = 24
 _REWRITE_NOVEL_TOKEN_MIN_CHARS = 4
-# A rewrite may enrich an underspecified ask; past this growth a **fully specified**
-# ask must keep most of its content words or the rewrite replaced the ask (055).
-_REWRITE_MAX_GROWTH = 2
-_REWRITE_MIN_BALLOON_CHARS = 48
-# A content-bearing ask token: long enough not to be a preposition/conjunction, and
-# compared on a prefix fold so inflection ("вопроса"/"вопрос") still matches.
-_ASK_TOKEN_MIN_CHARS = 5
-_ASK_TOKEN_PREFIX_CHARS = 5
 
 
 class EffectiveRoutingIntent(BaseModel):
@@ -159,6 +156,7 @@ class ContinuityPolicy:
         raw_user_text: str,
         rewritten_query: str,
         has_turn_attachments: bool,
+        continuation_kind: ContinuationKind | None = None,
     ) -> str:
         """Pick the ask text workers/HITL see for this turn.
 
@@ -171,7 +169,15 @@ class ContinuityPolicy:
         dropped the user's own request, the raw ask wins (see
         ``rewrite_preserves_ask``). Without this a mis-rewrite turns every
         follow-up into the previous question and the turn is answered for an ask
-        the user never made.
+        the user never made. Partial loss is the same defect one clause down: the
+        rewrite kept the topic but dropped a requirement («покажи отчёт **и дай
+        рекомендации**»), so ``RewriteCoveragePolicy`` rebuilds the ask from the
+        user's own sentence (D2).
+
+        A ``new_topic`` ask is complete without history by contract, so a rewrite
+        that balloons it adds requirements the user never spoke; the raw ask is
+        the effective ask there as well. Prior-bound answers/formats keep their
+        enrichment: naming the referent is the rewrite's job.
 
         Typed HITL choice resume is machine routing, not the worker ask: always
         prefer ``rewritten_query`` (goal + selected slot). Sticky rehydrate used
@@ -185,9 +191,14 @@ class ContinuityPolicy:
             return rewritten or raw
         if has_turn_attachments and raw:
             return raw
-        if rewritten and raw and not ContinuityPolicy.rewrite_preserves_ask(user_text=raw, rewritten=rewritten):
+        if not raw or not rewritten:
+            return rewritten or raw
+        coverage = RewriteCoveragePolicy.inspect(user_text=raw, rewritten=rewritten)
+        if coverage.requirement_dropped:
             return raw
-        return rewritten or raw
+        if continuation_kind == "new_topic" and coverage.ballooned:
+            return raw
+        return rewritten
 
     @staticmethod
     def rewrite_preserves_ask(*, user_text: str, rewritten: str) -> bool:
@@ -210,37 +221,55 @@ class ContinuityPolicy:
         ``_REWRITE_MAX_GROWTH`` and keeps less than half of its content words, it is a
         topic substitution dressed as enrichment, not a rewrite of this ask. The raw
         ask then wins (055 blocking, no phrase lists).
+
+        Implementation lives in ``RewriteCoveragePolicy`` (D2): coverage and the
+        whole-ask canon share one token matcher, so they cannot drift.
         """
-        asked = _content_tokens(user_text)
-        if not asked:
-            return True
-        produced = _tokens(rewritten)
-        if not produced:
-            return False
-        survived = sum(1 for token in asked if any(_ask_token_matches(token, candidate) for candidate in produced))
-        if survived == 0:
-            return False
-        ballooned = _rewrite_ballooned(len(user_text), len(rewritten))
-        if not ballooned:
-            return True
-        # At-most-half survival under inflation is topic substitution.
-        if survived * 2 <= len(asked):
-            return False
-        # Inflected overlap («просил»/«просит», «договор»/«договора») can mark every
-        # ask token as survived while the rewrite still invents a new topic mass.
-        novel = _novel_content_token_count(asked, produced)
-        return novel <= max(len(asked), survived)
+        return RewriteCoveragePolicy.rewrite_preserves_ask(user_text=user_text, rewritten=rewritten)
 
     @staticmethod
+    def _quote_key(text: str) -> str:
+        """Whitespace-collapsed form used for verbatim quote matching (C9).
+
+        A quote is compared after collapsing runs of whitespace, because the stored turn
+        and the model's copy may differ only in wrapping/indent; every other character
+        must match, otherwise the string is prose, not a quote.
+        """
+        return " ".join(text.split())
+
+    @classmethod
+    def excerpt_is_grounded(cls, excerpt: str, dialog: DialogTurnWindow | None) -> bool:
+        """True when ``excerpt`` is a verbatim substring of some dialog turn (C9).
+
+        ``prior_assistant_excerpt`` is the one path where model prose reaches the writer
+        without the rewrite gate, so it must be a *quote* — the prompt already asks for a
+        quoted snippet, and a snippet that appears nowhere in the window is the model's
+        own composition (the drift C9 measured). No dialog means no proof, and no proof
+        means no passage (I7 fail-closed): the caller falls back to the raw last turn.
+        """
+        needle = cls._quote_key(excerpt)
+        if not needle or dialog is None:
+            return False
+        return any(needle in cls._quote_key(turn.content) for turn in dialog.turns)
+
+    @classmethod
     def prior_assistant_content(
+        cls,
         contextualizer: ContextualizerOutput | None,
         dialog: DialogTurnWindow | None,
     ) -> str | None:
-        """Salient excerpt from Contextualizer (user or assistant), else last assistant."""
+        """Salient excerpt from Contextualizer (user or assistant), else last assistant.
+
+        C9: the excerpt is accepted only as a verbatim quote of a dialog turn. An
+        ungrounded excerpt is dropped rather than forwarded — the writer then sees the
+        real last assistant reply, not the model's paraphrase of it.
+        """
         if contextualizer is not None:
             excerpt = contextualizer.prior_assistant_excerpt
             if isinstance(excerpt, str) and excerpt.strip():
-                return excerpt.strip()
+                candidate = excerpt.strip()
+                if cls.excerpt_is_grounded(candidate, dialog):
+                    return candidate
         return ContinuityPolicy.last_assistant_from_dialog(dialog)
 
     @staticmethod
@@ -515,6 +544,12 @@ class ContinuityPolicy:
             grounding_reason = (f"{(grounding_reason or '').rstrip()}; continuity→optional (trusted dialog prior is evidence)")[
                 :500
             ]
+        grounding, grounding_reason = cls._clamp_attachment_grounding(
+            grounding=grounding,
+            grounding_reason=grounding_reason,
+            capabilities=normalized.candidate_capabilities,
+            has_attachment_context=has_attachment_context,
+        )
         return EffectiveRoutingIntent(
             task_kind=task_kind,
             requires_mcp=requires_mcp,
@@ -532,6 +567,34 @@ class ContinuityPolicy:
             trust_prior_for_workers=trust_prior_for_workers,
             reasoning=normalized.reasoning,
         )
+
+    @staticmethod
+    def _clamp_attachment_grounding(
+        *,
+        grounding: GroundingMode,
+        grounding_reason: str,
+        capabilities: tuple[str, ...],
+        has_attachment_context: bool,
+    ) -> tuple[GroundingMode, str]:
+        """A draft/summary of this turn's upload is grounded work — never ``optional``.
+
+        Owner decision 2026-11-21 (fail-closed). ``draft``/``summarize`` over an attached
+        file produce sentences *about that file*; allowing ``optional``/``none`` lets the
+        model write them from plausibility alone, which is exactly the unanchored prose
+        I2/I18 forbid. The clamp only raises, and it runs after the trusted-prior
+        demotion above: the prior dialog is evidence for a *follow-up*, but it is not the
+        file the user just attached.
+        """
+        if not has_attachment_context or grounding == "required":
+            return grounding, grounding_reason
+        asked = {cap.strip().lower() for cap in capabilities if cap.strip()}
+        if not asked & _ATTACHMENT_EVIDENCE_CAPS:
+            return grounding, grounding_reason
+        reason = (
+            f"{(grounding_reason or '').rstrip()}; attachment clamp→required "
+            f"(attachment + {sorted(asked & _ATTACHMENT_EVIDENCE_CAPS)})"
+        )
+        return "required", reason[:500]
 
     @classmethod
     def resolve(
@@ -1053,82 +1116,6 @@ class _ResolveSnapshot:
             choice_slot_filled=bool(contextualizer.choice_slot_filled) if contextualizer is not None else False,
             ctx_confidence=float(contextualizer.confidence) if contextualizer is not None else 1.0,
         )
-
-
-def _tokens(text: str) -> tuple[str, ...]:
-    """Case-folded alphanumeric tokens (punctuation is not part of a token)."""
-    out: list[str] = []
-    current: list[str] = []
-    for ch in text.casefold():
-        if ch.isalnum():
-            current.append(ch)
-        elif current:
-            out.append("".join(current))
-            current = []
-    if current:
-        out.append("".join(current))
-    return tuple(out)
-
-
-def _content_tokens(text: str) -> tuple[str, ...]:
-    """Tokens long enough to carry the request (skips prepositions structurally)."""
-    return tuple(token for token in _tokens(text) if len(token) >= _ASK_TOKEN_MIN_CHARS)
-
-
-def _ask_token_matches(asked: str, candidate: str) -> bool:
-    """Prefix fold or single-edit typo tolerance for content stems (055: structural).
-
-    Typos inside the prefix window («завут»→«зовут») must not demote a real
-    continuity ask to ``new_topic`` — that falsely marks dialog-grounded answers.
-    """
-    if candidate.startswith(asked[:_ASK_TOKEN_PREFIX_CHARS]):
-        return True
-    if asked.startswith(candidate[:_ASK_TOKEN_PREFIX_CHARS]):
-        return True
-    if len(asked) >= _ASK_TOKEN_MIN_CHARS and len(candidate) >= _ASK_TOKEN_MIN_CHARS:
-        return _edit_distance_at_most_one(asked, candidate)
-    return False
-
-
-def _edit_distance_at_most_one(left: str, right: str) -> bool:
-    """True when strings are equal or differ by at most one insert/delete/substitute."""
-    if left == right:
-        return True
-    shorter, longer = (left, right) if len(left) <= len(right) else (right, left)
-    if len(longer) - len(shorter) > 1:
-        return False
-    if len(shorter) == len(longer):
-        return sum(a != b for a, b in zip(shorter, longer, strict=True)) <= 1
-    # One insertion into shorter yields longer.
-    i = j = diffs = 0
-    while i < len(shorter) and j < len(longer):
-        if shorter[i] == longer[j]:
-            i += 1
-            j += 1
-            continue
-        diffs += 1
-        if diffs > 1:
-            return False
-        j += 1
-    return True
-
-
-def _novel_content_token_count(asked: tuple[str, ...], produced: tuple[str, ...]) -> int:
-    """How many long rewrite tokens are not related to any ask token."""
-    count = 0
-    for candidate in produced:
-        if len(candidate) < _ASK_TOKEN_MIN_CHARS:
-            continue
-        related = any(_ask_token_matches(token, candidate) for token in asked)
-        if not related:
-            count += 1
-    return count
-
-
-def _rewrite_ballooned(raw_chars: int, rewritten_chars: int) -> bool:
-    """True when a rewrite expands the ask beyond enrichment scale."""
-    threshold = max(raw_chars * _REWRITE_MAX_GROWTH, _REWRITE_MIN_BALLOON_CHARS)
-    return rewritten_chars >= threshold
 
 
 def _map_answer_task(

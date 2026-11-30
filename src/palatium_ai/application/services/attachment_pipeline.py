@@ -40,6 +40,7 @@ from palatium_ai.domain.attachments.read import extraction_source_to_ocr_engine
 from palatium_ai.domain.attachments.sniff import sniff_media_type
 from palatium_ai.domain.attachments.types import AttachmentRejectionReason, AttachmentStatus
 from palatium_ai.domain.memory.pii import mask_pii_in_text
+from palatium_ai.domain.policies.input_screen import ScreenVerdict
 from palatium_ai.domain.policies.untrusted_content import (
     FENCED_ATTACHMENT_UNTRUSTED_CONTENT_THRESHOLDS,
     UntrustedContentPolicy,
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
     from palatium_ai.domain.attachments import Attachment, AttachmentLimits
     from palatium_ai.domain.ports.blob_store import BlobStorePort
     from palatium_ai.domain.ports.document_parser import DocumentParserPort, ParsedDocument
+    from palatium_ai.domain.ports.input_screen import InputScreenPort
     from palatium_ai.domain.ports.scanner import MalwareScannerPort, ScanVerdict
 
 _REFUSING_ACTIONS = frozenset({"quarantine", "reject"})
@@ -90,6 +92,10 @@ class AttachmentPipelineOutcome:
     detected_mime_type: str | None = None
     #: SHA-256 of the bytes just read from ``blob_key`` (None when object missing).
     content_sha256: str | None = None
+    #: Semantic input-screen verdict (P3), when the model layer is wired. Kept off
+    #: the persisted content: the row records the rule label, the verdict stays a
+    #: turn-level signal for logs and metrics (no document text in either).
+    input_screen: ScreenVerdict | None = None
 
     @property
     def admitted(self) -> bool:
@@ -108,12 +114,17 @@ class AttachmentPipeline:
         document_parser: DocumentParserPort,
         thresholds: UntrustedContentThresholds = FENCED_ATTACHMENT_UNTRUSTED_CONTENT_THRESHOLDS,
         pii_policy: AttachmentPiiPolicyMode = "tag",
+        input_screen: InputScreenPort | None = None,
     ) -> None:
         self._blob_store = blob_store
         self._scanner = malware_scanner
         self._parser = document_parser
         self._thresholds = thresholds
         self._pii_policy: AttachmentPiiPolicyMode = pii_policy
+        # Optional second security layer (P3). ``None`` means the deterministic
+        # gates are the whole story, so a deployment without a model alias does not
+        # silently pretend it screened for semantic injection.
+        self._input_screen = input_screen
 
     def supports_media_type(self, mime_type: str) -> bool:
         """Whether the deployment has a parser for this media type (020).
@@ -151,7 +162,7 @@ class AttachmentPipeline:
             extraction_source=parsed.extraction_source,
             media_kind=_media_kind(mime_type),
         )
-        outcome = self._admit_extracted(
+        outcome = await self._admit_extracted(
             attachment=attachment,
             parsed=parsed,
             effective_mime=mime_type,
@@ -227,7 +238,7 @@ class AttachmentPipeline:
             return _seal(parsed)
 
         return _seal(
-            self._admit_extracted(
+            await self._admit_extracted(
                 attachment=attachment,
                 parsed=parsed,
                 effective_mime=effective_mime,
@@ -236,7 +247,7 @@ class AttachmentPipeline:
             )
         )
 
-    def _admit_extracted(
+    async def _admit_extracted(
         self,
         *,
         attachment: Attachment,
@@ -306,6 +317,12 @@ class AttachmentPipeline:
             # ``mode`` is "mask" whenever the policy says so, including text with no
             # PII; the flag must describe the blob, not the configuration.
             text_masked = text_masked or pii.contains_pii
+        # Semantic screen runs on the *post-redaction, post-PII* view: that is what
+        # the worker will actually read, so a payload that survived masking is the
+        # risk worth flagging, and no extra PII leaves the process for a classifier
+        # (020). Never a refusal here: a flag lowers trust on the record and the
+        # document stays fenced data (P3).
+        verdict = await self._screen(safe_text, attachment=attachment)
         return _content_outcome(
             parsed=parsed,
             report=report,
@@ -315,7 +332,30 @@ class AttachmentPipeline:
             detected_mime_type=detected_for_row,
             contains_pii=pii.contains_pii,
             text_masked=text_masked,
+            input_screen=verdict,
         )
+
+    async def _screen(self, text: str, *, attachment: Attachment) -> ScreenVerdict | None:
+        """Run the optional model layer; a broken screen never breaks the upload."""
+        if self._input_screen is None:
+            return None
+        try:
+            verdict = await self._input_screen.screen(text)
+        except Exception as exc:  # noqa: BLE001  # a port breach must not fail an upload (020)
+            # The port contract forbids raising; a breach is logged by type only so
+            # the payload cannot ride into the log through the exception message.
+            logger.warning(
+                "attachment.input_screen_breach",
+                attachment_id=str(attachment.id),
+                error=type(exc).__name__,
+            )
+            return ScreenVerdict(
+                flagged=True,
+                category="screen_error",
+                confidence=1.0,
+                reason="screen port raised",
+            )
+        return verdict
 
     async def _read_stored(
         self,
@@ -500,12 +540,19 @@ def _content_outcome(
     detected_mime_type: str | None = None,
     contains_pii: bool = False,
     text_masked: bool = False,
+    input_screen: ScreenVerdict | None = None,
 ) -> AttachmentPipelineOutcome:
     """Build the usable outcome with the scan summary attached for audit."""
+    rule_ids = prepared.matched_rules
+    if input_screen is not None and input_screen.flagged:
+        # Same row field the regex hits use, prefixed so an auditor can tell a
+        # model verdict from a scanner rule. The prefix is also the only trace of a
+        # screen error: it means the semantic layer did not actually run.
+        rule_ids = (*rule_ids, f"input_screen:{input_screen.category}")
     summary = AttachmentScanSummary(
         action=prepared.action,
         worst_severity=report.worst_severity,
-        matched_rules=prepared.matched_rules,
+        matched_rules=rule_ids,
         truncated=report.truncated,
     )
     content = AttachmentContent(
@@ -526,6 +573,7 @@ def _content_outcome(
         stored_size_bytes=size_bytes,
         content=content,
         detected_mime_type=detected_mime_type,
+        input_screen=input_screen,
     )
 
 

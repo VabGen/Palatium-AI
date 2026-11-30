@@ -16,8 +16,22 @@ def test_resolve_user_id_from_namespace() -> None:
     assert resolve_user_id(("user", "alice")) == "alice"
 
 
-def test_resolve_user_id_from_value() -> None:
-    assert resolve_user_id(("org", "acme"), {"user_id": "bob"}) == "bob"
+def test_a_payload_cannot_re_own_a_namespaced_row() -> None:
+    """Regression (diag-doc-1): the owner column must not be caller-controlled.
+
+    It used to return ``"bob"`` here: an org/thread write carrying ``value.user_id``
+    landed in another tenant's owner bucket while staying invisible to every reader of
+    its own namespace (readers resolve the namespace, not the payload). That is the
+    mechanism by which one text digest could appear under two different user ids.
+    """
+    assert resolve_user_id(("org", "acme"), {"user_id": "bob"}) == "org:acme"
+    assert resolve_user_id(("chat", "thread", "t1"), {"user_id": "bob"}) == "thread:t1"
+    assert resolve_user_id(("user", "alice"), {"user_id": "bob"}) == "alice"
+
+
+def test_the_payload_owner_only_fills_an_unscoped_namespace() -> None:
+    assert resolve_user_id(("system",), {"user_id": "bob"}) == "bob"
+    assert resolve_user_id(("system",)) == "system"
 
 
 def test_resolve_user_id_org_fallback() -> None:

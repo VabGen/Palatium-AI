@@ -16,12 +16,20 @@ from palatium_ai.domain.agents.formatter import FormatterTaskResult
 from palatium_ai.domain.agents.researcher import ATTACHMENT_REFERENCE_UNRESOLVED
 from palatium_ai.domain.content import ContentDocument, DocumentMeta, ParagraphBlock
 from palatium_ai.domain.hitl.cards import HITLCardView, HITLOption
+from palatium_ai.domain.hitl.choice_resume import ChoiceResumePolicy
 from palatium_ai.domain.hitl.file_choice import ALL_FILES_ACTION_ID, FileChoiceCardPolicy
-from palatium_ai.domain.policies.file_reference import FileReferenceResolution
+from palatium_ai.domain.policies.file_reference import (
+    AMBIGUOUS_CHOICE_REASONS,
+    FileRefCandidate,
+    FileReferencePolicy,
+    FileReferenceResolution,
+)
 
 _ID_A = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 _ID_B = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 _NAMES = ("Обращение.docx", "СФОТ_Банки.pdf")
+_UPLOADED_LATER = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
+_UPLOADED_EARLIER = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
 
 
 def _doc() -> ContentDocument:
@@ -201,6 +209,88 @@ async def test_name_subset_ambiguous_mints_card_with_hint() -> None:
 
 
 @pytest.mark.asyncio()
+async def test_content_ambiguity_mints_card_with_matched_subset() -> None:
+    """«файл про иван-чай» + two topical hits must offer the matched files, not all.
+
+    Before the closed set moved next to ``resolve``, only three reasons minted a card
+    and ``several_content_matches`` fell through to prose ("Уточните, какой именно
+    нужно перечитать") with a review card — the user's free-text answer then bound to
+    nothing (2026-11-23 screenshot 3).
+    """
+    subset = ("ht_1-5.webp", "иван-чай_розница.png")
+    card_service = _CardService()
+    resolver = _Resolver(FileReferenceResolution(status="ambiguous", reason="several_content_matches", candidates=subset))
+    flow = _flow(resolver, card_service, AsyncMock())
+
+    formatted = await flow.attach_hitl_cards(
+        _result(),
+        thread_id="thread-1",
+        task_id="task-1",
+        selected_strategy="direct_tool_call",
+        task_kind="knowledge_request",
+        user_text="дай информацию из текста файла про иван чай",
+        user_id="user-1",
+        file_reference="thread_file",
+        execution_error=ATTACHMENT_REFERENCE_UNRESOLVED,
+    )
+
+    assert len(formatted.hitl_cards) == 1
+    assert [option.label for option in formatted.hitl_cards[0].options] == list(subset)
+    body = formatted.output.model_dump_json() if formatted.output is not None else ""
+    assert "несколько файлов" in body
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("reason", sorted(AMBIGUOUS_CHOICE_REASONS))
+async def test_every_ambiguous_choice_reason_mints_a_card(reason: str) -> None:
+    """The card set is the resolver's own ambiguity set — no hand-picked drift."""
+    card_service = _CardService()
+    resolver = _Resolver(FileReferenceResolution(status="ambiguous", reason=reason, candidates=_NAMES))
+    flow = _flow(resolver, card_service, AsyncMock())
+
+    formatted = await flow.attach_hitl_cards(
+        _result(),
+        thread_id="thread-1",
+        task_id="task-1",
+        selected_strategy="direct_tool_call",
+        task_kind="knowledge_request",
+        user_text="перечитай файл",
+        user_id="user-1",
+        file_reference="thread_file",
+        execution_error=ATTACHMENT_REFERENCE_UNRESOLVED,
+    )
+
+    assert len(formatted.hitl_cards) == 1
+    assert [option.label for option in formatted.hitl_cards[0].options] == list(_NAMES)
+
+
+def test_only_ambiguous_resolutions_are_a_file_choice() -> None:
+    ambiguous = FileReferenceResolution(status="ambiguous", reason="several_thread_files", candidates=_NAMES)
+    assert FileReferencePolicy.is_file_choice(ambiguous) is True
+    assert (
+        FileReferencePolicy.is_file_choice(FileReferenceResolution(status="no_match", reason="names_foreign_document")) is False
+    )
+    assert FileReferencePolicy.is_file_choice(FileReferenceResolution(status="ambiguous", reason="something_new")) is False
+    assert FileReferencePolicy.is_file_choice(FileReferenceResolution(status="resolved", reason="several_thread_files")) is False
+
+
+def test_topical_ambiguity_reason_is_reachable_and_offers_matched_files() -> None:
+    """Proves ``several_content_matches`` is a real outcome the card can now receive."""
+    candidates = (
+        FileRefCandidate(attachment_id=_ID_A, filename="ht_1-5.webp", search_text="Иван-чай: оптовые цены выросли"),
+        FileRefCandidate(attachment_id=_ID_B, filename="скан_2.png", search_text="Иван-чай в рознице"),
+        FileRefCandidate(attachment_id=UUID("cccccccc-cccc-4ccc-8ccc-cccccccccccc"), filename="Заявление.docx"),
+    )
+
+    resolution = FileReferencePolicy.resolve(candidates, hint_text="дай информацию из текста файла про иван чай")
+
+    assert resolution.status == "ambiguous"
+    assert resolution.reason == "several_content_matches"
+    assert resolution.candidates == ("ht_1-5.webp", "скан_2.png")
+    assert FileReferencePolicy.is_file_choice(resolution) is True
+
+
+@pytest.mark.asyncio()
 async def test_resolved_reference_mints_no_file_card() -> None:
     card_service = _CardService()
     resolver = _Resolver(
@@ -357,6 +447,10 @@ async def test_file_card_pick_binds_attachment_id_without_llm() -> None:
     assert resolver.explicit_calls == [_NAMES[1]]
     kwargs = process_turn.await_args.kwargs
     assert kwargs["attachment_ids"] == [_ID_B]
+    # S1: the server-minted envelope must survive the turn entry untouched, otherwise
+    # the graph stops seeing the resume axes; the entry sanitizes only typed text.
+    assert kwargs["user_typed"] is False
+    assert ChoiceResumePolicy.try_parse_graph_user_text(kwargs["text"]) is not None
 
 
 @pytest.mark.asyncio()
@@ -380,8 +474,10 @@ async def test_file_card_pick_for_deleted_file_falls_back_to_plain_turn() -> Non
 
 @pytest.mark.asyncio()
 async def test_resolve_explicit_duplicate_names_picks_newest_row() -> None:
-    newest = SimpleNamespace(id=_ID_B, filename=_NAMES[0], status="ready")
-    older = SimpleNamespace(id=_ID_A, filename=_NAMES[0], status="ready")
+    # The registry lists newest first, and the rows say so: a fake without a timestamp
+    # would let a "newest" assertion pass on list order alone.
+    newest = SimpleNamespace(id=_ID_B, filename=_NAMES[0], status="ready", created_at=_UPLOADED_LATER)
+    older = SimpleNamespace(id=_ID_A, filename=_NAMES[0], status="ready", created_at=_UPLOADED_EARLIER)
     repository = AsyncMock()
     repository.list_for_thread.return_value = [newest, older]
     resolver = AttachmentReferenceResolver(repository=repository)
@@ -397,8 +493,8 @@ async def test_resolve_explicit_duplicate_names_picks_newest_row() -> None:
 async def test_resolve_explicit_unmatched_name_is_fail_closed() -> None:
     repository = AsyncMock()
     repository.list_for_thread.return_value = [
-        SimpleNamespace(id=_ID_A, filename=_NAMES[0], status="ready"),
-        SimpleNamespace(id=_ID_B, filename=_NAMES[1], status="ready"),
+        SimpleNamespace(id=_ID_A, filename=_NAMES[0], status="ready", created_at=_UPLOADED_LATER),
+        SimpleNamespace(id=_ID_B, filename=_NAMES[1], status="ready", created_at=_UPLOADED_EARLIER),
     ]
     resolver = AttachmentReferenceResolver(repository=repository)
 

@@ -1,0 +1,39 @@
+# scenarios/social/03-second-turn-no-regreeting.yaml
+#
+# Two turns in one thread: the second answer continues the conversation instead of
+# greeting the user again. The thread is the only difference from turn 1 — same text
+# would otherwise produce the same first-contact line.
+
+id: social-second-turn-no-regreeting
+title: Второй ход не здоровается заново
+category: social
+locale: ru-RU
+synthetic: true
+description: >
+  Синтетический диалог: приветствие, затем короткий вопрос о настроении. Второй
+  ответ обязан продолжать беседу, а не повторять «Здравствуйте» как в новом треде.
+tags:
+  - social
+  - continuation
+max_llm_calls: 2
+latency_budget_ms: 1500
+max_cost_usd: 0.03
+
+turns:
+  - user: привет
+    expected:
+      kind: social_conversation
+      status: success
+      locale: cyrillic
+      min_chars: 5
+      spoken: true
+
+  - user: как настроение?
+    expected:
+      kind: social_conversation
+      status: success
+      locale: cyrillic
+      min_chars: 5
+      # The fact comes from state (`phatic_opening == "prior"`), not from a word list:
+      # this turn must continue the thread instead of opening it again.
+      spoken: true

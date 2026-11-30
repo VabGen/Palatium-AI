@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from palatium_ai.core.config import get_settings
 from palatium_ai.core.logging import get_logger
+from palatium_ai.core.observability.error_report import sanitize_error
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.infrastructure.database.runtime import create_session_factory
 from palatium_ai.jobs.memory_promotion_factory import (
@@ -122,8 +123,8 @@ async def _async_main(argv: list[str] | None = None) -> int:
         )
     except (OSError, RuntimeError, SQLAlchemyError, ValueError) as exc:
         agent_metrics.record_memory_promote_error(error_type=type(exc).__name__)
-        logger.error("memory_promote.failed", error=str(exc))
-        _emit(f"error: {exc}", error=True)
+        logger.error("memory_promote.failed", error=sanitize_error(exc, detail="type"))
+        _emit(f"error: {sanitize_error(exc, detail='type')}", error=True)
         return EXIT_RUNTIME_ERROR
     finally:
         await engine.dispose()

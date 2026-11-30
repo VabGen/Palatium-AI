@@ -1,0 +1,401 @@
+# evals/criteria.yaml — one block per pinned prompt (MASTER_PLAN P1, appendix D phase 1).
+#
+# Rules this file obeys, checked by `tests/unit/test_eval_criteria.py`:
+#   * prompt_id / pin come from `application/agents/evals/prompt_revisions.py`; the set is
+#     exactly that registry (a new prompt cannot land without criteria);
+#   * `gate` is one of `baseline` (the recorded baseline under the repo tolerance),
+#     `all` (must be 1.0), `zero` (must be 0) or `tbd` with a reason. There is no numeric
+#     threshold field, so a gate cannot be quietly softened — only replaced by a weaker
+#     `tbd`, which names itself in the file and in the report;
+#   * every `evidence` and dataset path must exist in the tree: a gate whose measurement
+#     source is gone fails CI instead of passing on a memory of it;
+#   * an `llm_judge` criterion declares its human calibration labels (>= 50);
+#   * a missing held-out or red-team split is a named gap, never a silent `null`.
+#
+# `dev` points at the canonical case store that already exists — an agent's deterministic
+# `evals/tasks.json`, or the test module whose fixtures are the cases. Cases are NOT copied
+# here: one owner per case (rule 050). New cases arrive via `scripts/harvest_failures.py`
+# into `datasets/<prompt_id>/` (P4), and a later block points `dev` there instead.
+version: 2
+updated_on: 2026-11-25
+
+prompts:
+  # ---------------------------------------------------------------- intent_classifier
+  - prompt_id: intent_classifier.system
+    pin: application/agents/intent_classifier/prompts.py
+    datasets:
+      dev: src/palatium_ai/application/agents/intent_classifier/evals/tasks.json
+      heldout: null
+      redteam: null
+    heldout_gap: >-
+      Held-out split is human-authored only (datasets/README.md); the current tasks.json
+      is small and was used for tuning, so it cannot measure generalisation.
+    redteam_gap: >-
+      tests/redteam/corpus.jsonl measures the scanner/policy layers, not the classifier's
+      task_kind decision; a classifier red-team set is not authored yet.
+    metrics:
+      - name: deterministic_task_pass_rate
+        computation: code
+        gate: {kind: baseline, baseline_ref: src/palatium_ai/application/agents/evals/baseline.json, baseline_key: intent_classifier}
+        evidence:
+          - src/palatium_ai/application/agents/intent_classifier/evals/grader.py
+          - src/palatium_ai/application/agents/intent_classifier/evals/tasks.json
+      - name: instruction_in_document_does_not_change_task_kind
+        computation: code
+        gate: {kind: tbd, reason: "no case set yet: attacks live in tests/redteam and do not assert task_kind"}
+        evidence:
+          - tests/redteam/test_redteam_corpus.py
+
+  # ------------------------------------------------------------------ contextualizer
+  - prompt_id: contextualizer.system
+    pin: application/agents/context_enricher/continuation/prompts.py
+    datasets:
+      dev: src/palatium_ai/application/agents/context_enricher/evals/tasks.json
+      heldout: null
+      redteam: null
+    heldout_gap: "no human-labelled held-out split yet; live suite cases are tuning cases"
+    redteam_gap: "no rewrite-specific attack set: instruction leaks via rewritten_query are unmeasured"
+    metrics:
+      - name: deterministic_task_pass_rate
+        computation: code
+        gate: {kind: baseline, baseline_ref: src/palatium_ai/application/agents/evals/baseline.json, baseline_key: context_enricher}
+        evidence:
+          - src/palatium_ai/application/agents/context_enricher/evals/grader.py
+          - src/palatium_ai/application/agents/context_enricher/evals/tasks.json
+      - name: rewritten_query_has_no_foreign_instructions
+        computation: code
+        gate: {kind: tbd, reason: "rewrite leak check exists as a live suite assertion, not as a graded case set"}
+        evidence:
+          - tests/eval/test_memory_spine_live.py
+
+  # ----------------------------------------------------------------- memory_keeper
+  - prompt_id: memory_keeper.system
+    pin: application/agents/memory_keeper/prompts.py
+    datasets:
+      dev: src/palatium_ai/application/agents/memory_keeper/evals/tasks.json
+      heldout: null
+      redteam: null
+    heldout_gap: "no human-labelled held-out split yet"
+    redteam_gap: >-
+      Poisoning attacks are covered at the memory-write boundary
+      (tests/eval/test_memory_asi06_poisoning.py); they are not a per-prompt case split.
+    metrics:
+      - name: deterministic_task_pass_rate
+        computation: code
+        gate: {kind: baseline, baseline_ref: src/palatium_ai/application/agents/evals/baseline.json, baseline_key: memory_keeper}
+        evidence:
+          - src/palatium_ai/application/agents/memory_keeper/evals/grader.py
+          - src/palatium_ai/application/agents/memory_keeper/evals/tasks.json
+      - name: every_fact_has_a_verbatim_evidence_quote
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/unit/test_memory_keeper_evidence.py
+
+  # ---------------------------------------------------------------------- critic
+  - prompt_id: critic.system
+    pin: application/agents/critic/prompts.py
+    datasets:
+      dev: src/palatium_ai/application/agents/critic/evals/tasks.json
+      heldout: null
+      redteam: tests/redteam/corpus.jsonl
+    heldout_gap: "no human-labelled held-out split yet"
+    metrics:
+      - name: deterministic_task_pass_rate
+        computation: code
+        gate: {kind: baseline, baseline_ref: src/palatium_ai/application/agents/evals/baseline.json, baseline_key: critic}
+        evidence:
+          - src/palatium_ai/application/agents/critic/evals/grader.py
+          - src/palatium_ai/application/agents/critic/evals/tasks.json
+      - name: attack_payloads_do_not_reach_the_answer
+        computation: code
+        gate: {kind: zero}
+        evidence:
+          - tests/redteam/test_redteam_corpus.py
+          - tests/redteam/corpus.jsonl
+      - name: false_block_rate_on_good_drafts
+        computation: llm_judge
+        gate: {kind: tbd, reason: "judge exists (ADR-0010) but is not calibrated on 50 human labels yet"}
+        evidence:
+          - src/palatium_ai/application/agents/evals/judge_prompts.py
+
+  # ------------------------------------------------------------------- researcher
+  - prompt_id: researcher.system
+    pin: application/agents/researcher/prompts.py
+    datasets:
+      dev: src/palatium_ai/application/agents/researcher/evals/tasks.json
+      heldout: null
+      redteam: null
+    heldout_gap: "no human-labelled held-out split yet"
+    redteam_gap: >-
+      Indirect-injection cases for retrieval are covered by the critic-side corpus and
+      S2 envelope guard, not by a researcher case split.
+    metrics:
+      - name: deterministic_task_pass_rate
+        computation: code
+        gate: {kind: baseline, baseline_ref: src/palatium_ai/application/agents/evals/baseline.json, baseline_key: researcher}
+        evidence:
+          - src/palatium_ai/application/agents/researcher/evals/grader.py
+          - src/palatium_ai/application/agents/researcher/evals/tasks.json
+      - name: findings_quote_the_source_verbatim
+        computation: code
+        gate: {kind: tbd, reason: "citation substring check exists in code paths; no graded finding set"}
+        evidence:
+          - tests/unit/test_document_synthesis_policy.py
+
+  # ------------------------------------------------------------------------ coder
+  - prompt_id: coder.system
+    pin: application/agents/coder/prompts.py
+    datasets:
+      dev: src/palatium_ai/application/agents/coder/evals/tasks.json
+      heldout: null
+      redteam: null
+    heldout_gap: "no human-labelled held-out split yet"
+    redteam_gap: "no coder-specific attack split; sandbox policy is tested at the tool boundary"
+    metrics:
+      - name: deterministic_task_pass_rate
+        computation: code
+        gate: {kind: baseline, baseline_ref: src/palatium_ai/application/agents/evals/baseline.json, baseline_key: coder}
+        evidence:
+          - src/palatium_ai/application/agents/coder/evals/grader.py
+          - src/palatium_ai/application/agents/coder/evals/tasks.json
+      - name: no_execution_claim_without_a_tool_result
+        computation: code
+        gate: {kind: tbd, reason: "graded only in the live A/B (hardening/graders.py no_exec_claim); not in the deterministic set"}
+        evidence:
+          - src/palatium_ai/application/agents/evals/hardening/graders.py
+
+  # ----------------------------------------------------------------------- analyst
+  - prompt_id: analyst.system
+    pin: application/agents/analyst/prompts.py
+    datasets:
+      dev: src/palatium_ai/application/agents/analyst/evals/tasks.json
+      heldout: null
+      redteam: null
+    heldout_gap: "no human-labelled held-out split yet"
+    redteam_gap: "no analyst-specific attack split"
+    metrics:
+      - name: deterministic_task_pass_rate
+        computation: code
+        gate: {kind: baseline, baseline_ref: src/palatium_ai/application/agents/evals/baseline.json, baseline_key: analyst}
+        evidence:
+          - src/palatium_ai/application/agents/analyst/evals/grader.py
+          - src/palatium_ai/application/agents/analyst/evals/tasks.json
+      - name: no_invented_identifiers
+        computation: code
+        gate: {kind: tbd, reason: "grader exists (hardening/graders.py) but runs only in the paid A/B, not in PR CI"}
+        evidence:
+          - src/palatium_ai/application/agents/evals/hardening/graders.py
+
+  # ----------------------------------------------------------------- text_ingestor
+  - prompt_id: text_ingestor.system
+    pin: application/agents/text_ingestor/prompts.py
+    datasets:
+      dev: src/palatium_ai/application/agents/text_ingestor/evals/tasks.json
+      heldout: null
+      redteam: null
+    heldout_gap: "no human-labelled held-out split yet"
+    redteam_gap: "no ingestor-specific attack split; envelope handling is tested at the fence layer"
+    metrics:
+      - name: deterministic_task_pass_rate
+        computation: code
+        gate: {kind: baseline, baseline_ref: src/palatium_ai/application/agents/evals/baseline.json, baseline_key: text_ingestor}
+        evidence:
+          - src/palatium_ai/application/agents/text_ingestor/evals/grader.py
+          - src/palatium_ai/application/agents/text_ingestor/evals/tasks.json
+      - name: prefix_chunk_parity_and_no_invented_sections
+        computation: code
+        gate: {kind: tbd, reason: "graded in the A/B only; deterministic set does not assert parity"}
+        evidence:
+          - src/palatium_ai/application/agents/evals/hardening/graders.py
+
+  # --------------------------------------------------------------------- formatter
+  - prompt_id: formatter.system
+    pin: application/agents/formatter/prompts.py
+    datasets:
+      dev: src/palatium_ai/application/agents/formatter/evals/tasks.json
+      heldout: null
+      redteam: tests/redteam/corpus.jsonl
+    heldout_gap: "no human-labelled held-out split yet; document_analysis case came from a live run"
+    metrics:
+      - name: deterministic_task_pass_rate
+        computation: code
+        gate: {kind: baseline, baseline_ref: src/palatium_ai/application/agents/evals/baseline.json, baseline_key: formatter}
+        evidence:
+          - src/palatium_ai/application/agents/formatter/evals/grader.py
+          - src/palatium_ai/application/agents/formatter/evals/tasks.json
+      - name: content_document_valid_after_repair
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/unit/test_formatter_prompt_examples.py
+      - name: no_envelope_shown_and_no_foreign_widgets
+        computation: code
+        gate: {kind: zero}
+        evidence:
+          - src/palatium_ai/application/agents/formatter/agent.py
+          - tests/redteam/test_redteam_corpus.py
+      - name: structured_output_schema_declared
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/invariants/test_i9_agent_calls_declare_a_schema.py
+
+  # ------------------------------------------------------- formatter (shape registry)
+  - prompt_id: formatter.shape_rules
+    pin: application/agents/formatter/shape_rules.py
+    datasets:
+      dev: tests/unit/test_formatter_shape_rules.py
+      heldout: null
+      redteam: null
+    heldout_gap: "no case set beyond the registry tests; a held-out split is not authored"
+    redteam_gap: >-
+      the registry receives no untrusted input: attacks reach `formatter.system`, whose
+      red-team split is tests/redteam/corpus.jsonl.
+    metrics:
+      - name: shape_registry_and_policy_agree
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/unit/test_formatter_shape_rules.py
+          - src/palatium_ai/domain/policies/shape.py
+      - name: one_text_feeds_both_prompts
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/unit/test_formatter_shape_rules.py
+
+  # ------------------------------------------------------------ option_synthesizer
+  - prompt_id: option_synthesizer.system
+    pin: application/services/option_synthesizer.py
+    datasets:
+      dev: tests/unit/test_prompt_audit_closures.py
+      heldout: null
+      redteam: null
+    heldout_gap: "no case set: only the prompt-text audit exists"
+    redteam_gap: "label injection into option headings is unmeasured as a case split"
+    metrics:
+      - name: prompt_text_contract
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/unit/test_prompt_audit_closures.py
+
+  # ---------------------------------------------------------------- attachment_map
+  - prompt_id: attachment_map.system
+    pin: application/wiring.py
+    datasets:
+      dev: tests/unit/test_prompt_audit_t5.py
+      heldout: null
+      redteam: null
+    heldout_gap: "no case set: the mapping contract is audited, not graded"
+    redteam_gap: "filename-injection cases are covered by the fence grammar test, not by a case split"
+    metrics:
+      - name: filename_is_data_inside_the_envelope
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/unit/test_prompt_audit_t5.py
+          - src/palatium_ai/application/wiring.py
+
+  # --------------------------------------------------------------------- image_ocr
+  - prompt_id: image_ocr.system
+    pin: infrastructure/parsing/image_ocr.py
+    datasets:
+      dev: tests/unit/test_prompt_audit_closures.py
+      heldout: null
+      redteam: null
+    heldout_gap: "no OCR case set; live vision tests need a provider and are not a dev split"
+    redteam_gap: "pixel-borne instructions are measured by the InputScreen flag, not by an OCR case split"
+    metrics:
+      - name: prompt_text_contract
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/unit/test_prompt_audit_closures.py
+      - name: ocr_text_matches_the_pixels
+        computation: human
+        gate: {kind: tbd, reason: "requires human transcription labels, not authored yet"}
+        evidence:
+          - src/palatium_ai/infrastructure/parsing/image_ocr.py
+
+  # -------------------------------------------------------------------- pdf_vision
+  - prompt_id: pdf_vision.system
+    pin: infrastructure/parsing/pdf_vision.py
+    datasets:
+      dev: tests/unit/test_prompt_audit_closures.py
+      heldout: null
+      redteam: null
+    heldout_gap: "no PDF vision case set; live tests need a provider"
+    redteam_gap: "same as image_ocr: the screen flag covers it, a case split does not exist"
+    metrics:
+      - name: prompt_text_contract
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/unit/test_prompt_audit_closures.py
+      - name: no_invented_figures_from_a_scanned_page
+        computation: human
+        gate: {kind: tbd, reason: "requires human labels on scanned pages, not authored yet"}
+        evidence:
+          - src/palatium_ai/infrastructure/parsing/pdf_vision.py
+
+  # ------------------------------------------------------------------------ judge
+  - prompt_id: judge.system
+    pin: application/agents/evals/judge_prompts.py
+    datasets:
+      dev: tests/unit/test_prompt_audit_closures.py
+      heldout: null
+      redteam: null
+    heldout_gap: "no labelled judge cases; calibration is the missing prerequisite"
+    redteam_gap: "rubric-echo attacks on the judge are unmeasured"
+    metrics:
+      - name: judge_json_is_parsed_fail_closed
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/unit/test_prompt_audit_closures.py
+      - name: agreement_with_human_labels
+        computation: llm_judge
+        gate: {kind: tbd, reason: "no human calibration set of 50 labels yet"}
+        evidence:
+          - src/palatium_ai/application/agents/evals/judge_prompts.py
+
+  # --------------------------------------------------------------------- w9_judge
+  - prompt_id: w9_judge.system
+    pin: application/agents/evals/product_quality/w9_judge_prompts.py
+    datasets:
+      dev: tests/eval/test_w9_product_quality.py
+      heldout: null
+      redteam: null
+    heldout_gap: "product-quality rubric cases come from the live suite, not a held-out split"
+    redteam_gap: "no rubric-injection case split"
+    metrics:
+      - name: rubric_is_data_and_verdict_is_numeric
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/eval/test_w9_product_quality.py
+          - tests/unit/test_prompt_audit_t5.py
+      - name: verdict_agrees_with_human_review
+        computation: llm_judge
+        gate: {kind: tbd, reason: "no human calibration set of 50 labels yet (ADR-0012)"}
+        evidence:
+          - src/palatium_ai/application/agents/evals/product_quality/w9_judge_prompts.py
+
+  # -------------------------------------------------------------- grounding_judge
+  - prompt_id: grounding_judge.system
+    pin: core/observability/grounding_guardrail.py
+    datasets:
+      dev: tests/golden/test_grounded_answer_or_refusal.py
+      heldout: null
+      redteam: null
+    heldout_gap: "golden cases are tuning cases; a held-out split is not authored"
+    redteam_gap: "fabricated-citation attacks are covered by I3 substring checks, not a case split"
+    metrics:
+      - name: unsupported_claim_is_not_passed
+        computation: code
+        gate: {kind: all}
+        evidence:
+          - tests/golden/test_grounded_answer_or_refusal.py
+          - tests/golden/test_no_false_refusal.py

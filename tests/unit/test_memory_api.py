@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from palatium_ai.domain.hitl.cards import HITLCardView, default_tool_approval_options
+from palatium_ai.domain.policies.memory_namespace import MEMORY_SCOPE_DENIED, MemoryScopeDeniedError
 from palatium_ai.presentation.api.routers import memory
 from palatium_ai.presentation.security.principal import AuthPrincipal
 
@@ -126,7 +127,9 @@ def test_memory_extract_returns_hitl_card(api_client: TestClient) -> None:
 
 def test_memory_save_ownership_error_maps_to_403(api_client: TestClient) -> None:
     resources = memory.get_app_resources(api_client.app)  # type: ignore[arg-type]
-    resources.memory_save_service.request_save = AsyncMock(side_effect=ValueError("scope_id must match authenticated user"))
+    resources.memory_save_service.request_save = AsyncMock(
+        side_effect=MemoryScopeDeniedError("scope_id must match authenticated user")
+    )
     response = api_client.post(
         "/api/memory/save",
         json={
@@ -138,10 +141,12 @@ def test_memory_save_ownership_error_maps_to_403(api_client: TestClient) -> None
         },
     )
     assert response.status_code == 403
+    assert response.json()["detail"] == MEMORY_SCOPE_DENIED
 
 
 def test_http_error_helper_maps_org_claim() -> None:
     from fastapi import status as http_status
 
-    err = memory._http_error_for_memory_validation(ValueError("org namespace requires authenticated org_id"))
+    err = memory._http_error_for_memory_request(MemoryScopeDeniedError("org namespace requires authenticated org_id"))
     assert err.status_code == http_status.HTTP_403_FORBIDDEN
+    assert err.detail == MEMORY_SCOPE_DENIED

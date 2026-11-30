@@ -29,9 +29,17 @@ from palatium_ai.domain.mcp.models import ToolExecutionPlan
 #: Prompt-size ceilings in ``count_tokens`` estimates (~4 chars/token): schema path
 #: 1471 → 1771 (W6) → 1866 (W7) → ~2100 (kimi-answer-formatting document_analysis
 #: few-shot, 2026-11-11) → ~2600 (response_shape axis, 2026-11-17); legacy similarly.
-#: Ceiling = measured + small buffer.
-_SCHEMA_PROMPT_TOKEN_CEILING = 2700
-_LEGACY_PROMPT_TOKEN_CEILING = 2800
+#: 2026-11-23 Phase Voice (ADR 0020): social is composed by the writer, so persona and
+#: behaviour guidance are back in both prompts (schema ~3032 / legacy ~3092 measured).
+#: 2026-11-25 T3 (D2/D3/D4): the icon policy is now part of *both* paths (it was
+#: Markdown-only, which is the defect D2 names) and the shape rules moved into the
+#: ``shape_rules`` registry; measured schema 3569 / legacy 3368. Ceiling = measured + ~4 %.
+#: 2026-11-26 social voice: the positive "answer, then stop" rule and three examples of
+#: different shapes (a closing help-offer question is the one shape a spoken turn never
+#: takes), plus the ``phatic_opening`` fact; measured schema 3889 / legacy 3695.
+#: Ceiling = measured + ~4 %.
+_SCHEMA_PROMPT_TOKEN_CEILING = 4044
+_LEGACY_PROMPT_TOKEN_CEILING = 3842
 #: Examples are illustrative, not the bulk of the instructions.
 _EXAMPLES_SHARE_CEILING = 0.30
 

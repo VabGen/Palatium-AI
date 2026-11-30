@@ -79,3 +79,16 @@ ADR — не бюрократия, а страховка от повторног
 | [0011](0011-observability-cost-contracts.md) | Observability, cost & contracts (W7–W8) | accepted |
 | [0012](0012-product-quality-evals.md) | Product-quality evals (W9): semantic / context / multi-turn / formatter | accepted |
 | [0013](0013-memory-scope-and-curation.md) | Memory scope (`use_memory`) + verified fast-path promote / clear (W11) | accepted |
+| [0014](0014-evidence-is-projected-not-generated.md) | Evidence проецируется из `WorkerResult`; schema-fail не меняет контракт | accepted |
+| [0015](0015-answer-shape-is-server-owned.md) | Ответ первой строкой; форма ответа из измерения; каталог навыков без тихой потери | accepted |
+| [0016](0016-skill-search-full-index-retrieval.md) | `skill_search`: полный индекс навыков доступен при ограниченном каталоге | accepted |
+| [0017](0017-wide-table-becomes-cards-on-phone.md) | Широкая таблица на телефоне — стопка карточек с подписью колонки, а не боковой скролл | accepted |
+| [0018](0018-docx-export-parity.md) | DOCX — второй носитель того же `ContentDocument`, не второй писатель | accepted |
+| [0019](0019-memory-extractor-evidence-and-scope.md) | Memory extractor: цитата из реплики `user`, tier'ы `user`/`thread`, отказ ≠ success | accepted |
+| [0020](0020-voice-model-owns-language.md) | Детерминированно — гарантии и системный текст; язык, тон, понимание намерения — модель (Voice) | accepted |
+| [0021](0021-pending-file-choice-answered-in-words.md) | Ответ на карточку выбора файла словами: состояние на один ход, выбор по списку карточки | accepted |
+| [0022](0022-provenance-is-server-assigned.md) | Провенанс назначает сервер: типизированное поле + каталожный блок, не текст модели | accepted |
+| [0023](0023-assumption-is-server-assigned.md) | Допущение — вторая ось доверия: `DocumentMeta.assumption` + каталожный блок первым кадром; основание — закрытый `AssumptionBasis` → `assumption_basis_*` (11 локалей), метрика `trust_notice_total`; `legacy_markdown` deprecated | accepted |
+| [0024](0024-one-fence-grammar.md) | Одна грамматика untrusted-конвертов в `core/prompting/fences.py`: билдеры/парсеры/санитайзер входа, AST-гейт на литерал `<<<` | accepted |
+| [0025](0025-deterministic-emit-never-shows-envelopes.md) | Deterministic-эмит Formatter не показывает конверты: снять оболочку или уйти на LLM-путь | accepted |
+| [0026](0026-memory-entry-author-column.md) | Автор записи памяти: nullable `author_user_id` + DELETE-политика для clear (черновик; миграция не входит) | proposed |

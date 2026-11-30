@@ -60,6 +60,10 @@ class FormatterPassthroughSignals(BaseModel):
     preserve_shaped_worker: bool = False
     # Worker body is a closed policy refusal (attachment unresolved / empty grounding).
     policy_refusal: bool = False
+    # Source carries a machine envelope (tool output the worker read). Deterministic emit
+    # cannot show it: no LLM call means no data contract, so the turn must go to the
+    # Formatter LLM even for verbatim / policy-refusal skips (ADR 0025 / V3).
+    untrusted_source: bool = False
 
 
 class FormatterFastPathPolicy:
@@ -107,6 +111,10 @@ class FormatterFastPathPolicy:
     ) -> str | None:
         if passthrough is None or max_chars <= 0 or not source_content.strip():
             return "presentation_requires_formatter_llm"
+        # Untrusted envelope: data cannot become the answer, not even for a verbatim ask.
+        # Placed before every sanctioned skip (including policy refusal) so no bypass.
+        if passthrough.untrusted_source:
+            return "untrusted_envelope"
         # Policy refusals are the answer: ignore confidence / locale / length.
         if passthrough.policy_refusal:
             return None

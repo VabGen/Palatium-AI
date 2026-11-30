@@ -1,38 +1,79 @@
 # src/palatium_ai/domain/llm/structured_output.py
 
-"""json_schema call invariant (one place for harness and the LLM adapter)."""
+"""json_schema call invariant (one place for harness and the LLM adapter).
+
+I9 has exactly one admissible structured-output shape: ``response_format="json_schema"``
+with ``strict=true``. There is no ungated fallback (``json_object`` validated nothing and
+pushed repair into every caller), and no second private payload builder.
+
+Two authorities may own the schema of one call:
+
+* a pydantic model — an agent envelope, declared next to its prompt;
+* an already-built JSON Schema — a schema whose source of truth is external, today only
+  an MCP tool descriptor (``ToolArgumentBuilder``). Re-declaring it as a pydantic model
+  would either lose the tool's constraints or lie about them.
+
+They are mutually exclusive: passing both is a programmer error, not a merge.
+"""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from pydantic import BaseModel
 
     from palatium_ai.domain.llm.models import LLMResponseFormat
 
 
-def response_model_for_schema(
+def provider_schema(
     response_format: LLMResponseFormat | None,
     response_model: type[BaseModel] | None,
-) -> type[BaseModel] | None:
-    """Return the model for json_schema, or None for every other mode.
+    response_schema: Mapping[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]] | None:
+    """Return ``(schema_name, json_schema)`` for the provider, or ``None`` for text mode.
 
-    json_schema without a model is a programmer error and is raised before any provider call.
+    Raises:
+    ------
+    ValueError
+        ``json_schema`` was requested without a schema source, or with two of them, or a
+        schema source was passed for a non-structured format.
+
     """
     if response_format != "json_schema":
+        if response_model is not None or response_schema is not None:
+            msg = (
+                f"response_model/response_schema was passed with response_format={response_format!r}; "
+                "a schema only means something with response_format='json_schema'"
+            )
+            raise ValueError(msg)
         return None
-    if response_model is None:
-        raise ValueError("response_model is required when response_format is 'json_schema'")
-    return response_model
+    if response_model is None and response_schema is None:
+        msg = (
+            "response_model is required when response_format is 'json_schema' "
+            "(or response_schema for a schema owned outside the agent)"
+        )
+        raise ValueError(msg)
+    if response_model is not None and response_schema is not None:
+        msg = "response_model and response_schema are mutually exclusive; pass one of them"
+        raise ValueError(msg)
+    if response_model is not None:
+        return response_model.__name__, strict_json_schema(response_model)
+    if response_schema is None:  # unreachable: exclusivity is checked above
+        msg = "json_schema requested without a schema source"
+        raise ValueError(msg)
+    return "external_schema", strict_json_schema_from_dict(response_schema)
 
 
-def assert_json_schema_model(
+def assert_json_schema_request(
     response_format: LLMResponseFormat | None,
     response_model: type[BaseModel] | None,
+    response_schema: Mapping[str, Any] | None = None,
 ) -> None:
-    """Harness-facing alias: raise before the adapter when json_schema has no model."""
-    response_model_for_schema(response_format, response_model)
+    """Harness-facing alias: raise before the adapter, never after a paid provider call."""
+    provider_schema(response_format, response_model, response_schema)
 
 
 def strict_json_schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -49,6 +90,11 @@ def strict_json_schema(model: type[BaseModel]) -> dict[str, Any]:
     deterministic and unit-tested once.
     """
     return cast("dict[str, Any]", _strictify(model.model_json_schema()))
+
+
+def strict_json_schema_from_dict(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Same normalisation for a schema owned elsewhere (an MCP tool descriptor)."""
+    return cast("dict[str, Any]", _strictify(dict(schema)))
 
 
 def _strictify(node: Any) -> Any:

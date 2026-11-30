@@ -22,6 +22,7 @@ from palatium_ai.application.agents.evals.product_quality.w9_judge_prompts impor
     JUDGE_PROMPT_VERSION,
     W9_JUDGE_SYSTEM,
 )
+from palatium_ai.application.agents.evals.schema import RubricVerdictWire
 from palatium_ai.domain.agents.evals import GradeResult, failed, passed
 from palatium_ai.domain.llm.json_codec import loads_llm_json
 from palatium_ai.domain.llm.models import ChatMessage
@@ -68,7 +69,14 @@ async def grade_with_judge(
         ChatMessage(role="system", content=W9_JUDGE_SYSTEM),
         ChatMessage(role="user", content=json.dumps(payload_obj, ensure_ascii=False)),
     ]
-    raw = (await llm.generate(messages, temperature=0.0, response_format="json_object")).content
+    raw = (
+        await llm.generate(
+            messages,
+            temperature=0.0,
+            response_format="json_schema",
+            response_model=RubricVerdictWire,
+        )
+    ).content
     try:
         payload = loads_llm_json(raw)
     except json.JSONDecodeError, ValueError, TypeError:

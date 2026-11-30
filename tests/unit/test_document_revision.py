@@ -294,3 +294,30 @@ def test_stream_result_frame_carries_the_revision_only_when_present() -> None:
         "removed_blocks": [],
         "unchanged_blocks": 0,
     }
+
+
+def test_stream_result_frame_carries_the_declared_shape_like_the_persisted_payload() -> None:
+    """C2b: the artifact decision needs the same axis live as it gets after a reload.
+
+    The artifact affordance is a client decision over the answer body. The persisted turn
+    already stores ``response_shape`` (wave 4 join); the live frame did not, so exactly the
+    turns the audit observed (no reload) could only be judged by block mass. Absence stays
+    absence: an older client sees the frame it always saw.
+    """
+    without = stream_result_frame(_result(_doc("Ответ.")), task_id="t1", thread_id="th1")
+    with_shape = stream_result_frame(
+        _result(_doc("Ответ.")),
+        task_id="t1",
+        thread_id="th1",
+        response_shape="prose",
+    )
+    coerced = stream_result_frame(
+        _result(_doc("Ответ.")),
+        task_id="t1",
+        thread_id="th1",
+        response_shape="not-a-shape",
+    )
+
+    assert "response_shape" not in without
+    assert with_shape["response_shape"] == "prose"
+    assert coerced["response_shape"] == "auto"
