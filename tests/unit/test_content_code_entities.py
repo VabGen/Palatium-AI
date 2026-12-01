@@ -214,6 +214,11 @@ def test_a_single_bare_n_is_ordinary_code_and_untouched() -> None:
 
 
 def test_bare_n_is_left_alone_once_real_newlines_exist() -> None:
+    """A real newline does not by itself turn a bare ``n`` into a break.
+
+    ``return n     # значение`` is authored code: the letter is a name, and the
+    repair is structural (two agreeing glues + a still-parseable snippet).
+    """
     source = "def f(n):\n    return n     # значение"
     assert normalize_code_content(source, language="python") == source
 
@@ -223,6 +228,96 @@ def test_lost_escape_repair_is_idempotent() -> None:
     assert normalize_code_content(once, language="html") == once
     once_py = normalize_code_content(_LOST_ESCAPE_PYTHON, language="python")
     assert normalize_code_content(once_py, language="python") == once_py
+
+
+#: Intended program behind the reported screenshot: docstring with PEP 8 blank
+#: lines, two adjacent comment lines, a blank line before ``return``. These are the
+#: shapes a delimiter-anchored repair cannot rebuild: ``nn`` is a blank line and
+#: ``…элементыn    # Сортируем`` has no ``:``/``)`` to anchor on.
+_CODE_WITH_DOCSTRING = '''def process_list(numbers):
+    """Принимает список чисел, удаляет дубликаты и сортирует их по возрастанию.
+
+    Args:
+        numbers (list): Список чисел (int или float).
+
+    Returns:
+        list: Отсортированный список уникальных чисел.
+    """
+    # Удаляем дубликаты, преобразуя список в множество (set)
+    # Множество хранит только уникальные элементы
+    unique_numbers = set(numbers)
+
+    # Сортируем уникальные элементы по возрастанию
+    # sorted() возвращает новый отсортированный список
+    sorted_numbers = sorted(unique_numbers)
+
+    return sorted_numbers
+
+
+# Пример использования:
+if __name__ == '__main__':
+    my_list = [4, 2, 5, 1, 3, 2, 4, 1, 5]
+    result = process_list(my_list)
+    print(f'Исходный список: {my_list}')
+    print(f'Обработанный список: {result}')
+'''
+
+
+def _collapsed_slip() -> str:
+    """Every break lost its backslash — the letter is all that is left."""
+    return _CODE_WITH_DOCSTRING.replace("\n", "n")
+
+
+def _partial_slip() -> str:
+    """Some breaks survived, the rest left the bare letter (the screenshot shape)."""
+    lines = _CODE_WITH_DOCSTRING.split("\n")
+    return "".join(line + ("\n" if index % 3 == 0 else "n") for index, line in enumerate(lines[:-1])) + lines[-1]
+
+
+def test_collapsed_program_with_docstring_and_blank_lines_is_restored() -> None:
+    out = normalize_code_content(_collapsed_slip(), language="python")
+    ast.parse(out)
+    assert out.strip() == _CODE_WITH_DOCSTRING.strip()
+    assert re.search(r"[^\s]n(?=[ \t]{2,})", out) is None
+
+
+def test_partial_lost_escape_repairs_only_the_lost_breaks() -> None:
+    out = normalize_code_content(_partial_slip(), language="python")
+    ast.parse(out)
+    lines = out.splitlines()
+    for expected in (
+        "    Args:",
+        "        numbers (list): Список чисел (int или float).",
+        "    # Сортируем уникальные элементы по возрастанию",
+        "    # sorted() возвращает новый отсортированный список",
+        "    return sorted_numbers",
+        "# Пример использования:",
+    ):
+        assert expected in lines
+    assert re.search(r"[^\s]n(?=[ \t]{2,})", out) is None
+
+
+def test_partial_lost_escape_repair_is_idempotent() -> None:
+    once = normalize_code_content(_partial_slip(), language="python")
+    assert normalize_code_content(once, language="python") == once
+
+
+def test_one_glue_alone_does_not_trigger_the_repair() -> None:
+    source = "f()n    x = 1"
+    assert normalize_code_content(source, language="python") == source
+
+
+def test_markup_keeps_letter_n_in_a_multi_line_document() -> None:
+    """``<b>n</b>`` is real markup: only a collapsed snippet is repaired."""
+    source = "<p>n</p>\n<div>n</div>"
+    assert normalize_code_content(source, language="html") == source
+
+
+def test_code_block_validator_restores_the_reported_collapsed_program() -> None:
+    block = CodeBlock(language="python", content=_collapsed_slip())
+    ast.parse(block.content)
+    assert "numbers):n" not in block.content
+    assert "\n    Args:\n" in block.content
 
 
 def test_code_block_validator_repairs_lost_escape() -> None:

@@ -94,7 +94,8 @@ def _rich_markdown(block: ContentBlock) -> str:
         case CalloutBlock():
             return _callout_markdown(block)
         case CodeBlock():
-            return f"```{block.language}\n{block.content}\n```"
+            info = f"{block.language}:{block.filename}" if block.filename else block.language
+            return f"```{info}\n{block.content}\n```"
         case FormulaBlock():
             return f"$${block.latex}$$"
         case ChartBlock():

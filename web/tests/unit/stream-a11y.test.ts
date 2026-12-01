@@ -106,6 +106,14 @@ describe('describeBlock', () => {
     expect(describeBlock({ type: 'code', language: '', content: 'a' })).toBe(
       t('a11y.codeNoLanguage', { lines: 1 })
     );
+    expect(
+      describeBlock({
+        type: 'code',
+        language: 'python',
+        filename: 'demo.py',
+        content: 'a\nb',
+      })
+    ).toBe(t('a11y.codeFile', { filename: 'demo.py', language: 'python', lines: 2 }));
   });
 
   it('speaks the tone of a callout before its text', () => {

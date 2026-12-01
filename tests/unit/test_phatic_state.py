@@ -266,3 +266,30 @@ def test_the_state_fact_keeps_a_thread_with_a_composed_answer_from_greeting_agai
     assert text == catalog_template("ru", "social_continuation")
     assert "Здравствуйте" not in text
     assert "Привет" not in text
+
+
+def test_the_template_answers_in_the_users_own_register() -> None:
+    """Live 2026-11-30: «привет» was answered «Здравствуйте! Я на связи.».
+
+    ``TurnState`` records only *evidence* (second-person pronouns), and a greeting carries
+    none, so ``unset`` fell through to the catalog's ``*[formal]`` variant. The template
+    must mirror the user's own register instead of greeting informally-arrived users with
+    «Здравствуйте».
+    """
+    result = writer.render_social_greeting(_state(user_text="привет"))  # type: ignore[arg-type]
+
+    assert result is not None
+    assert result.output is not None
+    assert result.output.plain_text().startswith("Привет!")
+    assert "Здравствуйте" not in result.output.plain_text()
+
+
+def test_a_formal_user_is_answered_formally() -> None:
+    """The mirror is not a blanket informal default: «вы» in the ask still wins."""
+    result = writer.render_social_greeting(  # type: ignore[arg-type]
+        _state(user_text="здравствуйте, как у вас дела?"),
+    )
+
+    assert result is not None
+    assert result.output is not None
+    assert result.output.plain_text().startswith("Здравствуйте!")

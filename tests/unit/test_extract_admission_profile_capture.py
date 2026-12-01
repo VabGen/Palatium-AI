@@ -75,8 +75,6 @@ def test_the_reason_carries_the_slot_not_the_users_words() -> None:
 @pytest.mark.parametrize(
     "text",
     (
-        "спасибо",
-        "привет!",
         "а можно покороче?",
         "и что дальше",
         "как меня зовут?",
@@ -87,12 +85,25 @@ def test_the_reason_carries_the_slot_not_the_users_words() -> None:
         "файл называется «моя компания.pdf»",
     ),
 )
-def test_phatic_user_text_is_admitted_by_default(text: str) -> None:
+def test_short_or_user_typed_text_is_admitted_by_default(text: str) -> None:
     """Оси не доказывают, что факта нет (D3): отказ по «светскому» ходу — это амнезия."""
     decision = _decide(text)
 
     assert decision.admit is True
     assert decision.reason == "admitted"
+
+
+@pytest.mark.parametrize("text", ("спасибо", "привет!", "как у тебя дела?"))
+def test_pure_small_talk_is_the_second_content_denial(text: str) -> None:
+    """A line made only of greeting/politeness words cannot carry a fact a turn recalls.
+
+    Live 2026-11-30: the nightly extract burned one MemoryKeeper call per «привет».
+    The deny names that structural fact instead of the turn's topic or axes (055/D3).
+    """
+    decision = _decide(text)
+
+    assert decision.admit is False
+    assert decision.reason == "phatic_without_content"
 
 
 def test_an_empty_turn_is_the_one_content_denial() -> None:
@@ -118,7 +129,7 @@ def test_profile_signal_also_admits_when_the_denial_came_from_the_strategy_axis(
 
 
 def test_a_substantive_turn_needs_no_profile_signal() -> None:
-    decision = ExtractAdmissionPolicy.decide(task_kind="knowledge_request", strategy="retrieve", user_text="спасибо")
+    decision = ExtractAdmissionPolicy.decide(task_kind="knowledge_request", strategy="retrieve", user_text="сравни файлы")
 
     assert decision.admit is True
     assert decision.reason == "admitted"

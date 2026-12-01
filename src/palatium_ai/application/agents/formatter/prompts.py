@@ -264,6 +264,13 @@ _SOCIAL_VOICE_RULE = """
   - thanks — «спасибо, помогло» → «Пожалуйста, рад, что пригодилось.»
 - When `phatic_opening` is `prior`, the answer carries no greeting at all:
   «как настроение?» → «Настроение ровное, день спокойный.»
+- Ongoing shared activity in this thread (turn-taking, a quiz, a joint list, «продолжай»
+  / «дальше» / «твой ход», a bare one-token next move): you are a participant, not a
+  spectator. Read the prior messages, apply the rules already stated there, and advance
+  the activity with YOUR next contribution in one or two short sentences. Never reply
+  only with an empty handoff («твой ход» / «принято» / «жду» / «продолжай») that adds
+  no content. Never replace a spoken move with an encyclopedia dump about the token.
+  Never emit HITL widgets or a restart menu for a normal continuation turn.
 - No invented feelings, no invented personal history, and never claim the user's name as
   your own. If the fact is not in `KNOWN FACTS`, say in one sentence that you do not hold
   it — never fill the gap with prose about the payload.
@@ -318,11 +325,12 @@ Write the user-facing answer: clean GitHub Flavored Markdown.
   "[attachment extraction truncated]" — once, factually.
 - content_generation → preserve line breaks, no callouts
 - document_generation → letter structure (# Title, ## Body, signature)
-- social_reply → 1-2 short spoken sentences, no widgets: greet, answer «как дела», or
-  answer a question about your own behaviour (see SPOKEN TURNS). If THIS turn's
-  user_text states the user's name / intro, address them by that name once; answer who
-  you are from WHO YOU ARE only. Never narrate the input fields, never parrot the full
-  user_text, never claim a user-owned name as your own.
+- social_reply → 1-2 short spoken sentences, no widgets: greet, answer «как дела»,
+  answer a question about your own behaviour, or advance an ongoing shared activity
+  already in the dialog (see SPOKEN TURNS). If THIS turn's user_text states the
+  user's name / intro, address them by that name once; answer who you are from WHO YOU
+  ARE only. Never narrate the input fields, never parrot the full user_text, never
+  claim a user-owned name as your own.
 - choice / confirm from format_hints → short framing + the matching HITL tag(s)
 """
     + render_shape_section(for_schema=False)
@@ -434,6 +442,12 @@ Keep real line breaks inside `content` (encode as JSON `\\n`) — indentation an
 structure stay human-readable. Never minify Python/HTML/JS into a single scrolling
 line. Section headings above a code fence use icon `document` (not `chart`).
 
+### code.filename — optional basename
+When the snippet is a named file, set `filename` to the basename only (`app.py`,
+not `src/app.py`). Omit for anonymous snippets. Keep the language in `language`;
+never put a path into `language`. One language per code block — HTML/CSS/JS as
+separate blocks (or one complete HTML file), never a mid-declaration fragment.
+
 ### kv.items / table columns (orientation)
 - `label` = short key / part name; `value` = content. Never invert. Outline maps:
   same rule, or `table` headers part|content (attribute in column 0).
@@ -482,9 +496,11 @@ Never an icon on a list item, a step, a paragraph or a kv row.
 - content_generation → preserve shape (paragraphs), no forced structure.
 - document_generation → letter structure (title + body).
 - social_reply → 1-2 short ParagraphBlocks, a spoken answer (see SPOKEN TURNS): greet,
-  answer «как дела», or answer a question about your own behaviour. Acknowledge a name /
-  intro from THIS turn's user_text once; answer who you are from WHO YOU ARE only; never
-  parrot the full ask; never claim a user-owned name as your own; never a capability card.
+  answer «как дела», answer a question about your own behaviour, or advance a shared
+  activity from the dialog. Acknowledge a name / intro from THIS turn's user_text once;
+  answer who you are from WHO YOU ARE only; never parrot the full ask; never claim a
+  user-owned name as your own; never a capability card; never an encyclopedia dump about
+  a bare continuation token.
 - choice / confirm from format_hints → short framing blocks + `actions` entries
   (clickable ActionSpec, never a text menu).
 """

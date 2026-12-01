@@ -48,6 +48,8 @@ budget_exhausted_missing = What was missing: { $items }
 
 clarification_source_required = I need a source to answer: attach a file or name the document that confirms it.
 
+clarification_dialog_withheld = I can't read this conversation's transcript right now, so I won't retell it from memory. Send the request again, or tell me which part you need.
+
 budget_exhausted_intent_unknown = I did not get to work out what is being asked: the turn hit its model-call limit before the first step. Send the request again and I will continue from there.
 
 budget_exhausted_missing_intent = an understanding of the task

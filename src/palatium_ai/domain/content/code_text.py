@@ -15,11 +15,16 @@ client as an unreadable one-liner:
    comments glued to statements and CSS props spaced on one line.
 3. A *lost* escape — the provider consumed the backslash and left the letter:
    ``def f():n    return 1``, ``</head>n<body>``, ``margin: 0;n    color: …``.
-   The snippet is one line, so the letter sits exactly where the language cannot
-   continue on the same line (``:``/``;``/``)``/``]``/``>`` before it, an
-   indentation or the next tag after it). Repaired only in the *collapsed* form
-   and only when at least two such glues agree: a single ``n`` is ordinary code
-   (``int n;``, ``<b>n</b>``, ``x = n    # note``).
+   The letter sits exactly where the language cannot continue on the same line
+   (``:``/``;``/``)``/``]``/``>`` before it, an indentation or the next tag after
+   it). Both shapes occur: the whole snippet collapsed onto one line, and a
+   *partial* slip where the provider produced some real breaks and lost the rest
+   (``…возрастанию.n`` immediately before a docstring line). The partial form is
+   repaired too — bailing on it
+   left comments glued to statements and a stray ``n`` at every lost break, the
+   reported screenshot. At least two glues must agree: a single ``n`` is ordinary
+   code (``int n;``, ``<b>n</b>``, ``x = n    # note``), and a Python repair is
+   accepted only when the snippet still parses.
 
 Repairs are structural (language + shape of the string), never phrase lists.
 Markup entities (``&lt;``/``&gt;``) stay out of scope: an HTML snippet may
@@ -28,6 +33,7 @@ legitimately contain them.
 
 from __future__ import annotations
 
+import ast
 import html
 import re
 
@@ -51,8 +57,32 @@ _PY_DROPPED_AFTER_DELIM = re.compile(r"(?<=[:;)\]])n(?=[ \t]{2,}|[A-Za-z_#])")
 #: ``name``/``)``/``]`` + ``n`` + ``#`` — a trailing comment glued to its statement.
 _PY_DROPPED_BEFORE_COMMENT = re.compile(r"(?<=[A-Za-z0-9_)\]])n(?=#)")
 #: Comment prose + ``n`` + indentation + code: a statement cannot continue indented
-#: after a bare name on the same line, so the letter is the lost break.
-_PY_DROPPED_PROSE = re.compile(r"(?<=[^\s])n(?=[ \t]{2,}[A-Za-z_])")
+#: after a bare name on the same line, so the letter is the lost break. A quote
+#: counts as code here — a docstring body is closed on its own line.
+_PY_DROPPED_PROSE = re.compile(r'(?<=[^\s])n(?=[ \t]{2,}[A-Za-z_"\x27])')
+#: Comment prose + ``n`` + indentation + the *next* comment: two comment lines
+#: glued on one line. The letter follows a non-identifier character (Cyrillic
+#: prose, ``"""``, ``)``): ``x = an  # note`` is a name plus a trailing comment and
+#: must stay, so an ASCII identifier before the letter is not a break signal.
+_PY_DROPPED_COMMENT = re.compile(r"(?<=[^A-Za-z0-9_\s])n(?=[ \t]{2,}#)")
+#: A run of lost escapes: one letter per break, so ``nn`` is the blank line PEP 8
+#: keeps between sections. Counted, never a phrase: ``return n`` stays one token.
+_PY_DROPPED_RUN = re.compile(r"(?:(?<=[^\s])|(?<=\n))n{2,}(?=[ \t]|#|[A-Za-z_]|\n)")
+#: A lost escape that closes the snippet (``print(x)n`` — nothing follows).
+_PY_DROPPED_TAIL = re.compile(r"(?<=[\)\]\"'])n$")
+#: A letter left beside a break the provider *did* produce: ``…возрастанию.n\n    Args:``
+#: (glued to prose before the break) — the break already exists, so the letter is
+#: pure residue. An attribute (``obj.n``) matches too, hence the parse check below.
+_PY_DROPPED_BEFORE_BREAK = re.compile(r"(?<=[^A-Za-z0-9_\s])n(?=\n)")
+#: The same residue split by a real break: the letter closes one line and opens
+#: the next (``…return xn\nnx = 1``). One of the two breaks already happened, so
+#: the pair collapses into a blank line instead of two letters. Valid pairs
+#: (``x = n`` / ``n = 2``) are protected by the parse check.
+_PY_DROPPED_PAIR = re.compile(r"(?<=[^\s])n\nn(?=#|[ \t]|[A-Za-z_])")
+#: The same residue on the other side: ``\nn    Args:`` / ``\nn# …`` — a line
+#: cannot start with an indented identifier or a comment marker after a bare ``n``
+#: on the *same* line, so the letter is the break and the break already happened.
+_PY_LINE_START_LETTER = re.compile(r'(?<=\n)n(?=\n|#|[ \t]{2,}[A-Za-z_#"\x27])')
 #: ``>`` + ``n`` + the next tag (``</head>n<body>``, ``</title>n    <style>``).
 _MARKUP_DROPPED_LINE = re.compile(r"(?<=>)n(?=<|[ \t]{2,}<)")
 #: ``>`` + ``n`` + indentation — the break that opens an indented block
@@ -84,6 +114,9 @@ _MARKUP_LANGS = frozenset(
         "svelte",
     }
 )
+
+#: Fence languages whose snippets can be validated as a Python module.
+_PYTHON_LANGS = frozenset({"python", "py", "python3"})
 
 #: ``def foo(...) -> T: body`` jammed on one line (annotation colons allowed).
 _PY_DEF_BODY = re.compile(
@@ -163,8 +196,13 @@ def _dropped_newline_patterns(lang: str, content: str) -> tuple[re.Pattern[str],
         return (_MARKUP_DROPPED_LINE, _MARKUP_DROPPED_AFTER_TAG, _BRACE_DROPPED_LINE)
     if lang in {"css", "scss", "less"}:
         return (_BRACE_DROPPED_LINE,)
-    if lang in {"python", "py", "python3"}:
-        return (_PY_DROPPED_AFTER_DELIM, _PY_DROPPED_BEFORE_COMMENT, _PY_DROPPED_PROSE)
+    if lang in _PYTHON_LANGS:
+        return (
+            _PY_DROPPED_AFTER_DELIM,
+            _PY_DROPPED_BEFORE_COMMENT,
+            _PY_DROPPED_PROSE,
+            _PY_DROPPED_COMMENT,
+        )
     if lang in {"javascript", "js", "typescript", "ts", "java", "c", "cpp", "go", "rust"}:
         return (_BRACE_DROPPED_LINE,)
     return ()
@@ -173,21 +211,56 @@ def _dropped_newline_patterns(lang: str, content: str) -> tuple[re.Pattern[str],
 def _repair_dropped_newlines(content: str, *, lang: str) -> str:
     """Restore line breaks a provider wrote as a bare letter (its escape lost the slash).
 
-    Runs only while the snippet is still one line: once any real newline exists the
-    provider already produced structure, and a lone letter is more likely authored
-    code than a slip. Two agreeing glues are required for the same reason.
+    Two shapes reach us: the whole snippet collapsed onto one line, and a *partial*
+    slip where the provider produced some real breaks and lost the rest. Both are
+    repaired — bailing on the partial form left a stray ``n`` and glued comments at
+    every lost break (the reported screenshot).
+
+    Two agreeing glues are still required, because one letter is ordinary code
+    (``int n;``, ``x = n    # note``). For Python the repair is additionally
+    validated: it is accepted only when the snippet parses, or when the original
+    did not parse either, so a legitimate one-liner never loses a line it never had.
+
+    Markup/CSS stay collapsed-only: ``>n<`` is unambiguous, but a multi-line
+    document already carries structure and ``<b>n</b>`` is real markup.
     """
-    if "\n" in content:
-        return content
     patterns = _dropped_newline_patterns(lang, content)
     if not patterns:
         return content
-    if sum(len(pattern.findall(content)) for pattern in patterns) < _DROPPED_NEWLINE_MIN:
+    # Overlapping patterns may describe the *same* letter; the threshold counts
+    # distinct glue positions, not pattern hits.
+    glues = {match.start() for pattern in patterns for match in pattern.finditer(content)}
+    if len(glues) < _DROPPED_NEWLINE_MIN:
         return content
-    result = content
+    repaired = content
+    if lang in _PYTHON_LANGS:
+        repaired = _PY_DROPPED_RUN.sub(lambda match: "\n" * len(match.group(0)), repaired)
+        repaired = _PY_DROPPED_PAIR.sub("\n\n", repaired)
+        repaired = _PY_DROPPED_TAIL.sub("", repaired)
+        repaired = _PY_DROPPED_BEFORE_BREAK.sub("", repaired)
+        repaired = _PY_LINE_START_LETTER.sub("", repaired)
     for pattern in patterns:
-        result = pattern.sub("\n", result)
-    return result
+        repaired = pattern.sub("\n", repaired)
+    if repaired == content:
+        return content
+    if lang in _PYTHON_LANGS:
+        return repaired if _python_repair_is_readable(content, repaired) else content
+    return repaired if "\n" not in content else content
+
+
+def _python_repair_is_readable(original: str, repaired: str) -> bool:
+    """Accept a repair that parses; keep the original when it was valid and broke."""
+    if _parses_python(repaired):
+        return True
+    return not _parses_python(original)
+
+
+def _parses_python(source: str) -> bool:
+    try:
+        ast.parse(source)
+    except SyntaxError, ValueError:
+        return False
+    return True
 
 
 def _soft_break_markup(content: str) -> str:
@@ -281,18 +354,66 @@ def normalize_code_content(content: str, *, language: str = "text") -> str:
     result = normalize_code_entities(content)
     result = _expand_literal_escapes(result)
     lang = (language or "text").strip().lower()
-    # A lost escape is only readable as a break while the snippet is still one line;
-    # the soft-break passes below then have the same shape they always see.
+    # A lost escape is a break wherever it sits: the whole snippet collapsed, or a
+    # partial slip with some real breaks already present. The soft-break passes
+    # below then see the same shape they always do.
     result = _repair_dropped_newlines(result, lang=lang)
     if lang in _MARKUP_LANGS or (lang == "text" and result.lstrip().startswith("<!")):
         result = _soft_break_markup(result)
     elif lang in {"css", "scss", "less"}:
         result = _soft_break_css_runs(result)
-    if lang in {"python", "py", "python3"}:
+    if lang in _PYTHON_LANGS:
         result = _soft_break_python(result)
     if lang in {"javascript", "js", "typescript", "ts", "java", "c", "cpp", "go", "rust"}:
         result = _soft_break_statements(result)
     return result
 
 
-__all__ = ["normalize_code_content", "normalize_code_entities"]
+#: Basename only — UI chrome and fence meta never invent directories (Big Tech 2026).
+_CODE_FILENAME_MAX = 255
+
+
+def sanitize_code_filename(value: str | None) -> str | None:
+    """Return a safe basename for ``CodeBlock.filename``, or ``None`` when absent/unsafe."""
+    if value is None:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    # Path separators and Windows drives collapse to the final segment only.
+    text = text.replace("\\", "/").rsplit("/", maxsplit=1)[-1].strip()
+    if not text or text in {".", ".."}:
+        return None
+    if any(ord(char) < 32 for char in text):
+        return None
+    return text[:_CODE_FILENAME_MAX]
+
+
+def parse_fence_info(meta: str) -> tuple[str, str | None]:
+    """Split a GFM fence info string into ``(language, filename)``.
+
+    Accepts ``python``, ``python:app.py``, ``python app.py``. A lone ``app.py``
+    (no language token) becomes language ``text`` + that basename.
+    """
+    raw = meta.strip()
+    if not raw:
+        return "text", None
+    if ":" in raw:
+        lang_part, _, file_part = raw.partition(":")
+    else:
+        pieces = raw.split(None, 1)
+        lang_part = pieces[0]
+        file_part = pieces[1] if len(pieces) > 1 else ""
+    language = (lang_part.strip() or "text")[:40]
+    if not re.fullmatch(r"[\w+-]+", language):
+        return "text", sanitize_code_filename(raw)
+    filename = sanitize_code_filename(file_part) if file_part.strip() else None
+    return language, filename
+
+
+__all__ = [
+    "normalize_code_content",
+    "normalize_code_entities",
+    "parse_fence_info",
+    "sanitize_code_filename",
+]

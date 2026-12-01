@@ -267,7 +267,19 @@ FormatterGenerationPath = Literal["schema_first", "legacy_markdown"]
 # Provider/timeout failures are deliberately absent: ``palatium_agent_errors_total``
 # already owns them, and counting a transport failure as a schema failure would put
 # a non-schema event in the denominator (050).
-FormatterSchemaOutcome = Literal["valid", "invalid", "incomplete", "empty_blocks", "unsupported", "refusal", "fallback"]
+FormatterSchemaOutcome = Literal[
+    "valid",
+    "invalid",
+    "incomplete",
+    "empty_blocks",
+    "unsupported",
+    "refusal",
+    "fallback",
+    # A phatic turn deliberately answered as plain text: no typed contract was
+    # requested, so it carries no schema verdict and stays out of the ratio (040).
+    "social_plaintext",
+]
+
 
 # Why one streamed ``blocks[]`` element never became a typed ``block_delta``.
 #   unparsable — the closed element is not JSON at all (scanner/protocol defect).

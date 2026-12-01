@@ -155,7 +155,8 @@ def _render_code(docx: Any, block: object) -> bool:
     if not isinstance(block, CodeBlock):
         return False
     paragraph = docx.add_paragraph()
-    _append_lines(paragraph, f"[{block.language}]\n{block.content}", mono=True, size=9)
+    label = f"{block.filename} ({block.language})" if block.filename else block.language
+    _append_lines(paragraph, f"[{label}]\n{block.content}", mono=True, size=9)
     return True
 
 

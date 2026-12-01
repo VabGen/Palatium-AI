@@ -1,10 +1,28 @@
-import { memo, useMemo, type ReactNode } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { TokenIcon } from '../icons/TokenIcon';
-import { IconLightbulb } from '../icons/kimiStroke';
+import { KimiActionIcon } from '../icons/kimiActionIcons';
+import { IconCheck, IconLightbulb } from '../icons/kimiStroke';
 import { iconForStepStatus, iconForTone } from '../icons/semanticIcons';
 import { InlineMarkdown, stripResolvableCites } from './InlineMarkdown';
+import { IconButton } from './ui/IconButton';
 import { WidgetEmbed } from './WidgetEmbed';
 import { t } from '../i18n';
+import {
+  codeLineCount,
+  hiddenCodeLineCount,
+  highlightCode,
+  visibleCodeContent,
+} from '../lib/codeHighlight';
+import { buildPreviewSrcDoc } from '../lib/codePreview';
 import { isRecommendationChrome } from '../lib/recommendations';
 import { changedBlockIndices } from '../lib/revision';
 import { plainInline } from '../lib/streamA11y';
@@ -43,7 +61,14 @@ type BlockRendererProps = {
 
 type DocSegment =
   | { kind: 'single'; index: number }
+  | { kind: 'code_tabs'; indices: readonly number[] }
   | { kind: 'recommendations'; headingIndex: number; bodyIndices: readonly number[] };
+
+function namedCodeFilename(block: ContentBlock | undefined): string | null {
+  if (!block || block.type !== 'code') return null;
+  const name = block.filename?.trim();
+  return name ? name : null;
+}
 
 function segmentDocumentBlocks(blocks: readonly ContentBlock[]): DocSegment[] {
   const segments: DocSegment[] = [];
@@ -59,6 +84,21 @@ function segmentDocumentBlocks(blocks: readonly ContentBlock[]): DocSegment[] {
         index += 1;
       }
       segments.push({ kind: 'recommendations', headingIndex, bodyIndices });
+      continue;
+    }
+    // Consecutive named files → one tabbed Smart Code Block (Cursor / chatcn 2026).
+    if (namedCodeFilename(block)) {
+      const indices: number[] = [index];
+      index += 1;
+      while (namedCodeFilename(blocks[index])) {
+        indices.push(index);
+        index += 1;
+      }
+      if (indices.length >= 2) {
+        segments.push({ kind: 'code_tabs', indices });
+        continue;
+      }
+      segments.push({ kind: 'single', index: indices[0]! });
       continue;
     }
     segments.push({ kind: 'single', index });
@@ -97,6 +137,19 @@ export const BlockRenderer = memo(({ document, revision }: BlockRendererProps) =
             return (
               <div key={`${block.type}-${segment.index}`}>
                 {wrapChanged(segment.index, <BlockView block={block} sourceRefs={sourceRefs} />)}
+              </div>
+            );
+          }
+          if (segment.kind === 'code_tabs') {
+            const codeBlocks = segment.indices
+              .map(i => document.blocks[i])
+              .filter((b): b is CodeBlock => b?.type === 'code');
+            if (codeBlocks.length === 0) return null;
+            const node = <CodeView blocks={codeBlocks} />;
+            const changedHere = segment.indices.some(i => changed.has(i));
+            return (
+              <div key={`code-tabs-${segment.indices[0]}`}>
+                {changedHere ? wrapChanged(segment.indices[0]!, node) : node}
               </div>
             );
           }
@@ -145,7 +198,7 @@ const BlockView = memo(({ block, sourceRefs }: { block: ContentBlock } & WithSou
     case 'callout':
       return <CalloutView block={block} sourceRefs={sourceRefs} />;
     case 'code':
-      return <CodeView block={block} />;
+      return <CodeView blocks={[block]} />;
     case 'formula':
       return <FormulaView block={block} />;
     case 'kv':
@@ -338,16 +391,204 @@ const CalloutView = memo(({ block, sourceRefs }: { block: CalloutBlock } & WithS
   );
 });
 
-const CodeView = memo(({ block }: { block: CodeBlock }) => (
-  <figure className="block-code">
-    <figcaption className="block-code__meta">
-      <span className="block-code__lang">{block.language}</span>
-    </figcaption>
-    <pre className="block-code__pre">
-      <code data-language={block.language}>{block.content}</code>
-    </pre>
-  </figure>
-));
+/**
+ * Smart Code Block (Big Tech 2026): pinned filename/language + Copy; optional
+ * file tabs; Code|Preview for HTML/CSS/SVG in an empty ``sandbox`` iframe
+ * (no scripts — Run/Python stays deferred behind HITL + sandbox runtime, 020);
+ * sugar-high; collapse past 24 lines; copy always ships full raw content.
+ */
+type CodeCopyState = 'idle' | 'copied' | 'failed';
+type CodeViewMode = 'code' | 'preview';
+
+const CODE_COPY_FEEDBACK_MS = 2000;
+
+const CodeView = memo(({ blocks }: { blocks: readonly CodeBlock[] }) => {
+  const bodyId = useId();
+  const [active, setActive] = useState(0);
+  const [viewMode, setViewMode] = useState<CodeViewMode>('code');
+  const [copyState, setCopyState] = useState<CodeCopyState>('idle');
+  const [expanded, setExpanded] = useState(false);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
+    },
+    []
+  );
+
+  const safeActive = Math.min(active, Math.max(blocks.length - 1, 0));
+  const block = blocks[safeActive] ?? null;
+  const language = block?.language.trim() ?? '';
+  const filename = block?.filename?.trim() || '';
+  const content = block?.content ?? '';
+  const lineCount = codeLineCount(content);
+  const hiddenLines = hiddenCodeLineCount(content);
+  const needsCollapse = hiddenLines > 0;
+  const displayContent = visibleCodeContent(content, expanded || !needsCollapse);
+  const highlightedHtml = useMemo(
+    () => (block ? highlightCode(displayContent, language || 'text') : ''),
+    [block, displayContent, language]
+  );
+  const previewSrcDoc = useMemo(() => buildPreviewSrcDoc(blocks, safeActive), [blocks, safeActive]);
+  const canPreview = previewSrcDoc !== null;
+  const showingPreview = viewMode === 'preview' && previewSrcDoc !== null;
+
+  const regionLabel = filename
+    ? t('a11y.codeFile', { filename, language: language || 'text', lines: lineCount })
+    : language
+      ? t('a11y.code', { language, lines: lineCount })
+      : t('a11y.codeNoLanguage', { lines: lineCount });
+
+  const copyLabel =
+    copyState === 'copied'
+      ? t('action.copied')
+      : copyState === 'failed'
+        ? t('code.copyFailed')
+        : t('code.copy');
+
+  const announceCopy = useCallback((next: Exclude<CodeCopyState, 'idle'>) => {
+    setCopyState(next);
+    if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
+    resetTimerRef.current = setTimeout(() => setCopyState('idle'), CODE_COPY_FEEDBACK_MS);
+  }, []);
+
+  const onCopy = useCallback(() => {
+    if (!block) return;
+    const write = navigator.clipboard?.writeText?.(block.content);
+    if (!write) {
+      announceCopy('failed');
+      return;
+    }
+    void write.then(
+      () => announceCopy('copied'),
+      () => announceCopy('failed')
+    );
+  }, [announceCopy, block]);
+
+  const onSelectTab = useCallback((index: number) => {
+    setActive(index);
+    setExpanded(false);
+    setCopyState('idle');
+    setViewMode('code');
+  }, []);
+
+  if (!block) return null;
+
+  const showTabs = blocks.length > 1;
+
+  return (
+    <figure className="block-code">
+      {showTabs ? (
+        <div className="block-code__tabs" role="tablist" aria-label={t('code.files')}>
+          {blocks.map((file, index) => {
+            const tabName = file.filename?.trim() || file.language.trim() || 'text';
+            const selected = index === safeActive;
+            return (
+              <button
+                key={`${tabName}-${index}`}
+                type="button"
+                role="tab"
+                id={`${bodyId}-tab-${index}`}
+                className={selected ? 'block-code__tab is-active' : 'block-code__tab'}
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => onSelectTab(index)}
+              >
+                {tabName}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      <figcaption className="block-code__meta">
+        <span
+          className={filename ? 'block-code__lang' : 'block-code__lang block-code__lang--token'}
+        >
+          {filename || language || 'text'}
+        </span>
+        {filename && language ? <span className="block-code__lang-sub">{language}</span> : null}
+        {canPreview ? (
+          <div className="block-code__mode" role="group" aria-label={t('code.viewPreview')}>
+            <button
+              type="button"
+              className={showingPreview ? 'block-code__mode-btn' : 'block-code__mode-btn is-active'}
+              aria-pressed={!showingPreview}
+              onClick={() => setViewMode('code')}
+            >
+              {t('code.viewCode')}
+            </button>
+            <button
+              type="button"
+              className={showingPreview ? 'block-code__mode-btn is-active' : 'block-code__mode-btn'}
+              aria-pressed={showingPreview}
+              onClick={() => setViewMode('preview')}
+            >
+              {t('code.viewPreview')}
+            </button>
+          </div>
+        ) : null}
+        <IconButton
+          size="sm"
+          className="block-code__copy"
+          aria-label={copyLabel}
+          title={copyLabel}
+          onClick={onCopy}
+        >
+          {copyState === 'copied' ? (
+            <IconCheck size={14} aria-hidden />
+          ) : (
+            <KimiActionIcon name="copy" size={14} />
+          )}
+        </IconButton>
+      </figcaption>
+      {showingPreview ? (
+        <iframe
+          className="block-code__preview"
+          title={t('code.previewFrame')}
+          sandbox=""
+          referrerPolicy="no-referrer"
+          srcDoc={previewSrcDoc}
+        />
+      ) : (
+        <pre
+          id={bodyId}
+          className="block-code__pre"
+          tabIndex={0}
+          dir="ltr"
+          role={showTabs ? 'tabpanel' : undefined}
+          aria-labelledby={showTabs ? `${bodyId}-tab-${safeActive}` : undefined}
+          aria-label={regionLabel}
+        >
+          <code
+            className="block-code__source"
+            data-language={block.language}
+            // eslint-disable-next-line @eslint-react/dom-no-dangerously-set-innerhtml -- sugar-high escapes; plaintext fallback; covered by code-highlight.test.ts
+            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+          />
+        </pre>
+      )}
+      {!showingPreview && needsCollapse ? (
+        <button
+          type="button"
+          className="block-code__more"
+          aria-expanded={expanded}
+          aria-controls={bodyId}
+          onClick={() => setExpanded(current => !current)}
+        >
+          {expanded ? t('code.showLess') : t('code.showMore', { count: hiddenLines })}
+        </button>
+      ) : null}
+      <span className="sr-only" aria-live="polite">
+        {copyState === 'copied'
+          ? t('action.copied')
+          : copyState === 'failed'
+            ? t('code.copyFailed')
+            : ''}
+      </span>
+    </figure>
+  );
+});
 
 const FormulaView = memo(({ block }: { block: FormulaBlock }) => (
   <div className="block-formula" title="LaTeX">

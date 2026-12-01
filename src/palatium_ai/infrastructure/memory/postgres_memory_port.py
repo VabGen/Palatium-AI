@@ -34,6 +34,7 @@ from palatium_ai.domain.memory.types import (
 from palatium_ai.domain.policies.retention import DEFAULT_RETENTION_WINDOWS, RetentionPolicy, RetentionWindows
 from palatium_ai.infrastructure.database.models.memory_entry import MemoryEntryORM
 from palatium_ai.infrastructure.database.rls import set_rls_user_scope
+from palatium_ai.infrastructure.memory.query_embedding_cache import QueryEmbeddingCache
 from palatium_ai.infrastructure.memory.user_scope import resolve_user_id
 
 if TYPE_CHECKING:
@@ -188,6 +189,8 @@ class PostgresMemoryPort:
         self._hybrid_fusion: HybridFusion = hybrid_fusion
         self._rrf_k = rrf_k
         self._half_life_days = float(half_life_days)
+        # One embed per (user, question) per turn — the three namespaces share it (2026-11-30).
+        self._query_vectors = QueryEmbeddingCache()
 
     async def put(self, *, namespace: tuple[str, ...], key: str, value: dict[str, object]) -> None:
         """Upsert a memory item under namespace/key.
@@ -477,12 +480,19 @@ class PostgresMemoryPort:
             vector_hits: list[tuple[str, float, dict[str, object]]] = []
             if self._embeddings is not None:
                 try:
-                    vector_hits = await self._search_vector(
+                    vector = await self._query_vectors.vector_for(
                         user_id=user_id,
-                        namespace=ns,
                         query=cleaned,
-                        limit=safe_limit,
+                        embedder=self._embeddings,
                     )
+                    if vector is not None:
+                        vector_hits = await self._search_vector(
+                            user_id=user_id,
+                            namespace=ns,
+                            query=cleaned,
+                            limit=safe_limit,
+                            vector=vector,
+                        )
                 except Exception as exc:  # noqa: BLE001  # optional vector recall degrades to lexical search
                     logger.warning(
                         "memory.search.embedding_failed",
@@ -826,14 +836,17 @@ class PostgresMemoryPort:
         namespace: str,
         query: str,
         limit: int,
+        vector: list[float] | None = None,
     ) -> list[tuple[str, float, dict[str, object]]]:
         if self._embeddings is None:
             msg = "vector search requires embeddings client"
             raise RuntimeError(msg)
-        vectors = await self._embeddings.embed([query])
-        if not vectors:
-            return []
-        query_vec = vectors[0]
+        if vector is None:
+            vectors = await self._embeddings.embed([query])
+            if not vectors:
+                return []
+            vector = vectors[0]
+        query_vec = vector
         assert_vector_dim(schema="memory", vector_len=len(query_vec))
         distance = MemoryEntryORM.embedding.cosine_distance(query_vec)
         similarity = (1.0 - distance).label("similarity")

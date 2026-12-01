@@ -17,6 +17,7 @@ import re
 
 from dataclasses import dataclass, field
 
+from palatium_ai.domain.content.code_text import parse_fence_info
 from palatium_ai.domain.content.content_document import (
     CodeBlock,
     ContentBlock,
@@ -34,7 +35,8 @@ _BULLET_EMPHASIS_MD = re.compile(r"^\s*[-*•]\s+\*\*(.+?)\*\*\s*[:—–-]?\s*(
 _BULLET_PLAIN = re.compile(r"^\s*[-*•]\s+(.+)$")
 _MARKDOWN_BOLD = re.compile(r"\*\*(.+?)\*\*")
 _ATX_HEADING = re.compile(r"^\s*(#{1,3})\s+(.+?)\s*#*\s*$")
-_FENCE_OPEN = re.compile(r"^\s*```([\w+-]*)\s*$")
+#: GFM info string (language and optional filename) — not only ``[\w+-]*``.
+_FENCE_OPEN = re.compile(r"^\s*```(?P<meta>[^\n`]*)\s*$")
 _DEFAULT_PARAGRAPH_MAX = 8_000
 _LIST_ITEM_TEXT_MAX = 2_000
 
@@ -87,6 +89,7 @@ class _ParseState:
     list_trailing: list[str] = field(default_factory=list)
     in_fence: bool = False
     fence_lang: str = "text"
+    fence_filename: str | None = None
     fence_lines: list[str] = field(default_factory=list)
 
     def flush_paras(self, *, max_chars: int) -> None:
@@ -132,9 +135,17 @@ class _ParseState:
         content = "\n".join(self.fence_lines).strip()
         if content:
             lang = (self.fence_lang or "text")[:40] or "text"
-            self.blocks.append(CodeBlock(type="code", language=lang, content=content[:50_000]))
+            self.blocks.append(
+                CodeBlock(
+                    type="code",
+                    language=lang,
+                    content=content[:50_000],
+                    filename=self.fence_filename,
+                )
+            )
         self.in_fence = False
         self.fence_lang = "text"
+        self.fence_filename = None
         self.fence_lines = []
 
     def flush_open(self, *, max_chars: int) -> None:
@@ -210,7 +221,9 @@ def _try_open_fence(state: _ParseState, raw: str, *, max_chars: int) -> bool:
         return False
     state.flush_open(max_chars=max_chars)
     state.in_fence = True
-    state.fence_lang = (fence.group(1) or "text").strip() or "text"
+    language, filename = parse_fence_info(fence.group("meta") or "")
+    state.fence_lang = language
+    state.fence_filename = filename
     state.fence_lines = []
     return True
 

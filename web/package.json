@@ -42,6 +42,7 @@
     "react-hot-toast": "^2.6.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "sugar-high": "^2.7.0",
     "thinking-orbs": "0.3.2"
   },
   "devDependencies": {

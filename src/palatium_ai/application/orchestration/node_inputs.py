@@ -69,6 +69,17 @@ def build_context_weaver_input(
     )
 
 
+def _ask_operates_on_dialog(state: AgentGraphState) -> bool:
+    """True when the Contextualizer read the ask as being about prior dialog content.
+
+    This is the model's own semantic verdict on the *raw* ask (``refers_to_prior``), not a
+    phrase list: the axis is already the routing contract, and Code never inspects words.
+    """
+    contextualization = state.get("contextualization")
+    output = contextualization.output if contextualization is not None else None
+    return bool(output is not None and output.refers_to_prior)
+
+
 def build_researcher_input(
     snapshot: OrchestrationSnapshot,
     state: AgentGraphState,
@@ -78,11 +89,24 @@ def build_researcher_input(
     When Continuity withholds trust on prior, drop the dialog window too: assistant
     turns about an earlier file otherwise become false evidence for a self-contained
     paste-in-ask (055). Identity/prefs still arrive via ``memory_hints``.
+
+    One ask is excluded from that blindness: one *about the dialog itself* («сводка всей
+    истории»). Withholding the transcript there does not protect the turn — it removes the
+    only evidence and lets the worker describe a conversation nobody read (live 2026-11-30:
+    «это начало нашей беседы» over an 11-turn thread, I7). The trust axis keeps silencing
+    ``prior_context`` (a stale answer is not evidence); the window travels as conversation,
+    with roles preserved, because that *is* what the user pointed at.
     """
     routing = selectors.routing_intent(state)
     dialog = state.get("dialog_window")
+    dialog_withheld = False
     if routing is not None and not routing.trust_prior_for_workers:
-        dialog = None
+        if _ask_operates_on_dialog(state):
+            # The transcript is the evidence. If it is not in state at all (a protocol /
+            # eval path without the pre-graph read), the turn says so instead of inventing.
+            dialog_withheld = dialog is None
+        else:
+            dialog = None
     return ResearcherInput(
         task_id=snapshot.task_id,
         context_packet=snapshot.context_packet(
@@ -95,6 +119,7 @@ def build_researcher_input(
         revision_feedback=selectors.resolved_revision_feedback(state),
         # SB3: budgeted identity/task hints (not a dump — clip via state recall budget).
         dialog_window=dialog,
+        dialog_withheld=dialog_withheld,
         memory_hints=selectors.memory_hints(state),
     )
 

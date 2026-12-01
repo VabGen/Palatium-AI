@@ -125,6 +125,9 @@ class ContextualizerAgent(BaseAgent):
             task_kind=task_kind,
             requires_mcp=requires_mcp,
             candidate_capabilities=candidate_capabilities,
+            # Structural length only (055): short follow-ups after prior need Continuity
+            # even when Intent labeled the turn self-contained (social / compose).
+            user_text_chars=len((input.instruction or "").strip()),
         )
         if not gate.invoke_llm:
             output = ContextualizerOutput(

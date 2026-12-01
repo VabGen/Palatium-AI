@@ -1235,13 +1235,38 @@ LLM_VISION_MAX_IMAGES=4               # изображений на один cha
 
 ## 6. Проверка БД
 
+**Порт.** Compose публикует Postgres на хост как **`localhost:5434`**
+(`POSTGRES_PUBLISH_PORT`). Внутри сети контейнеров порт всегда `5432`. DBeaver /
+host-клиенты смотрят в **`:5434`**. Хостовый `:5432` — другой инстанс, не live API.
+
+**Три схемы — канон hybrid cortex (не ошибка):**
+
+| Схема | SoT | Смотреть | Не смотреть как SoT |
+|---|---|---|---|
+| `memory` | durable память ассистента | `entries`, `extract_jobs`, `ops` | — |
+| `knowledge` | RAG после HITL index/ingest | `documents`, `chunks` | — |
+| `palatium_ai` | приложение | `dialog_turns`, `sessions`, `attachments`, `message_feedback` | **`memory_items` (legacy, писателей нет)** |
+
 ```powershell
 # Список БД (postgres, langfuse, template0/1)
 docker compose exec postgres psql -U postgres -c "\l"
 
 # Схемы в основной БД
 docker compose exec postgres psql -U postgres -d postgres -c "\dn"
-# Ожидаем: public, palatium_ai, edms_assistant, knowledge, memory
+# Ожидаем на live compose: public, palatium_ai, knowledge, memory
+# (edms_assistant бывает на чужом хостовом :5432 — не ориентир)
+
+# Счётчики SoT (host → publish port)
+# entries / extract_jobs растут после ходов; knowledge пуст, пока никто не approve'нул index
+docker compose exec -T postgres psql -U postgres -d postgres -c @"
+SELECT 'memory.entries' AS t, count(*) FROM memory.entries
+UNION ALL SELECT 'memory.extract_jobs', count(*) FROM memory.extract_jobs
+UNION ALL SELECT 'knowledge.documents', count(*) FROM knowledge.documents
+UNION ALL SELECT 'knowledge.chunks', count(*) FROM knowledge.chunks
+UNION ALL SELECT 'palatium_ai.dialog_turns', count(*) FROM palatium_ai.dialog_turns
+UNION ALL SELECT 'palatium_ai.message_feedback', count(*) FROM palatium_ai.message_feedback
+UNION ALL SELECT 'palatium_ai.memory_items', count(*) FROM palatium_ai.memory_items;
+"@
 
 # Расширения
 docker compose exec postgres psql -U postgres -d postgres -c "\dx"
@@ -1258,6 +1283,11 @@ docker compose exec postgres psql -U postgres -c "CREATE DATABASE langfuse;"
 > Init-скрипт `deploy/postgres/init/01-create-databases.sql` выполняется
 > **только** при пустом `PGDATA`. Если том уже был — БД `langfuse` создаётся
 > вручную (команда выше). См. [`docker.md`](docker.md) §9.
+
+> **Knowledge пуст.** Строки в `knowledge.*` появляются только после HITL
+> `ingest_document` / attachment `mode=index` + approve. `mode=attach` (чат-вложение)
+> в knowledge **не** пишет. Векторный путь требует провайдера с dim=1536
+> (`KNOWLEDGE_EMBEDDING_PROVIDER`); qwen dim=4096 — только memory.
 
 ### 6.1. Изоляция БД LiteLLM (отдельная БД, не `POSTGRES_DB`)
 

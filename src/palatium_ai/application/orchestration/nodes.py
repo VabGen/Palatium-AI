@@ -99,9 +99,11 @@ from palatium_ai.domain.agents.formatter import FormatterInput
 from palatium_ai.domain.agents.intent import IntentClassifierInput
 from palatium_ai.domain.agents.messages import AgentInput, AgentOutput
 from palatium_ai.domain.agents.researcher import (
+    CLARIFICATION_DIALOG_WITHHELD,
     CLARIFICATION_SOURCE_REQUIRED,
     GROUNDING_REQUIRED_NO_EVIDENCE,
     ResearcherInput,
+    ResearcherTaskResult,
 )
 from palatium_ai.domain.attachments.context import AttachmentTurnContext, mime_kind
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
@@ -1334,6 +1336,37 @@ async def researcher_node(
     async def run() -> tuple[AgentGraphState, object]:
         snapshot = OrchestrationSnapshot.from_state(state)
         task_input = node_inputs.build_researcher_input(snapshot, state)
+        if task_input.dialog_withheld:
+            # I7: the ask is about the conversation and the transcript is not here. A model
+            # call would produce prose about a dialog nobody read — the live defect that
+            # replaced an 11-turn history with «это начало нашей беседы». The turn asks for
+            # the requisite instead, from catalog copy (no sentence authored at the node).
+            logger.warning(
+                "researcher.dialog_withheld",
+                task_id=state.get("task_id"),
+                thread_id=snapshot.thread_id,
+            )
+            withheld = ResearcherTaskResult(
+                task_id=task_input.task_id,
+                agent_role=agent.config.role,
+                status="partial",
+                confidence=0.0,
+                requires_review=True,
+                error="dialog transcript withheld: the ask operates on the conversation (I7)",
+                cannot_answer_without_source=True,
+            )
+            _record_worker_execution(withheld)
+            return (
+                cast(
+                    "AgentGraphState",
+                    {
+                        "execution": withheld,
+                        "requires_clarification": True,
+                        "clarification_reason": CLARIFICATION_DIALOG_WITHHELD,
+                    },
+                ),
+                withheld,
+            )
         agent_input = researcher_to_agent_input(
             task_input,
             trace_id=_trace_id(state),
@@ -1859,6 +1892,21 @@ async def _gate_meta_answer(
     verdict = MetaAnswerPolicy.evaluate(task_kind=task_kind, document=document)
     if not verdict.leaked:
         return result
+    if verdict.repair == "drop_title":
+        # The title is the typed contract's chrome, not the answer. The body is what
+        # the user already watched stream (2026-11-30): replace the model's answer with
+        # a 11-character template and the client rewrites what it just painted. Drop the
+        # title, keep the sentence — the same decision ``align_formatter_meta`` takes on
+        # every path, repeated here for the cached/deterministic documents that skip it.
+        logger.warning(
+            "formatter.meta_answer_title_dropped",
+            task_id=selectors.require_task_id(state),
+            task_kind=task_kind,
+            reason=verdict.reason,
+            title_len=len((document.title or "").strip()),
+        )
+        agent_metrics.record_node_execution("formatter", f"meta_answer:{verdict.reason}")
+        return result.model_copy(update={"output": document.model_copy(update={"title": None})})
     logger.warning(
         "formatter.meta_answer_blocked",
         task_id=selectors.require_task_id(state),
@@ -1866,6 +1914,9 @@ async def _gate_meta_answer(
         reason=verdict.reason,
     )
     agent_metrics.record_node_execution("formatter", f"meta_answer:{verdict.reason}")
+    # Measured before the template is painted: what matters is whether the body the gate
+    # is about to discard is the body the user already read (040).
+    _record_discarded_preview(state, document=document)
     from palatium_ai.application.orchestration import writer
 
     replacement = writer.render_social_greeting(state, profile=await _formatter_profile(state))
@@ -1879,6 +1930,29 @@ async def _gate_meta_answer(
         )
         return result
     return replacement
+
+
+def _record_discarded_preview(state: AgentGraphState, *, document: ContentDocument) -> None:
+    """Count the swap the user actually watches: preview painted A, ``result`` carries B.
+
+    The preview is the only thing the client has already rendered, so discarding an answer
+    it showed is a visible inconsistency, not an internal correction. Measured at the one
+    place that replaces an answer, without changing it (040): the alert says the model
+    leaked, this counter says whether the leak reached the screen.
+    """
+    from palatium_ai.application.services.turn_sse_bridge import get_turn_sse_bridge
+
+    bridge = get_turn_sse_bridge()
+    if bridge is None or not bridge.has_emitted_answer:
+        return
+    if not bridge.answer_already_painted(document.plain_text()):
+        return
+    agent_metrics.record_sse_answer_mismatch(surface="meta_answer_replaced")
+    logger.warning(
+        "formatter.meta_answer_preview_discarded",
+        task_id=selectors.require_task_id(state),
+        discarded_chars=len(document.plain_text()),
+    )
 
 
 def _meta_gate_inapplicable(state: AgentGraphState) -> str | None:

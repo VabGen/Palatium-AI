@@ -163,7 +163,8 @@ def _render_code(pdf: FPDF, font_name: str, block: object) -> bool:
     if not isinstance(block, CodeBlock):
         return False
     pdf.set_font(font_name, size=9)
-    _write(pdf, f"[{block.language}]\n{block.content}", line_height=5)
+    label = f"{block.filename} ({block.language})" if block.filename else block.language
+    _write(pdf, f"[{label}]\n{block.content}", line_height=5)
     pdf.set_font(font_name, size=12)
     pdf.ln(2)
     return True

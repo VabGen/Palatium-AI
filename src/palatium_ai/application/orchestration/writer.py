@@ -214,7 +214,7 @@ def render_social_greeting(
             locale=locale,
             user_text=user_text,
             profile=profile,
-            formality=selectors.resolved_address_formality(state),
+            formality=_social_formality(state, user_text=user_text),
             opening=_phatic_opening(state, locale=locale, user_text=user_text, profile=profile),
         )
     )
@@ -233,6 +233,26 @@ def render_social_greeting(
         requires_review=False,
         output=document,
     )
+
+
+def _social_formality(state: AgentGraphState, *, user_text: str) -> AddressFormality:
+    """Which register the template answers in — the user's, not a formal default.
+
+    2026-11-30 live: «привет» was answered «Здравствуйте! Я на связи.». ``TurnState``
+    records only *evidence* (second-person pronouns), and a greeting carries none, so
+    ``unset`` fell through to the catalog's ``*[formal]`` variant. A greeting that
+    mirrors the user is not a claim about them, so the turn's own wording is the nearest
+    evidence there is, and ``informal`` is the safe default when it proves nothing.
+
+    ``formal`` stays sticky when the turn state proved it: a user who wrote «вы» must
+    not be answered with «ты» just because one message happened to carry no pronoun.
+    """
+    from palatium_ai.domain.policies.address_formality import AddressFormalityPolicy
+
+    resolved = selectors.resolved_address_formality(state)
+    if resolved != "unset":
+        return resolved
+    return AddressFormalityPolicy.detect(user_text) or "informal"
 
 
 def _template_document(

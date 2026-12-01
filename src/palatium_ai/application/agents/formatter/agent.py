@@ -39,6 +39,7 @@ from palatium_ai.application.agents.formatter.parsing import (
     decode_formatter_input,
     formatter_attachment_stats,
     parse_formatter_document,
+    resolve_style_hint,
 )
 from palatium_ai.application.agents.formatter.partial_document import PartialDocumentScanner
 from palatium_ai.application.agents.formatter.prompts import (
@@ -737,6 +738,21 @@ class FormatterAgent(BaseAgent):
             shape=task_input.context_packet.response_shape,
             task_kind=task_input.context_packet.task_kind,
         )
+        if resolve_style_hint(task_input) == "social_reply":
+            # A spoken reply has no sections, tables or cards: the typed contract only
+            # invites the model to fill ``title``/``actions`` by habit — the actions are
+            # then dropped by ``gate_document_actions`` (``formatter.hitl.action_dropped``)
+            # and the title trips ``MetaAnswerPolicy`` into swapping the answer for a
+            # template (live 2026-11-30). Plain GFM text streams the same words the
+            # ``result`` event carries, which is what a greeting needs (040/I9: no
+            # structured output is produced, so no schema is bypassed).
+            agent_metrics.record_formatter_schema(path="schema_first", outcome="social_plaintext")
+            logger.info(
+                "formatter.schema_first.social_plaintext",
+                task_id=str(input.task_id),
+                task_kind=task_input.context_packet.task_kind,
+            )
+            return await self._run_legacy(input, task_input)
         if self._shape_precheck and recipe is not None:
             return await self._run_schema_first_prechecked(input, task_input, recipe=recipe)
         return await self._run_schema_first_streaming(input, task_input)

@@ -61,6 +61,25 @@ dialog: user: "составь план внедрения"; assistant: (answer a
 → continuation_kind=answer, refers_to_prior=true,
   rewritten_query="составь план внедрения"   (the unsatisfied ask, in the USER's voice)
 </example>
+<example>
+dialog: user stated their name; assistant answered; user: "покажи историю диалога"
+→ continuation_kind=answer, refers_to_prior=true,
+  rewritten_query="покажи историю диалога"
+  (the object is the transcript itself — not a new self-contained topic)
+</example>
+<example>
+dialog: assistant and user are mid shared spoken activity; user: "продолжай" / "дальше" / "твой ход"
+→ continuation_kind=answer, refers_to_prior=true,
+  rewritten_query="продолжи текущую совместную активность из диалога: сделай свой следующий шаг"
+  (elliptical continuation — not a new self-contained topic)
+</example>
+<example>
+dialog: shared turn-taking activity in progress; user sends a bare one-token reply that only fits as the next move
+→ continuation_kind=answer, refers_to_prior=true,
+  rewritten_query="следующий ход в текущей активности диалога: <token> — ответь своим ходом по правилам из prior"
+  (not an encyclopedia ask about the token)
+</example>
+
 
 # RULES
 Rules (continuation_kind = dependence on prior, NOT task type):
@@ -81,6 +100,15 @@ Rules (continuation_kind = dependence on prior, NOT task type):
   NEVER new_topic when the ask is about the prior assistant turn itself (why that
   wording/structure/label was used, what was meant, whether it matches the request) —
   that is answer with refers_to_prior=true.
+  NEVER new_topic when the ask's object is the conversation itself (show / summarize /
+  recount the dialog history, what we already discussed in this thread): that is
+  answer with refers_to_prior=true even when rewritten_query ≈ user_text — the
+  transcript is the evidence (live 2026-12-01: new_topic+!refers hid the window and
+  search_knowledge returned empty_corpus over a non-empty thread).
+  NEVER new_topic when this turn is an elliptical continuation of a shared activity
+  already in the dialog (bare one-token move, «продолжай», «дальше», «твой ход»):
+  that is answer with refers_to_prior=true — rewrite as continuing that activity, not
+  as a fact lookup about the token.
 - User pushback that the prior answer was the wrong topic / not what was asked
   (mismatch, "not that", "I did not ask for X"): continuation_kind=answer,
   refers_to_prior=true, but rewritten_query MUST restore the user's unsatisfied ask

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_va
 from pydantic.json_schema import SkipJsonSchema  # noqa: TC002 - pydantic evaluates model annotations at runtime
 
 from palatium_ai.domain.content.citations.models import CitationRef
-from palatium_ai.domain.content.code_text import normalize_code_content
+from palatium_ai.domain.content.code_text import normalize_code_content, sanitize_code_filename
 
 IconToken = Literal[
     "calendar",
@@ -191,6 +191,13 @@ class CodeBlock(BaseModel):
     type: Literal["code"] = "code"
     language: str = Field(default="text", min_length=1, max_length=40)
     content: str = Field(min_length=1, max_length=50_000)
+    #: Optional basename (``app.py``). Additive default — no ``schema_version`` bump.
+    filename: str | None = Field(default=None, max_length=255)
+
+    @field_validator("filename")
+    @classmethod
+    def _basename_only(cls, value: str | None) -> str | None:
+        return sanitize_code_filename(value)
 
     @field_validator("content")
     @classmethod

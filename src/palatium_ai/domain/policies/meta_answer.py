@@ -27,7 +27,7 @@ only risk refusing an honest stored-fact answer.
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Final, Literal
 
 from pydantic import BaseModel, Field
 
@@ -67,6 +67,13 @@ class MetaAnswerVerdict(BaseModel):
 
     leaked: bool
     reason: str = Field(min_length=1, max_length=64)
+    #: What the caller may do with a leak — the cheapest repair that still keeps the
+    #: user's answer. ``drop_title`` is the *chrome* case: a spoken reply composed under
+    #: the typed contract carries a document title the schema allows and the model adds
+    #: by habit. The title is not the answer, so discarding the whole body is the live
+    #: "streamed one answer, then swapped in a template" defect (2026-11-30). Every
+    #: other leak (structure, length) means the body itself is a report → ``replace``.
+    repair: Literal["none", "drop_title", "replace"] = "none"
 
 
 class MetaAnswerPolicy:
@@ -85,12 +92,20 @@ class MetaAnswerPolicy:
             # An empty body is already refused by the document contract (I1/I7);
             # reporting it as a meta leak here would name the wrong defect.
             return _verdict(reason="empty_document")
-        if (document.title or "").strip():
-            return _leaked("title_on_utterance")
-        for block in document.blocks:
-            if block.type in _CHROME_BLOCK_TYPES:
-                return _leaked(f"structure_on_utterance:{block.type}")
+        # Structure and length decide *what the body is*; the title only decides whether
+        # the chrome is cheap to remove. A report wearing a title must still be replaced
+        # (I20), while a spoken line wearing one keeps its words (2026-11-30).
+        chrome = next((block.type for block in document.blocks if block.type in _CHROME_BLOCK_TYPES), None)
         paragraphs = sum(1 for block in document.blocks if block.type == "paragraph")
+        body_is_report = (
+            chrome is not None or paragraphs > _MAX_PARAGRAPHS or len(document.plain_text(limit=_MAX_CHARS + 1)) > _MAX_CHARS
+        )
+        if (document.title or "").strip():
+            # The title is the first chrome the user sees, so it keeps naming the reason;
+            # the repair is what may differ.
+            return _leaked("title_on_utterance", repair="replace" if body_is_report else "drop_title")
+        if chrome is not None:
+            return _leaked(f"structure_on_utterance:{chrome}")
         if paragraphs > _MAX_PARAGRAPHS:
             return _leaked("too_many_paragraphs")
         if len(document.plain_text(limit=_MAX_CHARS + 1)) > _MAX_CHARS:
@@ -98,8 +113,8 @@ class MetaAnswerPolicy:
         return _verdict(reason="utterance")
 
 
-def _leaked(reason: str) -> MetaAnswerVerdict:
-    return MetaAnswerVerdict(leaked=True, reason=reason)
+def _leaked(reason: str, *, repair: Literal["drop_title", "replace"] = "replace") -> MetaAnswerVerdict:
+    return MetaAnswerVerdict(leaked=True, reason=reason, repair=repair)
 
 
 def _verdict(*, reason: str) -> MetaAnswerVerdict:

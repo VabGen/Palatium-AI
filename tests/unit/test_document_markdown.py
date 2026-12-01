@@ -169,7 +169,20 @@ def test_a_code_block_keeps_its_language_and_body() -> None:
     (parsed,) = _round_trip(CodeBlock(language="python", content="x = 1\ny = 2"))
 
     assert isinstance(parsed, CodeBlock)
-    assert (parsed.language, parsed.content) == ("python", "x = 1\ny = 2")
+    assert (parsed.language, parsed.content, parsed.filename) == ("python", "x = 1\ny = 2", None)
+
+
+def test_a_code_block_keeps_its_filename() -> None:
+    (parsed,) = _round_trip(
+        CodeBlock(language="python", content="x = 1\ny = 2", filename="demo.py")
+    )
+
+    assert isinstance(parsed, CodeBlock)
+    assert (parsed.language, parsed.content, parsed.filename) == (
+        "python",
+        "x = 1\ny = 2",
+        "demo.py",
+    )
 
 
 def test_a_formula_survives() -> None:

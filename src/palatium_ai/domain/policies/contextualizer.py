@@ -5,14 +5,17 @@
 Primary graph order (P0.1 latency): Intent → Contextualizer. Intent classifies the
 raw turn first; Contextualizer receives ``task_kind`` and only rewrites when the
 kind is prior-dependent (knowledge / tool / format / clarify). Social, capability,
-and compose (content generation) asks skip the LLM even with assistant prior —
-they are self-contained; Researcher still sees dialog for topic fill. Continuity
-still sees dialog.
+and compose (content generation) asks skip the LLM when they are self-contained.
+
+Exception (structural, not phrasing — 055): an *elliptical* follow-up — short user
+text after an assistant prior — is not self-contained. Continuity must see the dialog
+to bind the turn to the ongoing activity (live 2026-12-01: bare one-token moves and
+«продолжай» were pass-through ``new_topic`` and the assistant forgot the shared task).
+Length threshold = ``SUBSTANTIVE_USER_PAYLOAD_CHARS`` (same axis Continuity already
+uses for short-follow-up recovery). Does not inspect user phrasing.
 
 When ``task_kind`` is missing (tests / incomplete state), fail closed: invoke LLM
 if assistant prior exists so rewrite hints are not silently dropped.
-
-Does not inspect user phrasing.
 """
 
 from __future__ import annotations
@@ -21,7 +24,11 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.policies.types import CONTENT_GENERATION_CAPABILITY, TaskKind
+from palatium_ai.domain.policies.types import (
+    CONTENT_GENERATION_CAPABILITY,
+    SUBSTANTIVE_USER_PAYLOAD_CHARS,
+    TaskKind,
+)
 
 
 class ContextualizerGateDecision(BaseModel):
@@ -34,7 +41,7 @@ class ContextualizerGateDecision(BaseModel):
 
 
 class ContextualizerPolicy:
-    """Pure domain policy: prior + task_kind → Contextualizer LLM or pass-through."""
+    """Pure domain policy: prior + task_kind (+ optional length) → LLM or pass-through."""
 
     _PRIOR_DEPENDENT_KINDS: frozenset[str] = frozenset(
         {
@@ -54,6 +61,7 @@ class ContextualizerPolicy:
         task_kind: TaskKind | None,
         requires_mcp: bool,
         candidate_capabilities: Sequence[str] = (),
+        user_text_chars: int | None = None,
     ) -> ContextualizerGateDecision:
         """Return whether Contextualizer must call an LLM."""
         if not has_assistant_prior:
@@ -64,6 +72,11 @@ class ContextualizerPolicy:
 
         if task_kind is None:
             return ContextualizerGateDecision(invoke_llm=True, reason="unknown_task_kind")
+
+        # Structural elliptical gate: short text after prior is never "self-contained"
+        # regardless of Intent's spoken/compose label (055 — no phrase list).
+        if user_text_chars is not None and 0 < user_text_chars < SUBSTANTIVE_USER_PAYLOAD_CHARS:
+            return ContextualizerGateDecision(invoke_llm=True, reason="elliptical_follow_up")
 
         caps = {str(c).strip().lower() for c in candidate_capabilities if str(c).strip()}
         if CONTENT_GENERATION_CAPABILITY in caps:

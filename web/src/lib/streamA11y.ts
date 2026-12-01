@@ -130,6 +130,14 @@ export function describeBlock(block: ContentBlock): string | null {
     case 'code': {
       const lines = block.content.split('\n').length;
       const language = block.language.trim();
+      const filename = block.filename?.trim();
+      if (filename) {
+        return t('a11y.codeFile', {
+          filename,
+          language: language || 'text',
+          lines,
+        });
+      }
       return language ? t('a11y.code', { language, lines }) : t('a11y.codeNoLanguage', { lines });
     }
     case 'formula':

@@ -465,6 +465,15 @@ try:  # pragma: no cover - optional dependency
         "SSE replace/replace-pending frames that overwrite already-shown content.",
         ["contract"],
     )
+    # The answer the client ends up with is not the answer it watched stream: the
+    # social-turn "streamed one answer, then a template" defect (live 2026-11-30).
+    # Layout shift counts a repaint frame; this counts a final body that never matched
+    # what was painted — a different failure mode, so a different series (040).
+    _palatium_sse_answer_mismatch_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_sse_answer_mismatch_total",
+        "Turns whose final answer text was not what the SSE preview painted.",
+        ["surface"],
+    )
     _palatium_cache_hit_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_cache_hit_total",
         "Application cache hits by layer.",
@@ -899,6 +908,7 @@ except ImportError:  # pragma: no cover - fallback
     _palatium_sse_ttft_seconds = _NoopMetric()
     _palatium_sse_first_block_seconds = _NoopMetric()
     _palatium_sse_layout_shift_total = _NoopMetric()
+    _palatium_sse_answer_mismatch_total = _NoopMetric()
     _palatium_cache_hit_total = _NoopMetric()
     _palatium_cache_miss_total = _NoopMetric()
     _palatium_grounding_mode_total = _NoopMetric()
@@ -968,6 +978,7 @@ class AgentMetrics:
     _lint_findings: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _response_shapes: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _schema_outcomes: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _answer_mismatches: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _partial_blocks: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _locale_repairs: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _gap_line_missing: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
@@ -2249,6 +2260,22 @@ class AgentMetrics:
         """
         safe = (contract or "unknown").strip()[:32] or "unknown"
         _palatium_sse_layout_shift_total.labels(contract=safe).inc()
+
+    def record_sse_answer_mismatch(self, *, surface: str) -> None:
+        """Count a turn whose final text was not the text the preview painted.
+
+        The user watched one answer and ended with another — the ``title_on_utterance``
+        → template swap (live 2026-11-30). Not a repaint frame (that is layout shift):
+        here the final body itself disagrees with the preview. Alert on any increase.
+        """
+        safe = (surface or "unknown").strip()[:32] or "unknown"
+        _palatium_sse_answer_mismatch_total.labels(surface=safe).inc()
+        with self._lock:
+            self._answer_mismatches[safe] += 1
+
+    def sse_answer_mismatch_count(self, surface: str) -> int:
+        with self._lock:
+            return self._answer_mismatches[(surface or "unknown").strip()[:32] or "unknown"]
 
     def record_utf8_decode_failure(self, *, kind: str) -> None:
         """Bytes were replaced by U+FFFD: extracted text is lossy for this upload.

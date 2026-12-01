@@ -90,6 +90,8 @@ export type CodeBlock = {
   type: 'code';
   language: string;
   content: string;
+  /** Optional basename (``app.py``). Absent on legacy payloads. */
+  filename?: string | null;
 };
 
 export type FormulaBlock = {

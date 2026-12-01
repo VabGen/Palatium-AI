@@ -50,6 +50,9 @@ GROUNDING_REQUIRED_NO_EVIDENCE = "grounding_required_no_evidence"
 # in the formatter's locale map next to ``mcp_tool_error``, resolved like ``refusal_reason``,
 # never authored at the node (owner S1).
 CLARIFICATION_SOURCE_REQUIRED = "clarification_source_required"
+# The ask operates on the conversation itself, and no transcript reached the worker: the
+# turn owes the requisite, never a retelling of a dialog nobody read (I7, live 2026-11-30).
+CLARIFICATION_DIALOG_WITHHELD = "clarification_dialog_withheld"
 
 
 class ResearcherInput(BaseModel):
@@ -63,6 +66,11 @@ class ResearcherInput(BaseModel):
     mcp_tool_output_max_chars: int = Field(default=3000, ge=500, le=16_000)
     revision_feedback: str | None = Field(default=None, max_length=4_000)
     dialog_window: DialogTurnWindow | None = None
+    #: The ask operates on the conversation, but no transcript reached this worker. Set by
+    #: the builder from policy state, never by the model: with the window withheld the only
+    #: honest answer is a request for the requisite, and prose about the dialog would be a
+    #: claim nobody read (I7 — "empty" is a measurement, not an absence of input).
+    dialog_withheld: bool = False
     memory_hints: tuple[str, ...] = ()
 
 

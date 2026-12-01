@@ -160,6 +160,25 @@ def _strip_hitl_document_markup(document: ContentDocument) -> tuple[ContentDocum
     return clean_document(document)
 
 
+def _strip_social_reply_title(document: ContentDocument, task_input: FormatterInput) -> ContentDocument:
+    """Drop document chrome a spoken reply never needed (live 2026-11-30).
+
+    ``social_reply`` answers a *line*, so a ``title`` is the typed contract's residue, not
+    the user's answer. It used to be fatal: ``MetaAnswerPolicy`` saw the title, named the
+    document a report, and the gate replaced the already-streamed sentence with a
+    template. The title is removed here — the boundary every path passes through — so the
+    preview and the ``result`` event carry the same text (040).
+    """
+    if resolve_style_hint(task_input) != "social_reply" or not document.title:
+        return document
+    logger.warning(
+        "formatter.social_reply.title_dropped",
+        title_len=len(document.title.strip()),
+        surface="aligned",
+    )
+    return document.model_copy(update={"title": None})
+
+
 def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) -> ContentDocument:
     """Синхронизирует meta/locale с пайплайном (locale pin — source of truth)."""
     from palatium_ai.application.services.turn_link_allowlist import (
@@ -231,6 +250,14 @@ def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) 
         document = SectionLabelsPolicy.apply(document)
     # Nesting + TokenIcon chrome — global for every shape, after vocabulary scrub.
     document = PresentationIconPolicy.enrich(normalize_document_list_nesting(document))
+
+    # A spoken reply worn under the typed contract (``social_reply``) carries the
+    # schema's ``title`` because the model fills the required shape by habit. That
+    # title is what ``MetaAnswerPolicy`` tripped on, and the live defect (2026-11-30)
+    # was the repair: the already-streamed answer was replaced with a template. The
+    # body is the answer, the chrome is not — drop it here, on every path, so the
+    # stream and the ``result`` event carry the same text (040: no repaint on finish).
+    document = _strip_social_reply_title(document, task_input)
 
     confidence = clamp_confidence(document.meta.confidence)
     if task_input.requires_review:

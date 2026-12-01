@@ -46,7 +46,12 @@ def test_the_deny_list_is_explicit_and_every_reason_is_justified() -> None:
     """Запрет — короткий список с обоснованием, а не набор осей без объяснения."""
     deny = ExtractAdmissionPolicy.DENY_REASONS
 
-    assert set(deny) == {"use_memory_disabled", "no_user_text", "choice_payload"}
+    assert set(deny) == {
+        "use_memory_disabled",
+        "no_user_text",
+        "choice_payload",
+        "phatic_without_content",
+    }
     for reason, justification in deny.items():
         assert justification.strip(), f"у причины {reason} нет обоснования"
         assert len(reason) <= 64, "reason уходит в метку метрики и лог"
@@ -133,7 +138,7 @@ def test_every_reason_returned_is_in_the_declared_vocabulary() -> None:
 
     cases = (
         ("меня зовут геннадий", True),
-        ("спасибо", True),
+        ("спасибо", False),
         ("", False),
     )
     for text, expected_admit in cases:
@@ -147,3 +152,57 @@ def test_every_reason_returned_is_in_the_declared_vocabulary() -> None:
             assert decision.reason in admitted_reasons or decision.reason.startswith(prefixes), decision.reason
         else:
             assert decision.reason in ExtractAdmissionPolicy.DENY_REASONS, decision.reason
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "привет",
+        "Привет!",
+        "как у тебя дела?",
+        "как дела",
+        "спасибо!",
+        "добрый день",
+        "ок, спасибо",
+        "пока",
+        "🙂",
+        "hi, how are you?",
+    ),
+)
+def test_small_talk_does_not_buy_a_memory_extraction(text: str) -> None:
+    """Live 2026-11-30: every «привет» paid a MemoryKeeper call over the last window.
+
+    The deny names a structural fact — every word is greeting/thanks/politeness — not the
+    turn's topic, length or axes (055). An axis-based denial is what made the name turn
+    amnesic, and it is still absent: a fact-carrying social turn is admitted below.
+    """
+    decision = ExtractAdmissionPolicy.decide(
+        task_kind="social_conversation",
+        strategy="format_only",
+        user_text=text,
+    )
+
+    assert decision == ExtractAdmissionDecision(admit=False, reason="phatic_without_content")
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "привет, меня зовут геннадий",
+        "зови меня гена",
+        "привет! я работаю в Стройинвест",
+        "спасибо, дальше сам",
+        "мне 42 года",
+        "не согласен, срок другой",
+        "пиши по-русски",
+    ),
+)
+def test_one_piece_of_content_keeps_the_turn_admitted(text: str) -> None:
+    """The phatic deny is vocabulary, not a gate on social turns: one fact admits."""
+    decision = ExtractAdmissionPolicy.decide(
+        task_kind="social_conversation",
+        strategy="format_only",
+        user_text=text,
+    )
+
+    assert decision.admit is True, text

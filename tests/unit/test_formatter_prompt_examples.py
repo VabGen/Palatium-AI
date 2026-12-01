@@ -37,9 +37,10 @@ from palatium_ai.domain.mcp.models import ToolExecutionPlan
 #: 2026-11-26 social voice: the positive "answer, then stop" rule and three examples of
 #: different shapes (a closing help-offer question is the one shape a spoken turn never
 #: takes), plus the ``phatic_opening`` fact; measured schema 3889 / legacy 3695.
-#: Ceiling = measured + ~4 %.
-_SCHEMA_PROMPT_TOKEN_CEILING = 4044
-_LEGACY_PROMPT_TOKEN_CEILING = 3842
+#: 2026-12-01 Smart Code Block ``code.filename`` + one-language-per-block rule;
+#: measured schema 4164 / legacy 3870. Ceiling = measured + ~4 %.
+_SCHEMA_PROMPT_TOKEN_CEILING = 4330
+_LEGACY_PROMPT_TOKEN_CEILING = 4024
 #: Examples are illustrative, not the bulk of the instructions.
 _EXAMPLES_SHARE_CEILING = 0.30
 

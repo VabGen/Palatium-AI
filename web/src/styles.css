@@ -3869,11 +3869,25 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 /*
- * Code fence — Brand Book Typography (Geist Mono) + readable structure.
- * pre-wrap: even a provider one-liner wraps instead of a horizontal scrollbar.
+ * Smart Code Block (Big Tech 2026): pinned language + Copy; body scrolls inside
+ * the fence; sugar-high tokens via --sh-* (not Shiki — IIFE budget 084).
+ * pre-wrap: a provider one-liner wraps instead of a lone horizontal scrollbar.
+ * Code always reads LTR (dir on pre).
  */
 .block-code {
+  --sh-class: var(--kimi-blue-km, #1783ff);
+  --sh-identifier: var(--text);
+  --sh-sign: var(--kimi-labels-tertiary);
+  --sh-property: color-mix(in srgb, var(--accent) 80%, var(--text));
+  --sh-entity: color-mix(in srgb, #0a8f6a 70%, var(--accent));
+  --sh-jsxliterals: var(--accent);
+  --sh-string: color-mix(in srgb, #0a8f6a 78%, var(--text));
+  --sh-keyword: color-mix(in srgb, #c23b3b 72%, var(--text));
+  --sh-comment: var(--kimi-labels-tertiary);
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: min(70vh, 32rem);
   border-radius: 12px;
   background: var(--bg-code);
   border: 1px solid var(--stroke);
@@ -3881,30 +3895,140 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   color: var(--text);
 }
 
-.block-code__meta {
+.block-code__tabs {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 8px 12px;
+  flex-wrap: wrap;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 6px 8px 0;
   border-bottom: 1px solid var(--stroke);
   background: var(--kimi-fill-f1);
 }
 
+.block-code__tab {
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--kimi-labels-tertiary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.block-code__tab.is-active {
+  background: var(--bg-code);
+  color: var(--text);
+}
+
+.block-code__tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.block-code__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--stroke);
+  background: var(--kimi-fill-f1);
+}
+
+.block-code__tabs + .block-code__meta {
+  border-top: 0;
+}
+
 .block-code__lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
   letter-spacing: 0;
+  color: var(--kimi-labels-tertiary);
+}
+
+.block-code__lang--token {
+  text-transform: lowercase;
+}
+
+.block-code__lang-sub {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
   text-transform: lowercase;
   color: var(--kimi-labels-tertiary);
+  opacity: 0.85;
+}
+
+.block-code__mode {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--stroke) 55%, transparent);
+}
+
+.block-code__mode-btn {
+  margin: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kimi-labels-tertiary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.block-code__mode-btn.is-active {
+  background: var(--bg-code);
+  color: var(--text);
+}
+
+.block-code__mode-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.block-code__copy {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.block-code__mode + .block-code__copy {
+  margin-inline-start: 0;
+}
+
+.block-code__preview {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 12rem;
+  width: 100%;
+  border: 0;
+  background: var(--kimi-white, #fff);
 }
 
 .block-code__pre {
   margin: 0;
   padding: 12px 14px;
   overflow: auto;
-  max-height: min(70vh, 32rem);
+  flex: 1 1 auto;
+  min-height: 0;
   font-family: var(--font-mono);
   font-size: 0.8125rem;
   line-height: 1.55;
@@ -3914,10 +4038,46 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   tab-size: 2;
 }
 
-.block-code__pre > code {
+.block-code__pre:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.block-code__pre > code,
+.block-code__source {
   font: inherit;
   white-space: inherit;
   overflow-wrap: inherit;
+}
+
+.block-code .sh__line {
+  display: block;
+  min-height: 1.55em;
+}
+
+.block-code__more {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 0;
+  border-top: 1px solid var(--stroke);
+  background: var(--kimi-fill-f1);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+
+.block-code__more:hover {
+  color: var(--accent-hover, var(--accent));
+}
+
+.block-code__more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .block-formula {

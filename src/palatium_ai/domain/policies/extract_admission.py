@@ -23,6 +23,7 @@ structural fact about the turn — never its topic, length or phrasing (055):
 ``use_memory_disabled``                 isolation switch (W11): hide the durable write
 ``no_user_text``                        no user-authored words — no fact could be stated
 ``choice_payload``                      machine envelope of a card click, not a statement
+``phatic_without_content``              every word is greeting/thanks/politeness
 ======================================  ==============================================
 
 Everything else is admitted. ``profile_capture`` is no longer an exception to a denial:
@@ -50,6 +51,103 @@ from palatium_ai.domain.memory.profile_facts import ProfileSlot
 from palatium_ai.domain.policies.slot_answer import SlotAnswer, SlotAnswerPolicy
 from palatium_ai.domain.policies.types import TaskKind
 
+#: Tokens that carry no fact on their own: greetings, thanks, acknowledgements and the
+#: politeness that frames small talk. A *closed grammatical class*, like the pronouns in
+#: ``AddressFormalityPolicy`` — not topic vocabulary. A turn whose every token is here
+#: states nothing a later turn could recall, which is the structural fact D3 requires a
+#: denial to name. One content word («привет, я работаю в Стройинвест») leaves the class
+#: and the turn is admitted as before.
+_PHATIC_TOKENS: frozenset[str] = frozenset(
+    {
+        "привет",
+        "приветик",
+        "здравствуй",
+        "здравствуйте",
+        "доброе",
+        "добрый",
+        "доброй",
+        "день",
+        "утро",
+        "вечер",
+        "хай",
+        "салют",
+        "спасибо",
+        "спс",
+        "благодарю",
+        "пока",
+        "прощай",
+        "бывай",
+        "свидания",
+        "увидимся",
+        "как",
+        "дела",
+        "делишки",
+        "ты",
+        "вы",
+        "у",
+        "тебя",
+        "вас",
+        "что",
+        "нового",
+        "слышно",
+        "сам",
+        "сама",
+        "хорошо",
+        "отлично",
+        "супер",
+        "класс",
+        "ок",
+        "окей",
+        "ага",
+        "угу",
+        "да",
+        "нет",
+        "понял",
+        "поняла",
+        "понятно",
+        "ясно",
+        "пожалуйста",
+        "извини",
+        "извините",
+        "прости",
+        "простите",
+        "рад",
+        "рада",
+        "hi",
+        "hello",
+        "hey",
+        "thanks",
+        "thank",
+        "you",
+        "thx",
+        "bye",
+        "goodbye",
+        "good",
+        "morning",
+        "evening",
+        "day",
+        "how",
+        "are",
+        "is",
+        "it",
+        "going",
+        "whats",
+        "up",
+        "there",
+        "ok",
+        "okay",
+        "yeah",
+        "yes",
+        "no",
+        "please",
+        "sorry",
+    },
+)
+
+#: A phatic line is a line. Beyond this many words the user has said something with
+#: content (a directive, a correction, a fact without a profile slot) → admit.
+_MAX_PHATIC_TOKENS: Final = 6
+
 #: Explicit deny list (D3): reason → why this turn cannot carry a new fact.
 #:
 #: The table *is* the contract. A reason that is not here cannot deny a turn, so the
@@ -59,6 +157,7 @@ _DENY_REASONS: Mapping[str, str] = MappingProxyType(
         "use_memory_disabled": "isolation switch (W11): the user asked not to keep memory",
         "no_user_text": "the turn has no user-authored words, so no fact could be stated",
         "choice_payload": "user text is the machine envelope of a card click, not a statement",
+        "phatic_without_content": ("every word is a greeting, thanks or politeness: the turn states nothing recallable"),
     },
 )
 
@@ -202,6 +301,31 @@ class ExtractAdmissionPolicy:
     #: The deny table, exposed so callers/tests can read the contract instead of guessing it.
     DENY_REASONS: Final[Mapping[str, str]] = _DENY_REASONS
 
+    @staticmethod
+    def is_phatic_only(user_text: str) -> bool:
+        """True when the turn is small talk: every word is greeting/thanks/politeness.
+
+        Evidence, in the order it is read:
+
+        * the words are the user's own — an envelope or a fence is not a sentence;
+        * no digits: «42» alone may be a fact the extractor can use, and a number cannot be
+          ruled out by a vocabulary of greetings;
+        * every token belongs to the closed phatic class above, and there are at most
+          ``_MAX_PHATIC_TOKENS`` of them. One content word leaves the class.
+
+        A turn with no words at all («🙂», «!!!») is phatic: there is no proposition, so
+        nothing to extract. Punctuation never carries a fact.
+        """
+        from palatium_ai.domain.policies.locale import ReplyLocalePolicy
+
+        prose = ReplyLocalePolicy.strip_non_prose(user_text)
+        if contains_envelope_marker(prose) or any(char.isdigit() for char in prose):
+            return False
+        tokens = re.findall(r"[a-zа-яё]+", prose.casefold())
+        if len(tokens) > _MAX_PHATIC_TOKENS:
+            return False
+        return all(token in _PHATIC_TOKENS for token in tokens)
+
     @classmethod
     def profile_capture_signal(cls, user_text: str) -> ProfileSlot | None:
         """Profile slot the user explicitly stated in this turn, or ``None`` (SPEC-005 §11 п.1).
@@ -290,6 +414,10 @@ class ExtractAdmissionPolicy:
         slot = cls.profile_capture_signal(text)
         if slot is not None:
             return ExtractAdmissionDecision(admit=True, reason=f"{PROFILE_CAPTURE_REASON_PREFIX}{slot}")
+        # A stated slot is checked first (it may be phrased entirely in phatic words:
+        # «зови меня гена»), so a fact never loses to the small-talk deny.
+        if cls.is_phatic_only(text):
+            return ExtractAdmissionDecision(admit=False, reason="phatic_without_content")
         return ExtractAdmissionDecision(admit=True, reason="admitted")
 
 

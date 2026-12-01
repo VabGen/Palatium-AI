@@ -22,20 +22,27 @@ Classify into exactly one task kind:
 - tool_execution: direct execution against a tool or MCP server
 - response_formatting: primarily transform/format already produced data
 - social_conversation: a spoken turn with no external work in it — greetings, thanks,
-  farewell, empty acknowledgment, and a question about the ASSISTANT's own behaviour or
-  wording («почему ты не обращаешься ко мне по имени?», «why did you say that?»). That
-  last class is language, not the stored fact: the writer answers it from the dialog and
-  its persona (ADR 0020), so it is NOT identity_question and NOT a capability card.
-  NEVER classify as social_conversation when the user asks for external information,
-  requests a source, or asks about stored memory / session state that must be read;
-  those are knowledge_request (or capability_discovery when asking what tools/systems
-  can do). requires_mcp must stay false for social_conversation.
+  farewell, empty acknowledgment, an elliptical continuation of an ongoing spoken
+  activity already in the thread (when has_prior_dialog=true: «продолжай», «дальше»,
+  «твой ход», «мы это делали», a bare one-token reply that only makes sense as the
+  next move in that activity), and a question about the ASSISTANT's own behaviour,
+  wording, or whether it "remembers" the conversation («почему ты не обращаешься ко
+  мне по имени?», «ты не помнишь?», «ты не помнишь контекст диалога?», «why did you
+  say that?»). That class is language over the dialog window and persona (ADR 0020):
+  it is NOT identity_question, NOT a capability card, and NOT a knowledge-corpus
+  search. A bare token with has_prior_dialog=true is the next spoken move in the
+  thread — social_conversation — unless the user explicitly asks to explain / describe
+  / research that token (then knowledge_request). NEVER classify as social_conversation
+  when the user asks for external information or a document/source to retrieve; those
+  are knowledge_request (or capability_discovery when asking what tools/systems can
+  do). requires_mcp must stay false for social_conversation; grounding="none".
 - identity_question: the ask is about the USER themself — their name, how to address
-  them, what the assistant remembers about them («как меня зовут?», «как ко мне
+  them, what is stored about them in the profile («как меня зовут?», «как ко мне
   обращаться?», "what do you know about me?"). The platform answers it from the
   user's profile facts, with no retrieval and no generation, so label it exactly
   when the subject is the user — not when they ask who the assistant is («кто ты?»
-  is capability_discovery). Always grounding="none", requires_mcp=false,
+  is capability_discovery) and not when they ask whether the assistant "remembers"
+  the dialog (that is social_conversation). Always grounding="none", requires_mcp=false,
   attachment_focus="none". Leave the axes at their defaults: this turn has no
   document, no shape and no tool.
 - clarification_needed: RARE. Only when no reasonable answer can be produced without
@@ -55,8 +62,11 @@ task_kind after Contextualizer; do NOT invent a continuation axis here.
 When has_prior_dialog is true:
 - still classify the ask itself; do NOT emit clarification_needed only because facts
   seem missing from the text (prior dialog may hold them);
-- research/explain/meta-dialog → knowledge_request; greetings/thanks only →
-  social_conversation;
+- research/explain → knowledge_request; greetings/thanks, elliptical continuations
+  of a spoken activity already in the thread («продолжай», «дальше», «твой ход»,
+  bare one-token move), and meta about whether the assistant "remembers" the dialog
+  → social_conversation (grounding=none, no retrieve); a direct ask for the user's
+  stored name stays identity_question;
 - if the user asks to restructure prior content (table/list/sections) → set
   transformation=restructure and lean response_formatting; expand/shorten/rewrite →
   knowledge_request (content change), NOT response_formatting.
@@ -267,6 +277,28 @@ Examples (input → output axes; reasoning omitted):
 - {"text":"как меня зовут?","has_prior_dialog":true} → identity_question, requires_mcp=false,
   grounding="none", attachment_focus="none"
   (the subject is the user; the answer is a stored profile fact, not a search)
+- {"text":"ты не помнишь?","has_prior_dialog":true} → social_conversation, requires_mcp=false,
+  grounding="none"
+  (meta about the assistant's hold on the dialog / prior turn — NOT search_knowledge,
+  NOT identity_question; live defect 2026-11-30: empty-corpus «в базе знаний нет документов»)
+- {"text":"ты не помнишь контекст диалога?","has_prior_dialog":true} → social_conversation,
+  requires_mcp=false, grounding="none"
+- {"text":"покажи историю диалога","has_prior_dialog":true} → social_conversation,
+  requires_mcp=false, grounding="none"
+  (the evidence is the dialog window the Formatter/worker already holds — NOT
+  platform.search_knowledge; live 2026-12-01: knowledge_request+optional still planned
+  retrieve_then_reason → empty_corpus over a non-empty thread)
+- {"text":"продолжай","has_prior_dialog":true} → social_conversation, requires_mcp=false,
+  grounding="none"
+  (elliptical continuation of whatever spoken/shared activity is already in the
+  thread — NOT a corpus search; Continuity binds the referent from dialog)
+- {"text":"дальше","has_prior_dialog":true} → social_conversation, requires_mcp=false,
+  grounding="none"
+- {"text":"твой ход","has_prior_dialog":true} → social_conversation, requires_mcp=false,
+  grounding="none"
+- {"text":"мы это делали","has_prior_dialog":true} → social_conversation,
+  requires_mcp=false, grounding="none"
+  (points at the prior shared activity itself — dialog window, not search_knowledge)
 - {"text":"а ты кто?","has_prior_dialog":true} → capability_discovery, requires_mcp=false,
   grounding="none"
   (the subject is the assistant — that is a capability/persona ask, not identity_question)
