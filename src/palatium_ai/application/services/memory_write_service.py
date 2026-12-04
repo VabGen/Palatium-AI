@@ -115,14 +115,17 @@ class MemoryWriteService:
         slot: ProfileSlot,
         value: str,
         source: str = "profile_slot_capture",
+        trust: MemoryTrust = "verified",
     ) -> bool:
         """Store a slot the user stated in answer to the assistant's own question.
 
         Same gate path as every system write (scan → PII → put → audit); the difference is
         the payload: an explicit ``profile_slot``/``value`` pair the projection can read, and
-        ``trust=verified``. ADR 0008 §2 allows ``verified`` for ``origin=system`` only when it
-        is stamped deliberately — which is what this method is for. It is **not**
-        ``user_hitl``: no card approved the value, the user simply typed it.
+        ``trust=verified`` by default. Bare-name staging uses ``trust=inferred`` until the
+        user confirms «Тебя зовут X?» (ADR 0008). ADR 0008 §2 allows ``verified`` for
+        ``origin=system`` only when it is stamped deliberately — which is what this method
+        is for. It is **not** ``user_hitl``: no card approved the value, the user simply
+        typed it.
         """
         owner = (user_id or "").strip()
         normalized = " ".join((value or "").split())
@@ -141,8 +144,31 @@ class MemoryWriteService:
             scan_field="profile_slot_capture",
             profile_slot=slot,
             slot_value=normalized,
-            trust="verified",
+            trust=trust,
         )
+
+    async def clear_profile_slot(
+        self,
+        *,
+        user_id: str,
+        slot: ProfileSlot,
+        thread_id: str = "",
+    ) -> bool:
+        """Erase a previously stored profile slot (user denied a wrong asserted name).
+
+        Uses ``MemoryPort.forget`` under the user namespace — same key ``put_profile_slot``
+        wrote. No scan/PII gate: there is no new payload, only removal of a bad fact.
+        """
+        owner = (user_id or "").strip()
+        if not owner:
+            return False
+        forgotten = await self._memory.forget(
+            namespace=user_namespace(owner),
+            key=profile_entry_key(slot),
+        )
+        if forgotten:
+            logger.info("profile_slot.cleared", slot=slot, thread_id=(thread_id or "").strip() or "-")
+        return forgotten
 
 
 def _origin_for_system_source(source: str) -> MemoryOrigin:

@@ -76,15 +76,18 @@ def test_an_inferred_name_is_never_asserted() -> None:
     )
 
     assert "?" in reply, "an unverified name is a confirmation request"
-    assert "Тебя зовут" not in reply, "an inferred value must not become a claim about the user"
+    assert reply.endswith("?"), "hypothesis is a question, not «Вас зовут X.»"
+    assert not reply.rstrip().endswith("."), "an inferred value must not become a claim about the user"
     assert "Иванов И.И." in reply, "the user can still recognise and confirm it"
+    assert "Вас зовут" in reply
 
 
 def test_the_locale_chooses_the_language_not_the_fact() -> None:
     projection = _projection(_name_row("Геннадий"))
 
     assert render_identity_reply(projection, locale="en-US").startswith("Your name is")
-    assert render_identity_reply(projection, locale="ru-RU").startswith("Тебя зовут")
+    # SED default register is «вы» (P3b): unset → formal FTL variant.
+    assert render_identity_reply(projection, locale="ru-RU").startswith("Вас зовут")
 
 
 def test_an_unknown_locale_falls_back_by_script() -> None:

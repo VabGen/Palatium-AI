@@ -723,7 +723,7 @@ def _grade_tool_chain(case: AgentNCase, tools: Sequence[str]) -> list[str]:
         return []
     from typing import cast
 
-    from palatium_ai.domain.mcp.edms_eval_cases import EdmsEvalCase, EdmsToolName
+    from palatium_ai.domain.mcp.edms_eval_cases import EdmsToolName
 
     def _bare(name: str) -> str:
         text = name.strip()

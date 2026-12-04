@@ -252,7 +252,15 @@ def test_contract_path_places_notes_after_the_document() -> None:
     )
 
     origins = [message.origin for message in assembly.messages]
-    assert origins[:5] == ["persona", "memory_facts", "turn_state", "memory_notes", "user_typed"]
+    # Document + ADDRESS FORMALITY both use origin turn_state (P3b formal default).
+    assert origins[:6] == [
+        "persona",
+        "memory_facts",
+        "turn_state",
+        "turn_state",
+        "memory_notes",
+        "user_typed",
+    ]
 
 
 def test_turn_context_exposes_notes_to_the_wire() -> None:

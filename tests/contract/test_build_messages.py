@@ -99,6 +99,7 @@ def test_blocks_are_assembled_in_the_declared_order() -> None:
         ("system", "persona"),
         ("system", "memory_facts"),
         ("system", "turn_state"),
+        ("system", "turn_state"),  # ADDRESS FORMALITY (SED default formal on unset)
         ("system", "compaction"),
         ("user", "user_typed"),
         ("assistant", "history"),
@@ -117,7 +118,8 @@ def test_empty_profile_and_turn_state_add_no_blocks() -> None:
         token_budget=1_000,
     )
 
-    assert [message.origin for message in assembly.messages] == ["persona", "user_typed"]
+    # P3b: unset address_formality still emits ADDRESS FORMALITY (formal / «вы»).
+    assert [message.origin for message in assembly.messages] == ["persona", "turn_state", "user_typed"]
     assert assembly.compacted is False
 
 

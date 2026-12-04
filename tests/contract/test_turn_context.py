@@ -199,8 +199,8 @@ def test_the_register_is_state_in_both_outputs_and_never_a_user_word() -> None:
     assert assembly.messages[-1].content == _ASK
 
 
-def test_no_register_evidence_means_no_block_in_either_output() -> None:
-    """``unset`` — молчание: промпт не выдумывает форму за пользователя."""
+def test_no_register_evidence_means_sed_default_formal_block() -> None:
+    """P3b: ``unset`` → formal («вы») in the prompt — SED default, not silence / «ты»."""
     context = TurnContext(
         persona_text=_PERSONA_TEXT,
         user_text=_ASK,
@@ -210,5 +210,6 @@ def test_no_register_evidence_means_no_block_in_either_output() -> None:
     parts = context.to_prompt_parts(system_identity=_PERSONA_TEXT, user_content=_ASK)
     assembly = context.to_prompt_assembly(persona=_persona())
 
-    assert parts.address_formality_block == ""
-    assert all(ADDRESS_HEADER not in message.content for message in assembly.messages)
+    assert ADDRESS_HEADER in parts.address_formality_block
+    assert "form: formal" in parts.address_formality_block
+    assert any(ADDRESS_HEADER in message.content for message in assembly.messages)

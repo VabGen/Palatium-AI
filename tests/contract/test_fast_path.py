@@ -161,7 +161,9 @@ async def test_the_node_answers_from_the_profile_verbatim() -> None:
     assert "Геннадий" in text
     assert _PERSONA not in text
     assert "?" not in text, "a verified name is a statement"
-    assert len(port.get_calls) == 3, "one keyed read per slot, no search, no window"
+    from palatium_ai.domain.memory.profile_facts import PROFILE_SLOTS
+
+    assert len(port.get_calls) == len(PROFILE_SLOTS), "one keyed read per slot, no search, no window"
 
 
 @pytest.mark.asyncio()

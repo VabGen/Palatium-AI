@@ -9,13 +9,20 @@ evidence measure, FTL honesty markers. Targets live credibility for N3/N5/N8–N
 
 ## Closure
 **P4 is NOT closed.** Closing requires green live×5 for **N3, N5, N8, N9, N10**
-on this branch tip (or `integration/main-candidate` after merge). Offline
-fixtures/graders exist under P1; live gate for those cases is still an owner
-acceptance item.
+on this branch tip. Offline fixtures/graders exist under P1; the live gate for
+those cases is still an owner acceptance item. Additionally, the commit is not
+self-contained: `expand_repair.py`, `edms_eval_cases.py` and the
+`evidence_verifier.MISSING_COMPARE_SIDE` constant it imports were left
+uncommitted in the base worktree.
 
 ## Merge note
 `feature/agent-n-p1-p1c` still contains `fe0c3cc` in its history (history not
-rewritten). Integration merges P1 through `4c80f4d` then this branch separately.
+rewritten). Integration takes P1 through `4c80f4d` and does **not** merge this
+branch: its merge was reverted (`d0b670d`) after the candidate could not stay
+green without also importing an uncommitted ADR 0032 stack
+(`selectors.resolved_profile_name_hypothesis`, `EffectiveRoutingIntent.answer_source`,
+`continuity.py` +1156 lines, `ContextPacketFactory.from_state(answer_source=…)`).
+P4 lands when that stack is committed on its own head.
 
 ## Deferred on integration: `social_conversation` template exit
 
