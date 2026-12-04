@@ -78,7 +78,8 @@ class CassetteStore:
         if not isinstance(response, dict):
             msg = f"cassette entry {self._cursor - 1} missing response object"
             raise ValueError(msg)
-        usage_raw = response.get("usage") if isinstance(response.get("usage"), dict) else {}
+        usage_obj = response.get("usage")
+        usage_raw: dict[str, Any] = usage_obj if isinstance(usage_obj, dict) else {}
         usage = LLMUsage(
             prompt_tokens=int(usage_raw.get("prompt_tokens") or 0),
             completion_tokens=int(usage_raw.get("completion_tokens") or 0),

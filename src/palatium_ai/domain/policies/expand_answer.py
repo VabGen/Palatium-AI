@@ -625,10 +625,10 @@ class ExpandAnswerPolicy:
             return header
         # Blank line before the list so markdown_to_content_document opens a ListBlock.
         body = f"{header}\n\n{fragments}"
-        selected = "\n".join(cls.select_lines(file_body, ask=ask, limit=limit)).casefold()
+        ranked_slice = "\n".join(cls.select_lines(file_body, ask=ask, limit=limit)).casefold()
         # Calc binder only when the selected (ask-ranked) slice talks about rates —
         # not when we merely held a full fence that mentions % somewhere far below.
-        if "%" in selected or "0,1" in selected or "0.1" in selected:
+        if "%" in ranked_slice or "0,1" in ranked_slice or "0.1" in ranked_slice:
             calc = {
                 "ru": ("\n\nРасчёт: процент начисляется за каждый день просрочки; потолок ограничивает сумму неустойки."),
                 "en": ("\n\nCalc: the percent accrues each overdue day; the cap limits the total penalty."),

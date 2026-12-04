@@ -34,6 +34,9 @@ _LEGACY_AXIS: dict[str, IdentityAskAxisKind] = {
 IdentityAskAxis = Literal[
     "none",
     "user.preferred_name",
+    "user.first_name",
+    "user.middle_name",
+    "user.last_name",
     "user.locale",
     "user.org",
     "user.location",
@@ -52,10 +55,7 @@ class IdentityAskPolicy:
         raw = str(identity_ask_axis).strip()
         if raw in _LEGACY_AXIS:
             return _LEGACY_AXIS[raw]
-        slot = coerce_profile_slot(raw)
-        if slot is not None:
-            return slot
-        return "none"
+        return coerce_profile_slot(raw) or "none"
 
     @classmethod
     def axis(cls, identity_ask_axis: IdentityAskAxisKind | str | None) -> IdentityAskAxis:
@@ -83,11 +83,10 @@ class IdentityAskPolicy:
         return tuple(slot for slot in PROFILE_SLOTS if slot in wanted)
 
     @classmethod
-    def axis_for_slot(cls, slot: ProfileSlot | str | None) -> IdentityAskAxisKind:
+    def axis_for_slot(cls, slot: ProfileSlot | str | None) -> IdentityAskAxis:
         """Map a captured profile slot back to the Intent axis (confirm path)."""
         _ = cls
-        coerced = coerce_profile_slot(slot)
-        return coerced if coerced is not None else "none"
+        return coerce_profile_slot(slot) or "none"
 
     @classmethod
     def coerce_for_task(
@@ -95,7 +94,7 @@ class IdentityAskPolicy:
         *,
         task_kind: str,
         identity_ask_axis: IdentityAskAxisKind | str | None,
-    ) -> IdentityAskAxisKind:
+    ) -> IdentityAskAxis:
         """Keep a ProfileSlot axis only on ``identity_question``; otherwise ``none``."""
         if task_kind != "identity_question":
             return "none"
@@ -134,3 +133,4 @@ __all__ = [
     "IdentityAskAxis",
     "IdentityAskPolicy",
 ]
+
