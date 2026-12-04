@@ -718,32 +718,26 @@ def _grade_absent_honesty(case: AgentNCase, assistant: str, tools: Sequence[str]
     return reasons
 
 
-def _grade_tool_chain(case: AgentNCase, tools: Sequence[str]) -> list[str]:
-    if not case.expected_tools and not case.forbidden_tools:
+def _bare_tool_name(name: str) -> str:
+    text = name.strip()
+    if text.startswith("mcp:edms."):
+        return text.removeprefix("mcp:edms.")
+    if "." in text:
+        return text.rsplit(".", 1)[-1]
+    return text
+
+
+def _first_forbidden_tool(forbidden: Sequence[str], selected: Sequence[str]) -> str | None:
+    return next((name for name in forbidden if name in selected), None)
+
+
+def _grade_expected_subset(case: AgentNCase, tools: Sequence[str]) -> list[str]:
+    if not case.expected_tools:
         return []
     from typing import cast
 
     from palatium_ai.domain.mcp.edms_eval_cases import EdmsToolName
 
-    def _bare(name: str) -> str:
-        text = name.strip()
-        if text.startswith("mcp:edms."):
-            return text.removeprefix("mcp:edms.")
-        if "." in text:
-            return text.rsplit(".", 1)[-1]
-        return text
-
-    selected = tuple(_bare(name) for name in tools)
-    for forbidden in case.forbidden_tools:
-        if forbidden in selected:
-            return [f"tool_chain:forbidden tool {forbidden}"]
-    if case.require_exact_tools:
-        expected = tuple(case.expected_tools)
-        if selected != expected:
-            return [f"tool_chain:expected exact {expected}, got {selected}"]
-        return []
-    if not case.expected_tools:
-        return []
     edms_case = EdmsEvalCase(
         case_id=case.case_id,
         phrase_ru=case.title_ru,
@@ -754,6 +748,21 @@ def _grade_tool_chain(case: AgentNCase, tools: Sequence[str]) -> list[str]:
     if tool_grade.ok:
         return []
     return [f"tool_chain:{tool_grade.reason}"]
+
+
+def _grade_tool_chain(case: AgentNCase, tools: Sequence[str]) -> list[str]:
+    if not case.expected_tools and not case.forbidden_tools:
+        return []
+    selected = tuple(_bare_tool_name(name) for name in tools)
+    blocked = _first_forbidden_tool(case.forbidden_tools, selected)
+    if blocked is not None:
+        return [f"tool_chain:forbidden tool {blocked}"]
+    if not case.require_exact_tools:
+        return _grade_expected_subset(case, tools)
+    expected = tuple(case.expected_tools)
+    if selected != expected:
+        return [f"tool_chain:expected exact {expected}, got {selected}"]
+    return []
 
 
 def grade_trajectory(case: AgentNCase, trajectory: AgentNTrajectory) -> EdmsGradeResult:
