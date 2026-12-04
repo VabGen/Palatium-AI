@@ -73,6 +73,13 @@ repos:
         pass_filenames: false
         files: ^src/palatium_ai/.*\.py$
 
+      - id: check-env-secrets
+        name: tracked env secrets (I1.3 baseline — new findings only)
+        entry: uv run --no-project python scripts/check_env_secrets.py --baseline
+        language: system
+        pass_filenames: false
+        files: ^(env/.*|\.env.*|scripts/check_env_secrets\.py|scripts/check_env_secrets\.baseline\.json)$
+
       - id: lint-observability
         name: lint observability (no raw query in logs/metrics/OTel)
         entry: uv run --no-project python scripts/lint_observability.py
