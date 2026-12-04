@@ -6,9 +6,10 @@
 видит, пока блок не доедет до промпта: без этого поле состояния было бы записано и забыто, и
 ответы продолжали бы переключаться между формами в одном треде.
 
-Что здесь **не** делается: ``unset`` — молчание, а не строка «регистр не задан». Отсутствие
-свидетельства не должно читаться моделью как выбор по умолчанию; тогда она ведёт себя как
-раньше, и это честнее выдуманного «ты».
+P3b / SED: при ``unset`` (нет свидетельства пользователя) в промпт уходит **formal**
+(«вы») — продуктовый дефолт для ответов СЭД. Informal («ты») только после evidence
+пользователя (C4). ``TurnState`` по-прежнему хранит ``unset`` до первого evidence;
+блок лишь проецирует дефолт на писателя.
 """
 
 from __future__ import annotations
@@ -32,9 +33,11 @@ _INSTRUCTIONS: dict[str, tuple[str, str]] = {
 
 
 def render_address_formality(state: TurnState) -> Message | None:
-    """``system``-сообщение о регистре хода или ``None``, если свидетельства нет."""
+    """``system``-сообщение о регистре хода; ``unset`` → formal (SED default «вы»)."""
     formality: AddressFormality = state.address_formality
-    lines = _INSTRUCTIONS.get(formality)
+    # Product default for SED: polite «вы» until the user proves «ты».
+    effective: AddressFormality = "formal" if formality == "unset" else formality
+    lines = _INSTRUCTIONS.get(effective)
     if lines is None:
         return None
     return Message(role="system", origin="turn_state", content="\n".join((BLOCK_HEADER, *lines)))
