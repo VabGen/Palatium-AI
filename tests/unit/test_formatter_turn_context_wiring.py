@@ -147,7 +147,7 @@ def test_formatter_parts_carry_both_blocks_end_to_end() -> None:
 
 
 def test_the_registered_address_form_reaches_the_writer_only_when_known() -> None:
-    """C4: писатель видит регистр из состояния, а ``unset`` не превращается в «ты»."""
+    """C4/P3b: писатель видит регистр; ``unset`` → formal («вы»), не «ты» и не молчание."""
     state = _state(turn_state=_turn_state().with_address_formality("formal"))
     snapshot = OrchestrationSnapshot.from_state(state)  # type: ignore[arg-type]
     task_input = build_formatter_input(snapshot, state, profile_facts=_facts())  # type: ignore[arg-type]
@@ -159,7 +159,7 @@ def test_the_registered_address_form_reaches_the_writer_only_when_known() -> Non
     unset_snapshot = OrchestrationSnapshot.from_state(unset_state)  # type: ignore[arg-type]
     unset_input = build_formatter_input(unset_snapshot, unset_state, profile_facts=())  # type: ignore[arg-type]
     unset_parts = build_formatter_prompt_parts(unset_input, system_identity="SYS", user_content="ASK")
-    assert unset_parts.address_formality_block == ""
+    assert "form: formal" in unset_parts.address_formality_block
 
 
 @pytest.mark.asyncio()
@@ -175,7 +175,7 @@ async def test_the_turn_reads_the_profile_once_and_only_when_personalization_is_
     # Второй вызов вне контекста хода: персонализация выключена → хранилище не трогаем.
     with turn_recall_context(_recall_ctx(port)):
         assert await _formatter_profile_facts(_state(use_memory=False)) == ()  # type: ignore[arg-type]
-    assert len(port.get_calls) == 3
+    assert len(port.get_calls) == len(PROFILE_SLOTS)
 
 
 @pytest.mark.asyncio()

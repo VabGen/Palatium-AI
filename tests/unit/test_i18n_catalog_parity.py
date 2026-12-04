@@ -118,7 +118,10 @@ def test_register_selects_a_variant_and_unset_keeps_the_shipped_wording() -> Non
     assert catalog_template("ru", "budget_exhausted_greeting_named", formality="formal") == "Здравствуйте, {name}! Я на связи."
     assert catalog_template("ru", "social_continuation") == "Я на связи."
     assert catalog_template("ru", "identity_name_stated", formality="formal") == "Вас зовут {name}."
-    assert catalog_template("ru", "identity_name_stated") == "Тебя зовут {name}."
+    assert catalog_template("ru", "identity_name_stated", formality="informal") == "Тебя зовут {name}."
+    # P3b: unset / Fluent default → formal («вы»).
+    assert catalog_template("ru", "identity_name_stated") == "Вас зовут {name}."
+    assert catalog_template("ru", "address_preference_ack") == "Хорошо, {name}."
 
 
 @pytest.mark.parametrize("locale", DECLARED_LOCALES)
