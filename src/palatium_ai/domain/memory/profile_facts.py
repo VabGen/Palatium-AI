@@ -13,10 +13,11 @@ read-модель, из которой нельзя случайно прочи�
 
 Как проекция обходится без догадок:
 
-* ``slot`` (``user.preferred_name`` / ``user.locale`` / ``user.org``) читается только из
-  явного поля записи. Из текста слота не выводятся: «в договоре написано Иванов И.И.» —
-  это содержимое документа, а не имя пользователя, и угадывание здесь и есть дефект из
-  лога (ADR 0008 — потолок доверия по origin).
+* ``slot`` (``user.preferred_name`` / ``user.locale`` / ``user.org`` /
+  ``user.location``) читается только из явного поля записи. Из текста слота не
+  выводятся: «в договоре написано Иванов И.И.» — это содержимое документа, а не имя
+  пользователя, и угадывание здесь и есть дефект из лога (ADR 0008 — потолок
+  доверия по origin).
 * ``trust``/``origin`` — существующие закрытые оси (``domain/memory/types.py``), а не
   четыре новых ``source_type`` из черновика спеки.
 * Потолок ADR 0008 §2 применяется при чтении: запись ``origin=extract`` не может быть
@@ -44,9 +45,27 @@ from palatium_ai.domain.policies.hitl_markup import contains_hitl_markup
 
 #: Закрытый словарь профильных слотов. Новый слот — правка этого Literal и спеки, не строка
 #: на месте вызова.
-ProfileSlot = Literal["user.preferred_name", "user.locale", "user.org"]
+#: ``user.first_name`` / ``middle_name`` / ``last_name`` — SED ``/me`` identity parts (P2a);
+#: addressing still reads ``user.preferred_name`` (UX preference, not ACL).
+ProfileSlot = Literal[
+    "user.preferred_name",
+    "user.first_name",
+    "user.middle_name",
+    "user.last_name",
+    "user.locale",
+    "user.org",
+    "user.location",
+]
 
-PROFILE_SLOTS: tuple[ProfileSlot, ...] = ("user.preferred_name", "user.locale", "user.org")
+PROFILE_SLOTS: tuple[ProfileSlot, ...] = (
+    "user.preferred_name",
+    "user.first_name",
+    "user.middle_name",
+    "user.last_name",
+    "user.locale",
+    "user.org",
+    "user.location",
+)
 
 #: Поле записи, в котором лежит явно указанный слот (аддитивный ключ внутри существующего
 #: свободного JSON ``value`` — не новая схема хранения).
@@ -105,8 +124,8 @@ class ProfileFact(BaseModel):
     kind: MemoryType = "fact"
     #: Локализованная строка для блока KNOWN FACTS.
     text: str = Field(default="", max_length=4_000)
-    #: Нормализованное значение слота (имя, локаль, организация). Только из явного поля
-    #: записи: разбирать текст ради значения — догадка.
+    #: Нормализованное значение слота (имя, локаль, организация, локация). Только из
+    #: явного поля записи: разбирать текст ради значения — догадка.
     value: str = Field(default="", max_length=512)
     user_id: str = Field(min_length=1, max_length=128)
     thread_id: str | None = Field(default=None, max_length=128)
@@ -167,6 +186,28 @@ class ProfileProjection(BaseModel):
         return self.for_slot("user.preferred_name")
 
     @property
+    def first_name(self) -> str | None:
+        """SED /me given name (verified slot), or ``None``."""
+        fact = self.for_slot("user.first_name")
+        if fact is None or not fact.asserts_user_fact:
+            return None
+        return _safe_display_value(fact.value)
+
+    @property
+    def middle_name(self) -> str | None:
+        fact = self.for_slot("user.middle_name")
+        if fact is None or not fact.asserts_user_fact:
+            return None
+        return _safe_display_value(fact.value)
+
+    @property
+    def last_name(self) -> str | None:
+        fact = self.for_slot("user.last_name")
+        if fact is None or not fact.asserts_user_fact:
+            return None
+        return _safe_display_value(fact.value)
+
+    @property
     def usable_name(self) -> str | None:
         """Имя, которое можно утверждать: только verified и непустое значение."""
         fact = self.name_fact
@@ -191,6 +232,26 @@ class ProfileProjection(BaseModel):
     def org(self) -> str | None:
         fact = self.for_slot("user.org")
         return None if fact is None else _safe_display_value(fact.value)
+
+    @property
+    def location_fact(self) -> ProfileFact | None:
+        return self.for_slot("user.location")
+
+    @property
+    def usable_location(self) -> str | None:
+        """City/location that may be stated: verified and non-empty only."""
+        fact = self.location_fact
+        if fact is None or not fact.asserts_user_fact:
+            return None
+        return _safe_display_value(fact.value)
+
+    @property
+    def unverified_location(self) -> str | None:
+        """Location that may only be confirmed (inferred — never asserted)."""
+        fact = self.location_fact
+        if fact is None or fact.trust == "verified":
+            return None
+        return _safe_display_value(fact.value)
 
 
 def project_profile(

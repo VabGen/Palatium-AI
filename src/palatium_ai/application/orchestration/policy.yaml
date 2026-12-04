@@ -44,9 +44,15 @@ intents:
     # Two calls on purpose (ADR 0020): the classifier labels the turn, and the writer
     # composes the greeting / «как дела» / behaviour answer. The row used to allow one
     # call, so the writer was always over budget and a canned greeting was the only
-    # reachable answer. Social voice is *never* a template (alive 2026-12-01): when the
-    # call budget is crossed the turn exits honestly — same class as every other
-    # composed row — instead of painting «Я на связи.»
+    # reachable answer. The template fires only in ``budget_exhausted_writer``.
+    #
+    # INTEGRATION DECISION (main-candidate): P4 (fe0c3cc) flips this to honest_exit and
+    # calls social voice "never a template (alive 2026-12-01)", but that decision exists
+    # only in that commit — no golden case, no docs/slo.md entry — while the constitution
+    # (``_exhaustion_problems`` / ``test_the_four_phatic_rows_are_the_only_template_exits``)
+    # still fixes four rows as template exits. An unratified row edit may not land over a
+    # green invariant, so the base value stays here and the flip travels with P4 until it
+    # is closed by N-evals + golden case. See docs/AGENT_N_P4_STATUS.md.
     # R1 reserve (D9-2): three, so one Intent retry can land on the label. D10 filled
     # ``intent_retry``, so the third request is spent only when the failed call came back
     # fast enough for the projection to fit (``IntentRetryPolicy.decide``).
@@ -55,7 +61,7 @@ intents:
     # pipeline. The greeting is short, so the budget is the writer's p95 plus the label.
     # Measured cache-free (D10, 2026-11-26): 1571 + 350 = 1921 ms at p95.
     latency_budget_ms: 3000
-    budget_exhausted_writer: honest_exit
+    budget_exhausted_writer: deterministic
     max_tool_hops: 1
   identity_question:
     strategy: memory_lookup

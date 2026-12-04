@@ -31,6 +31,11 @@ CoverageUnit = Literal["page", "sheet", "paragraph", "section"]
 #: result that needs another look — the graph routes it to revision or clarification.
 WorkerStatus = Literal["success", "partial", "no_evidence", "needs_clarification", "failure"]
 
+#: Closed finding taxonomy — grounded sections and the researcher wire share this set.
+#: ``fact`` alone collapses ``document_analysis`` to a single «Факты» list (alive wave3).
+FindingKind = Literal["fact", "risk", "violation", "recommendation", "gap"]
+FINDING_KINDS: Final[frozenset[str]] = frozenset({"fact", "risk", "violation", "recommendation", "gap"})
+
 #: Statuses whose whole purpose is to say "I could not" — they owe *reasons* instead.
 _REFUSALS: frozenset[str] = frozenset({"no_evidence", "needs_clarification"})
 
@@ -76,7 +81,7 @@ class Finding(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     claim: str = Field(min_length=1)
-    kind: Literal["fact", "risk", "violation", "recommendation", "gap"]
+    kind: FindingKind
     evidence: tuple[Evidence, ...] = Field(min_length=1)
     legal_basis: str | None = None
     requirement_ids: tuple[str, ...] = ()
@@ -206,12 +211,14 @@ class WorkerResult(BaseModel):
 
 
 __all__ = [
+    "FINDING_KINDS",
     "TEMPLATE_CONFIDENCE",
     "Coverage",
     "CoverageUnit",
     "CoverageWeights",
     "Evidence",
     "Finding",
+    "FindingKind",
     "WorkerResult",
     "WorkerStatus",
     "answer_confidence",

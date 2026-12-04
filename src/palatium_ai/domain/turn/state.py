@@ -60,8 +60,9 @@ class TurnState(BaseModel):
     requirements: tuple[Requirement, ...] = ()
     #: Открытая HITL-карточка хода (``action_id``); ``None`` — карточки нет.
     pending_hitl: str | None = Field(default=None, min_length=1, max_length=128)
-    #: Открытый вопрос «какой из этих файлов?»: имена в порядке карточки. Живёт ровно
-    #: один следующий ход — ответ словами потребляется, иначе вопрос истекает (B2).
+    #: Открытый вопрос «какой из этих файлов?»: имена в порядке карточки. По умолчанию
+    #: живёт один следующий ход (B2). Если следующий текст всё ещё про файлы карточки,
+    #: expiry-политика может оставить вопрос и перевыпустить карточку (reoffer).
     pending_file_choice: PendingFileChoice | None = None
     locale: str = Field(default="ru-RU", min_length=2, max_length=16)
     #: Версия профиля пользователя, из которой собран блок KNOWN FACTS (SPEC-005).

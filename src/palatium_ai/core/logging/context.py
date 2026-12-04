@@ -17,6 +17,7 @@ from contextvars import ContextVar, Token
 
 trace_id_var: ContextVar[str | None] = ContextVar("trace_id", default=None)
 user_id_var: ContextVar[str | None] = ContextVar("user_id", default=None)
+org_id_var: ContextVar[str | None] = ContextVar("org_id", default=None)
 session_id_var: ContextVar[str | None] = ContextVar("session_id", default=None)
 turn_id_var: ContextVar[str | None] = ContextVar("turn_id", default=None)
 
@@ -46,6 +47,8 @@ def bind_turn_log_context(
 def bind_log_context(
     *,
     trace_id: str | None = None,
+    user_id: str | None = None,
+    org_id: str | None = None,
     session_id: str | None = None,
     turn_id: str | None = None,
 ) -> Iterator[None]:
@@ -58,6 +61,10 @@ def bind_log_context(
     tokens: list[tuple[ContextVar[str | None], Token[str | None]]] = []
     if trace_id is not None:
         tokens.append((trace_id_var, trace_id_var.set(trace_id)))
+    if user_id is not None:
+        tokens.append((user_id_var, user_id_var.set(user_id)))
+    if org_id is not None:
+        tokens.append((org_id_var, org_id_var.set(org_id)))
     if session_id is not None:
         tokens.append((session_id_var, session_id_var.set(session_id)))
     if turn_id is not None:

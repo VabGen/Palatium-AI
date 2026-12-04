@@ -76,6 +76,39 @@ GROUNDING_DEFAULT: GroundingMode = "optional"
 FileReferenceKind = Literal["none", "thread_file"]
 FILE_REFERENCE_DEFAULT: FileReferenceKind = "none"
 
+#: Which *world* supplies the answer (ADR 0032 / SPEC-008). Orthogonal to
+#: ``file_reference`` (storage re-read identity inside ``thread_attachments``),
+#: ``grounding`` (need retrieve?), and ``attachment_focus`` (keep this-turn fence?).
+#: Continuity+AnswerSourcePolicy own the value (W1+); Intent may hint later.
+#: Closed set (010): a new source is a contract change, not a prompt tweak.
+AnswerSource = Literal[
+    "none",
+    "thread_attachments",
+    "edms_corpus",
+    "knowledge_corpus",
+    "dialog_transcript",
+    "memory_facts",
+]
+ANSWER_SOURCE_DEFAULT: AnswerSource = "none"
+ANSWER_SOURCES: tuple[AnswerSource, ...] = cast(
+    "tuple[AnswerSource, ...]",
+    get_args(AnswerSource),
+)
+
+#: Which profile slot an ``identity_question`` asks for (I8). Intent owns the
+#: language axis (ADR 0020); the closed label is one ``ProfileSlot`` or ``none``.
+#: Compound / unlabeled asks are ``none`` → living writer path (never a canned
+#: «имя или место» menu). Legacy wire values ``name``/``location``/``name_and_location``
+#: are migrated in ``IdentityAskPolicy.normalize`` for checkpoints/logs.
+IdentityAskAxisKind = Literal[
+    "none",
+    "user.preferred_name",
+    "user.locale",
+    "user.org",
+    "user.location",
+]
+IDENTITY_ASK_AXIS_DEFAULT: IdentityAskAxisKind = "none"
+
 # Which attachments of the current turn the ask targets (Level 1 priority hierarchy).
 #   auto   — no explicit plurality; a general ask covers every eligible file;
 #   all    — the ask explicitly covers the whole set ("по всем документам");
@@ -84,6 +117,10 @@ FILE_REFERENCE_DEFAULT: FileReferenceKind = "none"
 # Closed set (010): a new value is a contract change, not a prompt tweak.
 AttachmentScope = Literal["auto", "all", "single"]
 ATTACHMENT_SCOPE_DEFAULT: AttachmentScope = "auto"
+ATTACHMENT_SCOPES: tuple[AttachmentScope, ...] = cast(
+    "tuple[AttachmentScope, ...]",
+    get_args(AttachmentScope),
+)
 
 # Modality filter for the ask ("что на картинке" vs "проанализируй договор").
 #   any      — no modality named; every selected scope is eligible;
@@ -374,8 +411,11 @@ COMPLETION_PROFILES: tuple[CompletionProfile, ...] = cast(
 COMPLETION_PROFILE_DEFAULT: CompletionProfile = "default"
 
 __all__ = [
+    "ANSWER_SOURCES",
+    "ANSWER_SOURCE_DEFAULT",
     "ATTACHMENT_FOCUS_DEFAULT",
     "ATTACHMENT_KIND_DEFAULT",
+    "ATTACHMENT_SCOPES",
     "ATTACHMENT_SCOPE_DEFAULT",
     "COMPLETION_PROFILES",
     "COMPLETION_PROFILE_DEFAULT",
@@ -384,6 +424,7 @@ __all__ = [
     "FILE_REFERENCE_DEFAULT",
     "FORMATTER_STYLE_HINTS",
     "GROUNDING_DEFAULT",
+    "IDENTITY_ASK_AXIS_DEFAULT",
     "LOW_RISK_ROUTE_STRATEGIES",
     "MEMORY_MUTATION_DEFAULT",
     "PRESENTATION_OWNER_DEFAULT",
@@ -393,6 +434,7 @@ __all__ = [
     "TRANSFORMATION_DEFAULT",
     "VERBATIM_EXTRACTION_CAPABILITY",
     "AgentRole",
+    "AnswerSource",
     "AttachmentFocus",
     "AttachmentKind",
     "AttachmentModality",
@@ -407,6 +449,7 @@ __all__ = [
     "FormatterSchemaOutcome",
     "FormatterStyleHint",
     "GroundingMode",
+    "IdentityAskAxisKind",
     "LocaleRepairOutcome",
     "MemoryMutationKind",
     "ModelTier",

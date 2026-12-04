@@ -42,6 +42,9 @@ QuoteVerdict = Literal["verbatim", "quote_not_found", "ambiguous_quote", "attach
 #: ``missing[]`` entry used when verification removed every finding from a success.
 MISSING_QUOTES_NOT_VERBATIM = "evidence_quotes_not_verbatim"
 
+#: Plural compare: at least one source body has no verbatim finding (outcome checklist).
+MISSING_COMPARE_SIDE = "evidence_missing_attachment_side"
+
 
 def normalize_for_match(text: str) -> str:
     """The one fixed normalisation for quote comparison (SPEC-001 §4).
@@ -173,6 +176,7 @@ def _bounded(coverage: Coverage) -> Coverage:
 
 
 __all__ = [
+    "MISSING_COMPARE_SIDE",
     "MISSING_QUOTES_NOT_VERBATIM",
     "QuoteCheck",
     "QuoteVerdict",

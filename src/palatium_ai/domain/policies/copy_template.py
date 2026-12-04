@@ -43,9 +43,40 @@ def matches_template(text: str, template: str) -> bool:
     return template_pattern(template).match(candidate) is not None
 
 
+def contains_template(text: str, template: str) -> bool:
+    """True when ``template`` appears as a sentence in ``text`` (prefix or embedded).
+
+    Slot answers must still recognise our shipped question when the writer prefixed a
+    short acknowledgement («Понял.») before the question — a pure prefix match missed
+    those and re-opened the ask loop.
+    """
+    candidate = " ".join((text or "").split())
+    if not candidate:
+        return False
+    collapsed = " ".join(template.split())
+    if not collapsed:
+        return False
+    if matches_template(candidate, template):
+        return True
+    # Unanchored: same placeholder rules, but the question may follow a short lead-in.
+    escaped = _PLACEHOLDER.sub(".+", re.escape(collapsed))
+    return re.search(rf"(?:^|[.!?]\s+){escaped}", candidate, re.IGNORECASE) is not None
+
+
 def matches_any_template(text: str, templates: tuple[str, ...]) -> bool:
     """True when ``text`` starts with at least one shipped template."""
     return any(matches_template(text, template) for template in templates if template.strip())
 
 
-__all__ = ["matches_any_template", "matches_template", "template_pattern"]
+def contains_any_template(text: str, templates: tuple[str, ...]) -> bool:
+    """True when at least one shipped template is present as a sentence in ``text``."""
+    return any(contains_template(text, template) for template in templates if template.strip())
+
+
+__all__ = [
+    "contains_any_template",
+    "contains_template",
+    "matches_any_template",
+    "matches_template",
+    "template_pattern",
+]

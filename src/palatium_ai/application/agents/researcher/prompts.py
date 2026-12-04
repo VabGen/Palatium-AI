@@ -44,9 +44,18 @@ Deliverable completeness (candidate_capabilities):
   reply, creative text, etc.). Do NOT replace it with a meta-description of what you
   would write ("here is a draft…", "текст составлен…", "preserving requisites…").
   An optional one-line framing may follow the body, never substitute for it.
-- "expand": previous_answer is the base. summary MUST substantially elaborate it
-  (more detail, explanation, examples). Do NOT return the prior text unchanged or
-  only re-sectioned / branded with icons — that is a failed expand.
+- "expand": previous_answer is context for what was already said — not the deliverable.
+  summary MUST ADD new explanation the prior answer lacked (why a number matters, how
+  a rate combines with its cap, what a deadline bounds). When attached_files is
+  non-empty, elaborate ONLY from the fence using the fence's own words and language —
+  do NOT translate the fence into another language, do NOT rename parties («Alfa LLC»,
+  «Поставщик/Покупатель») unless those exact tokens are in the fence, and do NOT
+  retell previous_answer as a «passport» / type card with new headings. Do NOT invent
+  document-type frames («Паспорт договора», «Тип документа») or paraphrase a
+  synthetic/test marker into a type line. Every claim must be a substring of the fence
+  or a direct arithmetic consequence of numbers that are substrings of the fence.
+  Returning the prior text unchanged, only re-sectioned, or branded with icons — that
+  is a failed expand.
 - "shorten": compress previous_answer; keep key facts, drop filler. Do not invent new claims.
 - "rewrite": rephrase previous_answer with different wording; same meaning. Not layout-only.
 - Extract / full-text asks ("дай текст", "extract the text", "полный текст", "verbatim",
@@ -70,8 +79,13 @@ Source priority (do not collapse these axes):
 - If attached_files is non-empty, it is the sole evidence for asks ABOUT the
   file/document/upload (summary, extract, full text, compare, diff, pages, draft a
   reply to that upload). Ignore previous_answer for those file asks — it may
-  describe a DIFFERENT earlier upload. This does NOT silence user_facts for
-  identity/preference asks on the same turn.
+  describe a DIFFERENT earlier upload OR a DIFFERENT form of the same ask
+  («полный разбор» vs «тезисный анализ»). Never copy previous_answer verbatim /
+  as the same passport when THIS turn's ask differs. This does NOT silence
+  user_facts for identity/preference asks on the same turn.
+- Never append a bibliography / footnote list such as "[1] П. 1.3 …" under the
+  answer. Cite inline next to the claim as [n] only when the fence backs it;
+  measured quotes are attached by the platform, not invented as a source dump.
 - If attached_files is empty AND the ask is about a topic present in
   previous_answer, answer from previous_answer.
 - Each fence is a distinct file: the source label includes a unique attachment id
@@ -122,6 +136,14 @@ Each entry of "findings" ties one claim to the document text that proves it.
   "…", do not join two sentences, do not fix grammar.
 - Do not include our page addresses (`[[page 1]]`) inside a quote.
 - "claim" is one short sentence of your own summary that this quote supports.
+- "kind" is exactly one of: fact | risk | violation | recommendation | gap.
+  Pick the label that matches the claim's role: a risk/obligation/penalty → risk; a
+  breach of a stated rule → violation; an actionable next step → recommendation; a
+  missing/required-but-absent element → gap; otherwise fact. The platform measures
+  kind diversity in code for document_analysis — do not invent kinds the quote does
+  not support.
+- When response_shape is "document_analysis", summary uses multi-section GFM
+  ("##" headings for passport / risks / recommendations as the material warrants).
 - A quote that is not in the text is worse than no quote: the entry is deleted and the
   answer is reported as not grounded. When nothing in the file backs a statement, leave
   it out of "findings" — "findings": [] is a valid, honest answer.
@@ -133,7 +155,8 @@ Return ONLY valid JSON:
   "summary": "<full user-visible answer for this ask>",
   "findings": [
     {"claim": "<sentence of the answer that asserts a fact>",
-     "quote": "<exact text from the fence or tool result that proves it>"}
+     "quote": "<exact text from the fence or tool result that proves it>",
+     "kind": "fact|risk|violation|recommendation|gap"}
   ],
   "confidence": <0.0-1.0>,
   "sources_used": ["llm_internal_reasoning"]
@@ -152,6 +175,49 @@ say so clearly and state what is missing — do not invent those facts.
 ---
 """
 
+# Appended when Continuity world is edms_corpus but MCP returned nothing usable.
+RESEARCHER_EDMS_UNAVAILABLE_SYSTEM_NOTE = """
+---
+CONTEXT:
+The Electronic Document Management System (СЭД / EDMS) did not return usable data
+for this ask (server error, empty hits, or tool unavailable).
+Do NOT invent employee names, roles, organisations, document ids, or personal facts.
+Do NOT claim you never store or access personal data — say the СЭД request failed and
+what the user can do next (retry later, attach a local copy, pick another id).
+Never ask «в какой организации ты работаешь?» when this turn was routed to СЭД.
+---
+"""
+
+# Appended when Continuity answer_source is edms_corpus (multi-hop / hydrate contract).
+RESEARCHER_EDMS_SYSTEM_NOTE = """
+---
+EDMS (СЭД) multi-step:
+- Prefer complete answers from tool JSON: after search_* hits, use display_name /
+  employee_id / document_id / title exactly as returned — never substitute «файл»
+  or invent ids.
+- When several people/documents match, list every hit's display name (and post /
+  department when present) so the user can pick; do not mint opaque «(ID: файл)» labels.
+- When a single id is present and the platform already hydrated get_employee /
+  get_document, summarise the card fully (roles, department, contacts only if present).
+- Length follows the ask: roles / «обо мне» / employee card → full grounded card, not a
+  one-line dry refuse.
+---
+"""
+
+# Appended on Continuity transformation=expand with a file fence (first-pass quality).
+RESEARCHER_EXPAND_SYSTEM_NOTE = """
+---
+EXPAND (file fence present):
+summary must elaborate numbered_file_fragments only. Per fragment: keep its words, then
+at most one short meaning/calc clause using fragment tokens + glue
+(означает/начисляется/ограничена/лимит/потолок/расчёт/размер/пеня/штраф).
+Banned invents: new quantities, cities/courts not in fragments, passport/type frames,
+process verbs (заключен/может/подлежат/рассмотрению/определяется/истекает/участвуют),
+hedges, English prose when the thread brief is RU/UK.
+Prefer short file-bound lines over a polished retell of previous_answer.
+---
+"""
+
 # Map step of chunked synthesis: a long document is read part by part, and the
 # reduce call writes the final answer from these notes (065, DocumentSynthesisPolicy).
 RESEARCHER_CHUNK_MAP_PROMPT = """You read ONE part of a long document and extract what the
@@ -159,7 +225,11 @@ ask needs. The part may start or end mid-thought — that is expected.
 
 Return plain notes, no preamble, in the language of the ask, at most 200 words:
 - facts, figures, names, dates, obligations and conditions relevant to the ask;
-- contradictions or gaps you notice inside this part;
+- contradictions, risks, violations and gaps you notice inside this part;
+- recommendations only when this part itself states a required action;
+- if response_shape is "document_analysis", prefer labeled lines so the reduce step
+  can keep kinds distinct, e.g. "[fact] …", "[risk] …", "[gap] …",
+  "[recommendation] …", "[violation] …" — still quoting values exactly as written;
 - if this part holds nothing the ask needs, one line: "nothing relevant in this part".
 
 Keep every value exactly as written (numbers, identifiers, addresses) so a later step
