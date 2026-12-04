@@ -53,9 +53,18 @@ _NOTES_BLOCK_OUTCOMES: Final[frozenset[str]] = frozenset({"delivered", "delivere
 #: whole block with it. Anything else is a bug in the caller, not a new series.
 _MOTIVE_ATTRIBUTION_OUTCOMES: Final[frozenset[str]] = frozenset({"stripped", "emptied"})
 
+#: Closed ``CompletionOutcome`` set (domain/llm/models.py) — harness completion stop axis.
+_LLM_COMPLETION_OUTCOMES: Final[frozenset[str]] = frozenset({"complete", "incomplete", "refusal"})
+
 #: Closed ``ActionKind`` set (S-03): a dropped tag is labelled by the kind the model
 #: asked for, so the only extra series is ``unknown`` for a caller passing garbage.
 _HITL_ACTION_KINDS: Final[frozenset[str]] = frozenset({"approve", "reject", "confirm", "dismiss", "custom", "format"})
+
+#: Human resolve of an HITL card (H1 / ADR 0028 stage 4): outcome is approve|deny|dismiss|other —
+#: never free text, never card/tool/user ids (040).
+_HITL_DECISION_OUTCOMES: Final[frozenset[str]] = frozenset({"approve", "deny", "dismiss", "other"})
+#: ``HITLCardPurpose`` closed set + ``unknown`` for a caller passing garbage.
+_HITL_DECISION_PURPOSES: Final[frozenset[str]] = frozenset({"quality_review", "mcp_tool_approval", "user_choice", "unknown"})
 
 #: Closed reasons of ``palatium_memory_extract_fact_dropped_total`` (S-06).
 _MEMORY_FACT_DROP_REASONS: Final[frozenset[str]] = frozenset({"quote_not_in_user_turn", "sensitive_pii", "scope_not_allowed"})
@@ -114,6 +123,38 @@ _TRUST_NOTICE_OUTCOMES: Final[frozenset[str]] = frozenset({"rendered", "no_catal
 #: Locale label set for ``palatium_trust_notice_total``; ``other`` absorbs everything else
 #: (including ``und`` and unmappable tags), so the label cannot grow with user input.
 _TRUST_NOTICE_LOCALES: Final[frozenset[str]] = _I18N_LANGS | {"other"}
+
+#: Closed production paths for ``palatium_answer_path_total`` (alive). Unknown collapses
+#: to ``other`` so a typo cannot invent a time series (040).
+_ANSWER_PATHS: Final[frozenset[str]] = frozenset(
+    {
+        "identity_reply",
+        "profile_slot_answer",
+        "profile_name_hypothesis",
+        "memory_mutation",
+        "memory_overview_empty",
+        "clarification",
+        "grounded_render",
+        "worker_writer",
+        "formatter_fast_path",
+        "formatter_llm",
+        "budget_exhausted",
+        "other",
+    }
+)
+
+#: Share of identity-class asks that took the narrow slot card vs living path.
+_IDENTITY_ROUTES: Final[frozenset[str]] = frozenset(
+    {
+        "slot_lookup",
+        "living_overview",
+        "living_low_confidence",
+    }
+)
+
+#: Expand quality outcomes (alive): first-pass ok, one repair succeeded, or
+#: extractive degraded quotes when repair still fails / budget blocks retry.
+_EXPAND_OUTCOMES: Final[frozenset[str]] = frozenset({"ok", "repaired", "extractive", "degraded"})
 
 
 def _locale_label(locale: str) -> str:
@@ -178,6 +219,11 @@ try:  # pragma: no cover - optional dependency
         "HITL deny-path total (forge, conflict, expired, forbidden, …).",
         ["reason"],
     )
+    _palatium_hitl_decision_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_hitl_decision_total",
+        "Human HITL card resolutions by closed outcome and purpose (no ids/text).",
+        ["outcome", "purpose"],
+    )
     _palatium_hitl_card_replay_rejected_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_hitl_card_replay_rejected_total",
         "HITL card replay rejected total.",
@@ -237,6 +283,20 @@ try:  # pragma: no cover - optional dependency
         "palatium_llm_fallback_total",
         "LLM calls that failed over from primary to another provider in the chain.",
         ["to_provider"],
+    )
+    _palatium_llm_completion_outcome_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_llm_completion_outcome_total",
+        "LLM completions by closed finish-reason class (complete|incomplete|refusal).",
+        ["outcome"],
+    )
+    _palatium_llm_call_inflight: _PromGauge | _NoopMetric = _PromGauge(
+        "palatium_llm_call_inflight",
+        "Concurrent LLM calls held by the Harness semaphore (in_flight|waiting).",
+        ["state"],
+    )
+    _palatium_llm_call_limit: _PromGauge | _NoopMetric = _PromGauge(
+        "palatium_llm_call_limit",
+        "Configured max concurrent LLM calls (budgets.max_concurrent_llm_calls).",
     )
     _palatium_rbac_denied_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_rbac_denied_total",
@@ -438,6 +498,16 @@ try:  # pragma: no cover - optional dependency
         "Text decodes that fell back to errors=replace (lossy).",
         ["kind"],
     )
+    # ADR 0029: closed outcome enum only — never label with user_id / code / stdout.
+    _palatium_code_execute_outcome_total: _PromCounter | _NoopMetric = _PromCounter(
+        "code_execute_outcome_total",
+        "Python sandbox job outcomes (ADR 0029).",
+        ["outcome"],
+    )
+    _palatium_code_execute_duration_seconds: _PromHistogram | _NoopMetric = _PromHistogram(
+        "code_execute_duration_seconds",
+        "Python sandbox wall time (seconds).",
+    )
     _palatium_turn_duration_seconds: _PromHistogram | _NoopMetric = _PromHistogram(
         "palatium_turn_duration_seconds",
         "End-to-end intent process turn duration (seconds).",
@@ -473,6 +543,13 @@ try:  # pragma: no cover - optional dependency
         "palatium_sse_answer_mismatch_total",
         "Turns whose final answer text was not what the SSE preview painted.",
         ["surface"],
+    )
+    # Kill-switch ``writer_tier_from_policy`` flipped while gateway small≡mid upstream
+    # (ADR 0028 / B): selective mid is a no-op — alert, do not pretend quality rose.
+    _palatium_writer_tier_noop_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_writer_tier_noop_total",
+        "writer_tier_from_policy enabled while tier-small and tier-mid share upstream.",
+        ["reason"],
     )
     _palatium_cache_hit_total: _PromCounter | _NoopMetric = _PromCounter(
         "palatium_cache_hit_total",
@@ -734,6 +811,24 @@ try:  # pragma: no cover - optional dependency
         "Turns by resolved answer writer (single-writer contract).",
         ["owner", "reason"],
     )
+    # Alive: which *path* produced the user-facing answer (LLM vs deterministic owners).
+    # Closed ``path`` labels only — free-form would explode cardinality (040).
+    _palatium_answer_path_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_answer_path_total",
+        "User-facing answers by closed production path (alive / LLM vs deterministic).",
+        ["path"],
+    )
+    # ADR 0032 / SPEC-008 W4: Continuity-resolved answer world per turn (closed labels).
+    _palatium_answer_source_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_answer_source_total",
+        "Turns by Continuity AnswerSource world (ADR 0032).",
+        ["source"],
+    )
+    _palatium_identity_route_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_identity_route_total",
+        "Identity-class asks by closed route (slot card vs living overview/low-confidence).",
+        ["route"],
+    )
     # Which language actually supplied a shipped catalog line (ADR 0020, Slice 3). The
     # ``unresolved`` outcome is the signal the plan asks for: an unmappable locale must
     # not silently read as Russian — the line is dropped and counted here instead.
@@ -825,6 +920,11 @@ try:  # pragma: no cover - optional dependency
         "Intent retry decisions, by outcome.",
         ["outcome"],
     )
+    _palatium_expand_outcome_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_expand_outcome_total",
+        "File expand quality outcomes (ok|repaired|extractive|degraded).",
+        ["outcome"],
+    )
     # D9-2: the label the classifier failed to produce. Raw model text never becomes a
     # label (040/020) — only "absent" vs "unknown", like the grounding-clarification bucket.
     _palatium_intent_label_defaulted_total: _PromCounter | _NoopMetric = _PromCounter(
@@ -855,6 +955,7 @@ except ImportError:  # pragma: no cover - fallback
     _palatium_agent_errors_total = _NoopMetric()
     _palatium_agent_human_escalation_total = _NoopMetric()
     _palatium_hitl_deny_total = _NoopMetric()
+    _palatium_hitl_decision_total = _NoopMetric()
     _palatium_hitl_card_replay_rejected_total = _NoopMetric()
     _palatium_hitl_tag_dropped_total = _NoopMetric()
     _palatium_urls_stripped_total = _NoopMetric()
@@ -868,6 +969,9 @@ except ImportError:  # pragma: no cover - fallback
     _palatium_subagent_context_ratio = _NoopMetric()
     _palatium_llm_cost_missing_total = _NoopMetric()
     _palatium_llm_fallback_total = _NoopMetric()
+    _palatium_llm_completion_outcome_total = _NoopMetric()
+    _palatium_llm_call_inflight = _NoopMetric()
+    _palatium_llm_call_limit = _NoopMetric()
     _palatium_rbac_denied_total = _NoopMetric()
     _palatium_tool_calls_total = _NoopMetric()
     _palatium_tool_call_duration_seconds = _NoopMetric()
@@ -903,12 +1007,15 @@ except ImportError:  # pragma: no cover - fallback
     _palatium_attachment_read_total = _NoopMetric()
     _palatium_vision_image_total = _NoopMetric()
     _palatium_utf8_decode_failures_total = _NoopMetric()
+    _palatium_code_execute_outcome_total = _NoopMetric()
+    _palatium_code_execute_duration_seconds = _NoopMetric()
     _palatium_turn_duration_seconds = _NoopMetric()
     _palatium_llm_ttft_seconds = _NoopMetric()
     _palatium_sse_ttft_seconds = _NoopMetric()
     _palatium_sse_first_block_seconds = _NoopMetric()
     _palatium_sse_layout_shift_total = _NoopMetric()
     _palatium_sse_answer_mismatch_total = _NoopMetric()
+    _palatium_writer_tier_noop_total = _NoopMetric()
     _palatium_cache_hit_total = _NoopMetric()
     _palatium_cache_miss_total = _NoopMetric()
     _palatium_grounding_mode_total = _NoopMetric()
@@ -942,6 +1049,9 @@ except ImportError:  # pragma: no cover - fallback
     _palatium_transform_total = _NoopMetric()
     _palatium_response_shape_total = _NoopMetric()
     _palatium_answer_writer_total = _NoopMetric()
+    _palatium_answer_path_total = _NoopMetric()
+    _palatium_answer_source_total = _NoopMetric()
+    _palatium_identity_route_total = _NoopMetric()
     _palatium_i18n_message_total = _NoopMetric()
     _palatium_hitl_choice_cards_total = _NoopMetric()
     _palatium_content_lint_findings_total = _NoopMetric()
@@ -955,6 +1065,7 @@ except ImportError:  # pragma: no cover - fallback
     _palatium_formatter_icon_coverage = _NoopMetric()
     _palatium_intent_degraded_total = _NoopMetric()
     _palatium_intent_retry_total = _NoopMetric()
+    _palatium_expand_outcome_total = _NoopMetric()
     _palatium_intent_label_defaulted_total = _NoopMetric()
     _palatium_intent_retry_gate_closed_total = _NoopMetric()
     _palatium_intent_retry_gate_closed_state = _NoopMetric()
@@ -969,6 +1080,7 @@ class AgentMetrics:
     _errors: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _escalations: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _hitl_denies: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _hitl_decisions: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _intent_degraded: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _intent_retries: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _extract_refusals: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
@@ -977,8 +1089,10 @@ class AgentMetrics:
     _notes_block_outcomes: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _lint_findings: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _response_shapes: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _answer_sources: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _schema_outcomes: dict[tuple[str, str], int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _answer_mismatches: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
+    _writer_tier_noops: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _partial_blocks: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _locale_repairs: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
     _gap_line_missing: dict[str, int] = field(default_factory=lambda: defaultdict(int), repr=False)
@@ -1081,6 +1195,18 @@ class AgentMetrics:
             self._hitl_denies[safe] += 1
         _palatium_hitl_deny_total.labels(reason=safe).inc()
 
+    def record_hitl_decision(self, *, outcome: str, purpose: str) -> None:
+        """Count one human resolve. Labels are closed sets — never card/tool/user text."""
+        safe_outcome = outcome if outcome in _HITL_DECISION_OUTCOMES else "other"
+        safe_purpose = purpose if purpose in _HITL_DECISION_PURPOSES else "unknown"
+        with self._lock:
+            self._hitl_decisions[(safe_outcome, safe_purpose)] += 1
+        _palatium_hitl_decision_total.labels(outcome=safe_outcome, purpose=safe_purpose).inc()
+
+    def hitl_decision_count(self, *, outcome: str, purpose: str) -> int:
+        with self._lock:
+            return self._hitl_decisions[(outcome, purpose)]
+
     def record_hitl_replay_rejected(self) -> None:
         _palatium_hitl_card_replay_rejected_total.inc()
 
@@ -1102,6 +1228,12 @@ class AgentMetrics:
         with self._lock:
             self._intent_retries[outcome] += 1
         _palatium_intent_retry_total.labels(outcome=outcome).inc()
+
+    def record_expand_outcome(self, outcome: str) -> None:
+        """Expand gate outcome: ok | repaired (LLM explain) | extractive | degraded."""
+        if outcome not in _EXPAND_OUTCOMES:
+            return
+        _palatium_expand_outcome_total.labels(outcome=outcome).inc()
 
     def record_intent_label_defaulted(self, kind: IntentLabelDefaultedKind) -> None:
         if kind not in _INTENT_LABEL_DEFAULTED_KINDS:
@@ -1232,6 +1364,19 @@ class AgentMetrics:
     def hitl_deny_count(self, reason: str) -> int:
         with self._lock:
             return self._hitl_denies[reason]
+
+    @staticmethod
+    def hitl_decision_outcome_for_action(*, action_id: str, action_kind: str | None = None) -> str:
+        """Map a resolved action to the closed decision outcome (H1)."""
+        kind = (action_kind or "").strip().lower()
+        action = (action_id or "").strip().lower()
+        if kind in {"approve", "confirm"} or action in {"approve", "confirm"}:
+            return "approve"
+        if kind == "reject" or action in {"reject", "deny"}:
+            return "deny"
+        if kind == "dismiss" or action == "dismiss":
+            return "dismiss"
+        return "other"
 
     def grounding_empty_corpus_count(self, *, grounding: str, outcome: str) -> int:
         with self._lock:
@@ -1498,6 +1643,30 @@ class AgentMetrics:
         safe_owner = (owner or "formatter").strip()[:32] or "formatter"
         safe_reason = (reason or "unknown").strip()[:64] or "unknown"
         _palatium_answer_writer_total.labels(owner=safe_owner, reason=safe_reason).inc()
+
+    def record_answer_path(self, *, path: str) -> None:
+        """Count the closed path that produced the user-facing answer (alive)."""
+        safe = path if path in _ANSWER_PATHS else "other"
+        _palatium_answer_path_total.labels(path=safe).inc()
+
+    def record_answer_source(self, *, source: str) -> None:
+        """Count Continuity AnswerSource per turn (ADR 0032 W4; closed labels only)."""
+        from palatium_ai.domain.types.axes import ANSWER_SOURCES
+
+        safe = source if source in ANSWER_SOURCES else "none"
+        with self._lock:
+            self._answer_sources[safe] += 1
+        _palatium_answer_source_total.labels(source=safe).inc()
+
+    def answer_source_count(self, source: str) -> int:
+        """In-process counter for unit tests (W4)."""
+        with self._lock:
+            return self._answer_sources[source]
+
+    def record_identity_route(self, *, route: str) -> None:
+        """Count identity-class asks by slot-card vs living path (alive 2026-12-02)."""
+        safe = route if route in _IDENTITY_ROUTES else "living_overview"
+        _palatium_identity_route_total.labels(route=safe).inc()
 
     def record_hitl_choice_cards(self, *, promoted_from: str) -> None:
         """Shadow gate for A2: how often a turn mints a choice card, and from what.
@@ -1886,6 +2055,17 @@ class AgentMetrics:
         """Count completions where tokens > 0 but USD could not be resolved (040)."""
         safe = (reason or "unknown").strip()[:64] or "unknown"
         _palatium_llm_cost_missing_total.labels(reason=safe).inc()
+
+    def record_llm_completion_outcome(self, *, outcome: str) -> None:
+        """Count one harness completion by closed finish-reason class (040 cardinality)."""
+        safe = outcome if outcome in _LLM_COMPLETION_OUTCOMES else "complete"
+        _palatium_llm_completion_outcome_total.labels(outcome=safe).inc()
+
+    def set_llm_call_inflight(self, *, in_flight: int, waiting: int, limit: int) -> None:
+        """Publish Harness semaphore occupancy (in_flight / waiting) and configured limit."""
+        _palatium_llm_call_inflight.labels(state="in_flight").set(max(0, int(in_flight)))
+        _palatium_llm_call_inflight.labels(state="waiting").set(max(0, int(waiting)))
+        _palatium_llm_call_limit.set(max(0, int(limit)))
 
     def record_llm_fallback(self, *, to_provider: str) -> None:
         """Count successful failovers onto a secondary LLM provider (020)."""
@@ -2277,6 +2457,17 @@ class AgentMetrics:
         with self._lock:
             return self._answer_mismatches[(surface or "unknown").strip()[:32] or "unknown"]
 
+    def record_writer_tier_noop(self, *, reason: str) -> None:
+        """Count a no-op selective-mid enablement (same upstream for small and mid)."""
+        safe = (reason or "unknown").strip()[:64] or "unknown"
+        _palatium_writer_tier_noop_total.labels(reason=safe).inc()
+        with self._lock:
+            self._writer_tier_noops[safe] += 1
+
+    def writer_tier_noop_count(self, reason: str) -> int:
+        with self._lock:
+            return self._writer_tier_noops[(reason or "unknown").strip()[:64] or "unknown"]
+
     def record_utf8_decode_failure(self, *, kind: str) -> None:
         """Bytes were replaced by U+FFFD: extracted text is lossy for this upload.
 
@@ -2285,6 +2476,16 @@ class AgentMetrics:
         """
         safe = (kind or "unknown").strip()[:32] or "unknown"
         _palatium_utf8_decode_failures_total.labels(kind=safe).inc()
+
+    def record_code_execute_outcome(self, outcome: str) -> None:
+        """Closed-set sandbox outcome (ADR 0029); never pass code/user labels."""
+        from palatium_ai.domain.code_execute.types import CODE_EXECUTE_OUTCOMES
+
+        safe = outcome.strip() if outcome.strip() in CODE_EXECUTE_OUTCOMES else "error"
+        _palatium_code_execute_outcome_total.labels(outcome=safe).inc()
+
+    def observe_code_execute_duration_ms(self, duration_ms: int) -> None:
+        _palatium_code_execute_duration_seconds.observe(max(0.0, float(duration_ms) / 1000.0))
 
     def record_cache_hit(self, *, cache_layer: str) -> None:
         layer = (cache_layer or "unknown").strip()[:32] or "unknown"

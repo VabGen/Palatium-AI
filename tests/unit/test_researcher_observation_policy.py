@@ -34,3 +34,79 @@ def test_force_read_plan_when_truncated_and_not_already_reading() -> None:
     fence = "… [attachment body truncated] …"
     assert ResearcherObservationPolicy.should_force_read_plan(attached_files=fence, already_direct_read=False)
     assert not ResearcherObservationPolicy.should_force_read_plan(attached_files=fence, already_direct_read=True)
+
+
+def test_edms_hydrate_single_employee_hit() -> None:
+    payload = (
+        '{"tool":"search_employees","hits":[{"employee_id":"e-1","display_name":"Иванов Иван"}],'
+        '"returned":1}'
+    )
+    target = ResearcherObservationPolicy.edms_hydrate_target(
+        prior_tool="search_employees",
+        tool_result=payload,
+        completed_hops=1,
+    )
+    assert target == ("get_employee", {"employee_id": "e-1"})
+
+
+def test_edms_hydrate_document_requires_detail_ask() -> None:
+    payload = '{"hits":[{"document_id":"d-1","title":"Договор"}]}'
+    assert (
+        ResearcherObservationPolicy.edms_hydrate_target(
+            prior_tool="search_documents",
+            tool_result=payload,
+            completed_hops=1,
+            user_text="найди договор с Ромашка",
+        )
+        is None
+    )
+    target = ResearcherObservationPolicy.edms_hydrate_target(
+        prior_tool="search_documents",
+        tool_result=payload,
+        completed_hops=1,
+        user_text="найди договор с Ромашка и покажи реквизиты",
+    )
+    assert target == ("get_document", {"document_id": "d-1"})
+
+
+def test_edms_hydrate_skips_multi_hit() -> None:
+    payload = (
+        '{"hits":[{"employee_id":"e-1","display_name":"А"},'
+        '{"employee_id":"e-2","display_name":"Б"}]}'
+    )
+    assert (
+        ResearcherObservationPolicy.edms_hydrate_target(
+            prior_tool="search_employees",
+            tool_result=payload,
+            completed_hops=1,
+        )
+        is None
+    )
+
+
+def test_document_hit_labels_for_choice() -> None:
+    payload = (
+        '{"hits":['
+        '{"document_id":"d-1","title":"Договор А","reg_number":"1","correspondent":{"name":"Ромашка"}},'
+        '{"document_id":"d-2","title":"Договор Б","reg_number":"2"}'
+        "]}"
+    )
+    labels = ResearcherObservationPolicy.document_hit_labels(payload)
+    assert len(labels) == 2
+    assert "Ромашка" in labels[0]
+    assert "Договор Б" in labels[1]
+
+
+def test_employee_hit_labels_prefer_display_name_not_file() -> None:
+    payload = (
+        '{"hits":['
+        '{"employee_id":"e-1","display_name":"Вабищевич А.","department":"ИТ","post":{"name":"Инженер"}},'
+        '{"employee_id":"e-2","display_name":"Вабищевич Б.","department":"Кадры"}'
+        "]}"
+    )
+    labels = ResearcherObservationPolicy.employee_hit_labels(payload)
+    assert len(labels) == 2
+    assert "Вабищевич А." in labels[0]
+    assert "Инженер" in labels[0]
+    assert "файл" not in labels[0].casefold()
+    assert "Вабищевич Б." in labels[1]
