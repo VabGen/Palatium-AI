@@ -4,9 +4,11 @@ import { SED_EVENTS } from '@palatium/contract';
 
 import {
   getAuthToken,
+  getSedToken,
   requestHostTokenRefresh,
   setAuthToken,
   setRuntimeMode,
+  setSedToken,
 } from '../../src/runtime/auth';
 
 /**
@@ -33,6 +35,7 @@ function requestedEvents(): CustomEvent[] {
 beforeEach(() => {
   setRuntimeMode('standalone');
   setAuthToken(null);
+  setSedToken(null);
 });
 
 afterEach(() => {
@@ -44,6 +47,15 @@ describe('token storage', () => {
     setAuthToken('tok-1');
 
     expect(getAuthToken()).toBe('tok-1');
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(document.cookie).toBe('');
+  });
+
+  it('keeps sedToken (Канцлер access) in memory only — never in storage', () => {
+    setSedToken('kancler-access');
+
+    expect(getSedToken()).toBe('kancler-access');
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     expect(document.cookie).toBe('');

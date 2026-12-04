@@ -5,6 +5,9 @@
  * попадает в localStorage / sessionStorage / cookie и не логируется. Модульная
  * переменная переживает ре-рендеры и перемещение элемента по DOM, но исчезает
  * при перезагрузке страницы — это ожидаемо: host выдаёт токен заново.
+ *
+ * ADR 0031: `sedToken` — Канцлер access (host); `token` — Palatium JWT после
+ * exchange. Refresh waiters просыпаются только от Palatium `setAuthToken`.
  */
 import { SED_EVENTS } from '@palatium/contract';
 import { t } from '../i18n';
@@ -16,6 +19,7 @@ export type RuntimeMode = 'host' | 'standalone';
 const REFRESH_TIMEOUT_MS = 5_000;
 
 let token: string | null = null;
+let sedToken: string | null = null;
 let mode: RuntimeMode = 'standalone';
 let pendingRefresh: Promise<string> | null = null;
 const waiters = new Set<(value: string) => void>();
@@ -29,7 +33,7 @@ export function getRuntimeMode(): RuntimeMode {
 }
 
 /**
- * Устанавливает токен в памяти. `null`/пустая строка очищают его.
+ * Устанавливает Palatium access token в памяти. `null`/пустая строка очищают его.
  * Разбудившиеся ожидающие refresh получают новое значение.
  */
 export function setAuthToken(next: string | null): void {
@@ -45,8 +49,19 @@ export function getAuthToken(): string | null {
   return token;
 }
 
+/** Канцлер access from host (never written to storage). */
+export function setSedToken(next: string | null): void {
+  const normalized = next?.trim() ?? '';
+  sedToken = normalized.length > 0 ? normalized : null;
+}
+
+export function getSedToken(): string | null {
+  return sedToken;
+}
+
 /**
- * Просит host обновить токен и ждёт `sed:auth-token-refreshed`.
+ * Просит host обновить Канцлер token и ждёт, пока runtime получит Palatium JWT
+ * (`setAuthToken` после exchange или legacy mock, который кладёт Palatium JWT сразу).
  *
  * Разрешено только в `host`-режиме: в standalone обновление — это mint dev-токена.
  * Параллельные вызовы разделяют один запрос (иначе шторм 401 породит шторм событий).

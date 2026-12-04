@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse
 
-from palatium_ai.core.logging.context import user_id_var
+from palatium_ai.core.logging.context import org_id_var, user_id_var
+from palatium_ai.core.security.inbound_bearer import reset_inbound_bearer, set_inbound_bearer
+from palatium_ai.core.security.sed_bearer_context import reset_sed_bearer, set_sed_bearer
+from palatium_ai.infrastructure.security.sed_bearer_store import SedBearerStore
 from palatium_ai.presentation.security.jwt import JwtTokenService, JwtValidationError
 from palatium_ai.presentation.security.principal import AuthPrincipal
 
@@ -30,7 +33,7 @@ _PUBLIC_EXACT = frozenset(
     }
 )
 _PUBLIC_PREFIXES = ("/ui", "/docs/", "/redoc/")
-_PUBLIC_API_POST = frozenset({"/api/auth/dev-token"})
+_PUBLIC_API_POST = frozenset({"/api/auth/dev-token", "/api/auth/edms-exchange"})
 _PUBLIC_API_GET = frozenset({"/api/auth/dev-hitl-step-up"})
 
 
@@ -71,10 +74,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if not self._security.auth_enabled:
             request.state.principal = AuthPrincipal(subject="anonymous", roles=frozenset())
             user_token = user_id_var.set("anonymous")
+            org_token = org_id_var.set(None)
             try:
                 return await call_next(request)
             finally:
                 user_id_var.reset(user_token)
+                org_id_var.reset(org_token)
 
         header = request.headers.get("Authorization")
         if header is None or not header.lower().startswith("bearer "):
@@ -90,10 +95,18 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         request.state.principal = principal
         user_token = user_id_var.set(principal.subject)
+        org_token = org_id_var.set(principal.org_id)
+        # Palatium inbound JWT (audit / legacy inbound source) — never logged.
+        bearer_token = set_inbound_bearer(token)
+        sed_raw = await _resolve_sed_bearer(request, principal)
+        sed_token = set_sed_bearer(sed_raw)
         try:
             return await call_next(request)
         finally:
             user_id_var.reset(user_token)
+            org_id_var.reset(org_token)
+            reset_inbound_bearer(bearer_token)
+            reset_sed_bearer(sed_token)
 
 
 def _is_public(path: str, method: str, *, metrics_public: bool) -> bool:
@@ -107,6 +120,31 @@ def _is_public(path: str, method: str, *, metrics_public: bool) -> bool:
     if path in _PUBLIC_API_POST and method_u == "POST":
         return True
     return path in _PUBLIC_API_GET and method_u == "GET"
+
+
+async def _resolve_sed_bearer(request: Request, principal: AuthPrincipal) -> str | None:
+    """Resolve Канцлер SED bearer for MCP forward (ADR 0031). Never invent a login."""
+    settings = getattr(request.app.state, "settings", None)
+    if settings is None:
+        return None
+    source = settings.mcp.resolve_sed_bearer_source()
+    if source == "smoke":
+        secret = settings.mcp.edms_user_bearer
+        if secret is None:
+            return None
+        text = secret.get_secret_value().strip()
+        return text or None
+    if source == "inbound":
+        return None  # caller already bound inbound; MCP reads inbound_bearer
+    # store: exact (sub, jti) — no fallback to another session of the same sub (I2a).
+    jti = principal.token_id
+    if not isinstance(jti, str) or not jti.strip():
+        return None
+    resources = getattr(request.app.state, "resources", None)
+    raw_store = getattr(resources, "sed_bearer_store", None) if resources else None
+    if not isinstance(raw_store, SedBearerStore):
+        return None
+    return await raw_store.get(subject=principal.subject, jti=jti.strip())
 
 
 def _unauthorized(detail: str) -> JSONResponse:
