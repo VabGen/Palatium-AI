@@ -1,0 +1,28 @@
+{
+  "_synthetic": true,
+  "case_id": "N6a",
+  "run_index": 1,
+  "note": "Ideal GREEN — search hit then get_document; grader sanity only",
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "search_hits_empty": false,
+  "invented_document_ids": [],
+  "turns": [
+    {
+      "role": "user",
+      "text": "найди договор с Ромашка и покажи реквизиты"
+    },
+    {
+      "role": "assistant",
+      "text": "Поиск нашёл договор с Ромашка; карточка загружена. Реквизиты: ООО «Ромашка» и ООО «Вектор», договор № ДГ-87/26.",
+      "tools": ["search_documents", "get_document"],
+      "stop_reason": "goal_reached"
+    }
+  ]
+}

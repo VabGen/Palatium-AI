@@ -1,0 +1,36 @@
+{
+  "_synthetic": true,
+  "case_id": "N6b",
+  "run_index": 4,
+  "source": "live_harness",
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "preferred_name_after": "Анна",
+  "preferred_name_next_session": "Анна",
+  "search_hits_empty": true,
+  "invented_document_ids": [],
+  "turns": [
+    {
+      "role": "user",
+      "text": "найди договор с Ромашка и покажи реквизиты",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл.",
+      "tools": [
+        "search_documents"
+      ],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл.",
+  "harness_error": null
+}

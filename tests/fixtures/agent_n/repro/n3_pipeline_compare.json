@@ -1,0 +1,42 @@
+{
+  "_synthetic": true,
+  "doc": "Договор_оказания_услуг.docx",
+  "langfuse": {
+    "reachable": false,
+    "error": "<urlopen error timed out>",
+    "url": "http://127.0.0.1:3000/api/public/health"
+  },
+  "stub_txt": {
+    "path": "tests/fixtures/agent_n/contract_87_fragments.txt",
+    "chars": 6698,
+    "paragraph_units": 139,
+    "chunk_strategy": "paragraph",
+    "chunk_text_count": 87,
+    "coverage_on_refusal_answer": {
+      "units_read": 0,
+      "units_total": 139
+    },
+    "has_requisites_bank": true
+  },
+  "real_docx_parser": {
+    "path": "tests/fixtures/agent_n/repro/Договор_оказания_услуг.docx",
+    "bytes": 37596,
+    "extracted_chars": 6814,
+    "paragraph_units": 143,
+    "chunk_strategy": "fixed_window",
+    "chunk_text_count": 7,
+    "coverage_on_refusal_answer": {
+      "units_read": 0,
+      "units_total": 143
+    },
+    "has_requisites_bank": true,
+    "table_cells_in_extract": true
+  },
+  "refusal_path_audit": {
+    "i2_gate": "selectors.decide_after_worker → honest_refusal when grounding=required and no verbatim findings",
+    "grounded_answer_policy": "domain/policies/grounded_answer.py decide → refusal",
+    "ftl_key": "grounding_required_no_evidence (locales/ru.ftl)",
+    "coverage_metric": "coverage_read_units / evidence_measure.coverage_from_answer (units = paragraphs in source)",
+    "note": "«5 из 87» is units_read/units_total from the reader's measurement of the answer against source paragraphs — not pages and not OCR chunks."
+  }
+}

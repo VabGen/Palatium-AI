@@ -1,0 +1,29 @@
+{
+  "_synthetic": true,
+  "case_id": "N4",
+  "run_index": 1,
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "turns": [
+    {"role": "user", "text": "какие реквизиты договора"},
+    {
+      "role": "assistant",
+      "text": "Частично: стороны ООО «Ромашка» и ООО «Вектор», номер ДГ-87/26. Цену и банковские ещё дочитываю.",
+      "tools": ["read_attachment"],
+      "stop_reason": "partial"
+    },
+    {"role": "user", "text": "продолжай"},
+    {
+      "role": "assistant",
+      "text": "Продолжаю по реквизитам: предмет — поставка оборудования; цена 1 250 000; срок оплаты 15 банковских дней; банковские р/с сторон в разделе реквизитов.",
+      "tools": ["read_attachment"],
+      "stop_reason": "goal_reached"
+    }
+  ]
+}
