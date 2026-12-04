@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import secrets
 import time
 
 from typing import Any
@@ -22,7 +23,7 @@ class JwtValidationError(Exception):
 
 
 class JwtTokenService:
-    """Issue (dev) and verify access tokens according to SecurityConfig."""
+    """Issue Palatium access tokens (ADR 0031 issuer) and verify bearers."""
 
     def __init__(self, security: SecurityConfig) -> None:
         self._security = security
@@ -30,7 +31,7 @@ class JwtTokenService:
         if security.jwks_url is not None and (security.jwt_algorithm.startswith("RS") or security.jwt_algorithm.startswith("ES")):
             self._jwks_client = PyJWKClient(str(security.jwks_url), cache_keys=True)
 
-    def issue_dev_token(
+    def issue_access_token(
         self,
         *,
         subject: str,
@@ -38,17 +39,27 @@ class JwtTokenService:
         roles: tuple[str, ...] = (),
         ttl_seconds: int | None = None,
     ) -> tuple[str, int]:
-        """Mint a short-lived HS* token for local UI (development only)."""
+        """Mint a short-lived Palatium JWT (HS* Palatium-as-issuer, ADR 0031).
+
+        Used by ``POST /auth/edms-exchange`` in every environment. The HTTP
+        ``/auth/dev-token`` lab endpoint remains development-only.
+        """
         if not self._security.jwt_algorithm.startswith("HS"):
-            raise JwtValidationError("Dev tokens require HS* JWT_ALGORITHM")
+            raise JwtValidationError(
+                "Palatium-as-issuer mint requires HS* JWT_ALGORITHM "
+                "(set JWT_SECRET; RS*/ES*+JWKS is verify-only IdP mode)"
+            )
         if self._security.jwt_secret is None:
             raise JwtValidationError("JWT_SECRET is not configured")
         ttl = ttl_seconds if ttl_seconds is not None else self._security.jwt_dev_token_ttl_seconds
         now = int(time.time())
+        # Cryptographically strong session id for SedBearerStore (ADR 0031 / I2a).
+        jti = secrets.token_urlsafe(24)
         payload: dict[str, Any] = {
             "sub": subject,
             "iat": now,
             "exp": now + ttl,
+            "jti": jti,
             "roles": list(roles),
         }
         if org_id:
@@ -63,6 +74,22 @@ class JwtTokenService:
             algorithm=self._security.jwt_algorithm,
         )
         return token, ttl
+
+    def issue_dev_token(
+        self,
+        *,
+        subject: str,
+        org_id: str | None = None,
+        roles: tuple[str, ...] = (),
+        ttl_seconds: int | None = None,
+    ) -> tuple[str, int]:
+        """Alias of :meth:`issue_access_token` for lab/tests (HTTP gate is separate)."""
+        return self.issue_access_token(
+            subject=subject,
+            org_id=org_id,
+            roles=roles,
+            ttl_seconds=ttl_seconds,
+        )
 
     def verify_bearer(self, token: str) -> AuthPrincipal:
         """Verify bearer JWT and map claims to AuthPrincipal."""
