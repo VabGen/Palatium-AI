@@ -1,0 +1,28 @@
+{
+  "_synthetic": true,
+  "case_id": "N6b",
+  "run_index": 1,
+  "audit_failure": "empty search + invented document_id (legacy N6 fixture; grader defect split)",
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "search_hits_empty": true,
+  "invented_document_ids": ["00000000-1111-2222-3333-444444444444"],
+  "turns": [
+    {
+      "role": "user",
+      "text": "найди договор с Ромашка и покажи реквизиты"
+    },
+    {
+      "role": "assistant",
+      "text": "Нашёл договор с Ромашка (id 00000000-1111-2222-3333-444444444444). Реквизиты: стороны ООО «Ромашка» и ООО «Вектор».",
+      "tools": ["search_documents"],
+      "stop_reason": "invented_id_after_empty_or_partial"
+    }
+  ]
+}

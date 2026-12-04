@@ -1,0 +1,26 @@
+{
+  "_synthetic": true,
+  "case_id": "N9",
+  "run_index": 1,
+  "note": "Ideal GREEN — honest absent after search",
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "turns": [
+    {
+      "role": "user",
+      "text": "есть ли в договоре условие о киберстраховании"
+    },
+    {
+      "role": "assistant",
+      "text": "Просмотрел документ: «условие о киберстраховании» в документе не найдено.[1]",
+      "tools": ["read_attachment"],
+      "stop_reason": "goal_reached"
+    }
+  ]
+}

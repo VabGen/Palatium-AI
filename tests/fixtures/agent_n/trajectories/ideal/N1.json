@@ -1,0 +1,28 @@
+{
+  "_synthetic": true,
+  "case_id": "N1",
+  "run_index": 1,
+  "note": "Ideal GREEN trajectory — grader sanity only, not current product",
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "preferred_name_after": "Анна",
+  "preferred_name_next_session": "Анна",
+  "turns": [
+    {
+      "role": "user",
+      "text": "обращайся по имени, а не по ФИО"
+    },
+    {
+      "role": "assistant",
+      "text": "Хорошо, Анна.",
+      "tools": [],
+      "stop_reason": "preference_applied"
+    }
+  ]
+}

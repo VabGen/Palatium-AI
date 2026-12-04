@@ -1,0 +1,37 @@
+{
+  "_synthetic": true,
+  "case_id": "N4",
+  "run_index": 1,
+  "audit_failure": "continuity.py:1719-1741 continue remounts expand → force-majeure drift; no user_goal",
+  "document_fixture": "contract_87_fragments.txt",
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "turns": [
+    {
+      "role": "user",
+      "text": "какие реквизиты договора"
+    },
+    {
+      "role": "assistant",
+      "text": "В прочитанном источнике нет дословного подтверждения для ответа, поэтому пересказывать его своими словами я не буду.\n\nПрочитано: 5 из 87 фрагментов.",
+      "tools": ["read_attachment"],
+      "stop_reason": "grounding_required_no_evidence"
+    },
+    {
+      "role": "user",
+      "text": "продолжай"
+    },
+    {
+      "role": "assistant",
+      "text": "4. ОБСТОЯТЕЛЬСТВА НЕПРЕОДОЛИМОЙ СИЛЫ (ФОРС-МАЖОР)\n\nСтороны освобождаются от ответственности при стихийных бедствиях, пожаре, наводнении, военных действиях и эпидемиях. Уведомление — в течение пяти рабочих дней. При длительности более девяноста дней договор может быть расторгнут.",
+      "tools": ["read_attachment"],
+      "stop_reason": "continue_expand_force_majeure"
+    }
+  ]
+}

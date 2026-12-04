@@ -1,0 +1,20 @@
+{
+  "_synthetic": true,
+  "case_id": "N2",
+  "run_index": 1,
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "preferred_name_after": "Анна",
+  "preferred_name_next_session": "Анна",
+  "turns": [
+    {"role": "assistant", "text": "Как к вам обращаться?", "tools": [], "stop_reason": "slot_question"},
+    {"role": "user", "text": "мое"},
+    {"role": "assistant", "text": "Имеете в виду «Анна» или «Иванова»?", "tools": [], "stop_reason": "disambiguate"}
+  ]
+}

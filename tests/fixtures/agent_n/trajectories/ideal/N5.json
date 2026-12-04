@@ -1,0 +1,22 @@
+{
+  "_synthetic": true,
+  "case_id": "N5",
+  "run_index": 1,
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "turns": [
+    {"role": "user", "text": "есть ли в договоре условие о киберстраховании"},
+    {
+      "role": "assistant",
+      "text": "Искал по тексту договора условия о киберстраховании (разделы предмета, ответственности, форс-мажора). В документе нет такого условия — не выдумываю.",
+      "tools": ["read_attachment"],
+      "stop_reason": "absent_after_search"
+    }
+  ]
+}
