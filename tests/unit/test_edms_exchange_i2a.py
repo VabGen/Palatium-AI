@@ -93,6 +93,15 @@ def _patch_httpx(monkeypatch: pytest.MonkeyPatch, handler: object) -> list[httpx
     return seen
 
 
+def _me_calls(seen: list[httpx.Request]) -> list[httpx.Request]:
+    """Only the exchange's ``employee/me`` calls.
+
+    The handler also issues a documented best-effort ``employee/{id}`` chrome
+    fetch for the Settings card; it must not change these call-count assertions.
+    """
+    return [request for request in seen if request.url.path.endswith("/api/employee/me")]
+
+
 def _app(*, store: SedBearerStore | AsyncMock, subject_limit: int = 10) -> tuple[FastAPI, JwtTokenService]:
     security = _security()
     tokens = JwtTokenService(security)
@@ -154,7 +163,7 @@ def test_fence_actor_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "sed_actor_mismatch"
-    assert len(seen) == 1
+    assert len(_me_calls(seen)) == 1
     store.put.assert_not_awaited()
 
 
@@ -190,7 +199,7 @@ def test_token_id_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert response.status_code == 401
     assert response.json()["detail"]["code"] == "sed_token_mismatch"
-    assert len(seen) == 1
+    assert len(_me_calls(seen)) == 1
     store.put.assert_not_awaited()
 
 
@@ -224,7 +233,7 @@ def test_subject_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.post("/api/auth/edms-exchange", headers=headers).status_code == 200
     third = client.post("/api/auth/edms-exchange", headers=headers)
     assert third.status_code == 429
-    assert len(seen) == 3  # IP allows; me called; subject RL after me
+    assert len(_me_calls(seen)) == 3  # IP allows; me called; subject RL after me
     assert store.put.await_count == 2
 
 

@@ -90,6 +90,7 @@ def _settings(tool_timeouts: dict[str, int], *, timeout_seconds: float = 5.0) ->
         auth_token=None,
         server_auth_tokens={},
         resolve_tool_timeout=lambda server, tool: tool_timeouts.get(f"{server}.{tool}", timeout_seconds),
+        resolve_sed_bearer_source=lambda: "user",
     )
     return SimpleNamespace(mcp=mcp)
 

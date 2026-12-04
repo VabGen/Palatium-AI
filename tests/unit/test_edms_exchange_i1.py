@@ -233,6 +233,15 @@ def _patch_httpx(
     return seen, real
 
 
+def _me_calls(seen: list[httpx.Request]) -> list[httpx.Request]:
+    """Only the exchange's ``employee/me`` calls.
+
+    The handler also issues a documented best-effort ``employee/{id}`` chrome
+    fetch for the Settings card; it must not change these call-count assertions.
+    """
+    return [request for request in seen if request.url.path.endswith("/api/employee/me")]
+
+
 def _exchange_app(
     *,
     origins: tuple[str, ...] = (_ORIGIN,),
@@ -318,7 +327,7 @@ def test_origin_allowed_passes(monkeypatch: pytest.MonkeyPatch) -> None:
         headers={"Authorization": "Bearer sed", "Origin": _ORIGIN},
     )
     assert response.status_code == 200, response.text
-    assert len(seen) == 1
+    assert len(_me_calls(seen)) == 1
     store.put.assert_awaited()
 
 
@@ -341,7 +350,7 @@ def test_rate_limit_429_caps_sed_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     assert body == {"detail": "Too Many Requests"}
     assert "100" not in str(body)
     assert "limit" not in str(body).lower()
-    assert len(seen) == limit
+    assert len(_me_calls(seen)) == limit
 
 
 def test_rate_limit_other_ip_unaffected(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -364,7 +373,7 @@ def test_rate_limit_other_ip_unaffected(monkeypatch: pytest.MonkeyPatch) -> None
     assert client.post("/api/auth/edms-exchange", headers=headers).status_code == 429
     ip_box["ip"] = "10.0.0.2"
     assert client.post("/api/auth/edms-exchange", headers=headers).status_code == 200
-    assert len(seen) == 2
+    assert len(_me_calls(seen)) == 2
 
 
 @pytest.mark.parametrize(
