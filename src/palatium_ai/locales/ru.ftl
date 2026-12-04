@@ -22,7 +22,9 @@ mcp_server_unavailable_with_files = Модуль корпоративного п
 
 attachment_text_unavailable = Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
 
-grounding_required_no_evidence = В прочитанном источнике нет дословного подтверждения для ответа, поэтому пересказывать его своими словами я не буду. Уточните, какой фрагмент или какую формулировку нужно найти, — или приложите другой файл.
+grounding_required_no_evidence = После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл.
+
+grounding_fields_searched = Искал поля: { $fields }. Просмотрено фрагментов: { $chunks }.
 
 coverage_read_pages = Прочитано: { $read } из { $total } страниц.
 
@@ -131,27 +133,40 @@ off_graph_skill_deleted = Навык «{ $skill }» удалён.
 
 off_graph_skill_managed = Управление навыком завершено.
 
-# ── Identity (SPEC-005 §4/§7, I8). The register is the user's own evidence (C4): the
-# ── default variant keeps the shipped ты-form, the formal variant is used only when the
-# ── user wrote «вы». The slot *questions* are not here: they are domain data
-# ── (domain/memory/profile_slots.py) because the short-answer resolver recognises them.
+off_graph_code_executed = Python Run завершён.
+
+off_graph_code_execute_result = Запуск Python: { $outcome }{ $detail }
+
+# ── Identity (SPEC-005 §4/§7, I8). SED default register is «вы» (P3b): ``unset`` and
+# ── the Fluent default (`*`) select formal. Informal only when the user wrote «ты»
+# ── (C4 evidence → TurnState.address_formality=informal). Slot *questions* live in
+# ── domain/memory/profile_slots.py (resolver recognition).
 identity_name_stated =
     { $formality ->
-        [formal] Вас зовут { $name }.
-       *[informal] Тебя зовут { $name }.
+        [informal] Тебя зовут { $name }.
+       *[formal] Вас зовут { $name }.
     }
 
 identity_name_restated =
     { $formality ->
-        [formal] Помню, вас зовут { $name }. Что нужно сделать?
-       *[informal] Помню, тебя зовут { $name }. Что нужно сделать?
+        [informal] Помню, тебя зовут { $name }. Что нужно сделать?
+       *[formal] Помню, вас зовут { $name }. Что нужно сделать?
+    }
+
+identity_location_stated =
+    { $formality ->
+        [informal] Ты живёшь в { $location }.
+       *[formal] Вы живёте в { $location }.
     }
 
 identity_correction_ack =
     { $formality ->
-        [formal] Извините, я ошибся — { $statement }
-       *[informal] Извини, я ошибся — { $statement }
+        [informal] Извини, я ошибся — { $statement }
+       *[formal] Извините, я ошибся — { $statement }
     }
+
+#: Preference ack after «обращайся по имени» (P3b) — no ты/вы pronoun.
+address_preference_ack = Хорошо, { $name }.
 assumption_based_on = Ответ основан на допущении.
 # Почему ответ дан с допущением (закрытый код → одна фактическая строка, ADR 0023).
 assumption_basis_optional_retrieval_empty = Поиск по доступным источникам ничего не нашёл.

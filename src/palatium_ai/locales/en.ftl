@@ -22,7 +22,9 @@ mcp_server_unavailable_with_files = The corporate search module is temporarily u
 
 attachment_text_unavailable = Could not extract text from the attached file. Try another format, or check the scan quality.
 
-grounding_required_no_evidence = Nothing in the source I read confirms this answer verbatim, so I will not restate it in my own words. Tell me which passage or wording to look for, or attach another file.
+grounding_required_no_evidence = After searching the requested fields in the inspected source fragments, I found no confirmation. I am not asserting missing data — name the field to look for, or attach another file.
+
+grounding_fields_searched = Searched fields: { $fields }. Fragments inspected: { $chunks }.
 
 coverage_read_pages = Read: { $read } of { $total } pages.
 
@@ -123,13 +125,22 @@ off_graph_skill_deleted = The skill “{ $skill }” is deleted.
 
 off_graph_skill_managed = The skill action is complete.
 
+off_graph_code_executed = Python Run finished.
+
+off_graph_code_execute_result = Python Run: { $outcome }{ $detail }
+
 # ── Identity (SPEC-005 §4/§7, I8). English has no ты/вы distinction, so these lines carry
 # ── no $formality select; the register is still stated in the ru/uk/be/de/fr/es/zh files.
 identity_name_stated = Your name is { $name }.
 
 identity_name_restated = I remember: your name is { $name }. What should I do?
 
+identity_location_stated = You live in { $location }.
+
 identity_correction_ack = Sorry, I got that wrong — { $statement }
+
+address_preference_ack = Okay, { $name }.
+
 assumption_based_on = This answer relies on an assumption.
 # Why the turn proceeded on an assumption (closed code → one factual sentence, ADR 0023).
 assumption_basis_optional_retrieval_empty = The search of available sources returned nothing.
