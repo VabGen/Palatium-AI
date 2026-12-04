@@ -43,7 +43,8 @@ from palatium_ai.presentation.api.routers import (
     sessions,
 )
 from palatium_ai.presentation.middleware.auth import AuthMiddleware
-from palatium_ai.presentation.middleware.rate_limit import RateLimitMiddleware
+from palatium_ai.presentation.middleware.edms_exchange_origin import EdmsExchangeOriginMiddleware
+from palatium_ai.presentation.middleware.rate_limit import FixedWindowCounter, RateLimitMiddleware
 from palatium_ai.presentation.middleware.tracing import TracingMiddleware
 from palatium_ai.presentation.security.jwt import JwtTokenService
 from palatium_ai.presentation.websockets.session import register_websocket_routes
@@ -91,14 +92,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = resolved_settings
     application.state.security_config = resolved_settings.security
     application.state.token_service = token_service
+    #: Per-subject exchange budget (I2a): the router reads it, middleware cannot own it.
+    application.state.edms_exchange_subject_limiter = FixedWindowCounter(
+        limit=resolved_settings.mcp.edms_exchange_subject_rate_limit,
+        window_seconds=resolved_settings.mcp.edms_exchange_subject_rate_limit_window_seconds,
+    )
     register_error_handlers(application)
 
     # Middleware order: last added runs first on the request path.
+    # Shared RL → exchange RL → Origin ⇒ Origin first (403 does not burn either budget).
+    # Exchange has its own limit/bucket (EDMS_EXCHANGE_RATE_LIMIT), not shared with API_*.
     application.add_middleware(
         RateLimitMiddleware,
         limit=resolved_settings.security.api_rate_limit,
         window_seconds=resolved_settings.security.api_rate_limit_window_seconds,
         path_prefixes=resolved_settings.security.rate_limit_path_prefixes,
+    )
+    application.add_middleware(
+        RateLimitMiddleware,
+        limit=resolved_settings.mcp.edms_exchange_rate_limit,
+        window_seconds=resolved_settings.mcp.edms_exchange_rate_limit_window_seconds,
+        path_prefixes=(RateLimitMiddleware.EXCHANGE_PATH,),
+    )
+    application.add_middleware(
+        EdmsExchangeOriginMiddleware,
+        allowed_origins=resolved_settings.mcp.edms_exchange_origin_list,
     )
     metrics_public = resolved_settings.security.metrics_public if resolved_settings.app.environment == "development" else False
     application.add_middleware(

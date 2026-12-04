@@ -170,6 +170,18 @@ async function apiFailure(res: Response): Promise<ApiError> {
   return new ApiError(res.status, await errorDetail(res));
 }
 
+/**
+ * Статусы, при которых host-refresh токена не запрашивается (I2a).
+ *
+ * 403/429/502 are hard stops: the exchange was refused, rate-limited, or the gateway
+ * failed, so asking the host for another SED token would only repeat the same refusal.
+ * Restored here because `tests/unit/exchange-backoff.test.ts` (I2a) imports it, while
+ * the commit that added the test left the implementation in the base worktree only.
+ */
+export function isExchangeStopStatus(status: number): boolean {
+  return status === 403 || status === 429 || status === 502;
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Auth
 // ────────────────────────────────────────────────────────────────────────────

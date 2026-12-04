@@ -75,18 +75,119 @@ class MCPConfig(BaseConfig):
         default="localhost,127.0.0.1,::1,mcp-edms,mcp-analytics,mcp-platform",
         validation_alias="MCP_HTTP_ALLOWED_HOSTS",
     )
+    # Legacy bool (ADR 0031): true≈inbound Palatium JWT as SED bearer (broken for
+    # Канцлер HS256). Prefer EDMS_SED_BEARER_SOURCE. When SOURCE unset, false→smoke.
+    edms_forward_inbound_bearer: bool = Field(
+        default=False,
+        validation_alias="EDMS_FORWARD_INBOUND_BEARER",
+    )
+    # store = Redis SED bearer from /api/auth/edms-exchange; smoke = EDMS_USER_BEARER;
+    # inbound = legacy forward of Palatium JWT (lab only / tests).
+    edms_sed_bearer_source: str = Field(
+        default="smoke",
+        validation_alias="EDMS_SED_BEARER_SOURCE",
+    )
+    # Host-side Канцлер API origin for exchange (same key as mcp-edms adapter).
+    edms_base_url: str | None = Field(default=None, validation_alias="EDMS_BASE_URL")
+    edms_tls_verify: bool = Field(default=True, validation_alias="EDMS_TLS_VERIFY")
+    edms_user_bearer: SecretStr | None = Field(
+        default=None,
+        validation_alias="EDMS_USER_BEARER",
+    )
+    edms_exchange_ttl_seconds: int = Field(
+        default=1800,
+        ge=60,
+        le=86_400,
+        validation_alias="EDMS_EXCHANGE_TTL_SECONDS",
+    )
+    # Exact Origin allow-list for POST /api/auth/edms-exchange (CSV). Empty OK at
+    # boot only in development (gate still 403); staging/production refuse empty.
+    edms_exchange_origins: str = Field(
+        default="",
+        validation_alias="EDMS_EXCHANGE_ORIGINS",
+        description="Comma-separated Origins (scheme+host+port). No wildcards.",
+    )
+    # Dedicated exchange budget (own RateLimitMiddleware bucket; not shared with API_*).
+    edms_exchange_rate_limit: int = Field(
+        default=10,
+        ge=1,
+        le=1000,
+        validation_alias="EDMS_EXCHANGE_RATE_LIMIT",
+    )
+    edms_exchange_rate_limit_window_seconds: int = Field(
+        default=60,
+        ge=1,
+        le=3600,
+        validation_alias="EDMS_EXCHANGE_RATE_LIMIT_WINDOW_SECONDS",
+    )
+    # Per-subject exchange mint budget (after me; SED call already done — IP limit protects SED).
+    edms_exchange_subject_rate_limit: int = Field(
+        default=10,
+        ge=1,
+        le=1000,
+        validation_alias="EDMS_EXCHANGE_SUBJECT_RATE_LIMIT",
+    )
+    edms_exchange_subject_rate_limit_window_seconds: int = Field(
+        default=60,
+        ge=1,
+        le=3600,
+        validation_alias="EDMS_EXCHANGE_SUBJECT_RATE_LIMIT_WINDOW_SECONDS",
+    )
+    # Cap for Redis SED bearer TTL (min with Канцлер exp - now).
+    # Deployed Environments additionally require 1..3600 via Settings fail-closed.
+    edms_sed_bearer_ttl_cap: int = Field(
+        default=900,
+        ge=0,
+        le=86_400,
+        validation_alias="EDMS_SED_BEARER_TTL_CAP",
+    )
 
     consul_url: str | None = Field(default=None, validation_alias="MCP_CONSUL_URL")
     consul_token: SecretStr | None = Field(default=None, validation_alias="MCP_CONSUL_TOKEN")
     consul_datacenter: str | None = Field(default=None, validation_alias="MCP_CONSUL_DATACENTER")
     consul_prefix: str = Field(default="mcp/", validation_alias="MCP_CONSUL_PREFIX")
 
-    @field_validator("auth_token", "consul_token", "servers_file", "jwt_secret", mode="before")
+    @field_validator(
+        "auth_token",
+        "consul_token",
+        "servers_file",
+        "jwt_secret",
+        "edms_user_bearer",
+        "edms_base_url",
+        mode="before",
+    )
     @classmethod
     def _empty_auth_token_as_none(cls, value: object) -> object:
         if value is None or value == "":
             return None
         return value
+
+    @field_validator("edms_sed_bearer_source")
+    @classmethod
+    def _sed_bearer_source(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if cleaned not in {"store", "smoke", "inbound"}:
+            raise ValueError("EDMS_SED_BEARER_SOURCE must be store|smoke|inbound")
+        return cleaned
+
+    @field_validator("edms_exchange_origins")
+    @classmethod
+    def _forbid_exchange_origin_wildcards(cls, value: str) -> str:
+        for origin in (part.strip() for part in value.split(",")):
+            if not origin:
+                continue
+            if origin == "*" or "*" in origin:
+                raise ValueError("EDMS_EXCHANGE_ORIGINS must not contain wildcards (*)")
+        return value
+
+    def resolve_sed_bearer_source(self) -> str:
+        """Effective SED bearer source (ADR 0031)."""
+        return self.edms_sed_bearer_source
+
+    @property
+    def edms_exchange_origin_list(self) -> tuple[str, ...]:
+        """Parsed exact Origins for edms-exchange (empty → Origin middleware 403)."""
+        return tuple(origin.strip() for origin in self.edms_exchange_origins.split(",") if origin.strip())
 
     @field_validator("jwt_issuer", mode="before")
     @classmethod

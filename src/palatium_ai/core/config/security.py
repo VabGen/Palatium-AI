@@ -38,7 +38,9 @@ class SecurityConfig(BaseConfig):
     api_rate_limit_path_prefixes: str = Field(
         default=("/api/intents/,/api/hitl/,/api/documents/,/api/sessions/,/api/projects/,/api/admin/,/api/agents/,/api/memory/"),
         validation_alias="API_RATE_LIMIT_PATH_PREFIXES",
-        description="Comma-separated path prefixes protected by the API rate limiter.",
+        description=(
+            "Comma-separated path prefixes for API_RATE_LIMIT. edms-exchange uses EDMS_EXCHANGE_RATE_LIMIT (separate bucket)."
+        ),
     )
     admin_roles: str = Field(default="admin", validation_alias="ADMIN_ROLES")
     manager_roles: str = Field(
@@ -207,8 +209,14 @@ class SecurityConfig(BaseConfig):
 
     @property
     def rate_limit_path_prefixes(self) -> tuple[str, ...]:
-        """Path prefixes subject to API_RATE_LIMIT."""
-        prefixes = tuple(prefix.strip() for prefix in self.api_rate_limit_path_prefixes.split(",") if prefix.strip())
+        """Path prefixes subject to API_RATE_LIMIT (exchange path stripped if present)."""
+        # Keep literal in sync with RateLimitMiddleware.EXCHANGE_PATH (no core→presentation import).
+        exchange = "/api/auth/edms-exchange"
+        prefixes = tuple(
+            prefix.strip()
+            for prefix in self.api_rate_limit_path_prefixes.split(",")
+            if prefix.strip() and prefix.strip() != exchange
+        )
         if not prefixes:
             raise RuntimeError("API_RATE_LIMIT_PATH_PREFIXES must list at least one prefix")
         return prefixes

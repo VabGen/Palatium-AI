@@ -161,6 +161,47 @@ class MCPJsonRpcClient:
             return {}
         return {"Authorization": f"Bearer {token}"}
 
+    def _sed_forward_headers(self) -> dict[str, str]:
+        """Forward SED user bearer + actor id to EDMS MCP (ADR 0031).
+
+        Host→MCP ``Authorization`` remains ``aud=mcp:edms``; SED calls use
+        ``X-EDMS-User-Bearer`` only. Never invent a SED login here.
+
+        Source (``EDMS_SED_BEARER_SOURCE``):
+        - ``store`` / ``smoke`` — request-scoped SED bearer from middleware
+        - ``inbound`` — legacy Palatium inbound JWT (broken against Канцлер HS256)
+        Actor id is always forwarded for write fencing.
+        """
+        if self._server_name != "edms":
+            return {}
+        from palatium_ai.core.logging.context import user_id_var
+        from palatium_ai.core.security.inbound_bearer import current_inbound_bearer
+        from palatium_ai.core.security.sed_bearer_context import current_sed_bearer
+
+        headers: dict[str, str] = {}
+        source = self._settings.mcp.resolve_sed_bearer_source()
+        sed_bearer = current_inbound_bearer() if source == "inbound" else current_sed_bearer()
+        if sed_bearer:
+            headers["X-EDMS-User-Bearer"] = sed_bearer
+        actor = user_id_var.get()
+        if actor:
+            headers["X-EDMS-Actor-User-Id"] = actor
+        return headers
+
+    def _open_client(self) -> Any:
+        """Build FastMCP ``Client`` with Host JWT and optional SED forward headers."""
+        from fastmcp import Client
+        from fastmcp.client.transports import StreamableHttpTransport
+
+        auth = self._auth_token()
+        forward = self._sed_forward_headers()
+        if forward:
+            return Client(
+                StreamableHttpTransport(self._server_url, headers=forward, auth=auth),
+                mode="auto",
+            )
+        return Client(self._server_url, auth=auth, mode="auto")
+
     async def list_tools(self) -> list[MCPToolDescriptor]:
         """tools/list with full schemas."""
         return await self._with_retry(self._list_tools_once)
@@ -212,22 +253,13 @@ class MCPJsonRpcClient:
         return float(mcp.timeout_seconds)
 
     async def _list_tools_once(self) -> list[MCPToolDescriptor]:
-        from fastmcp import Client
-
         logger.debug("mcp.client.list_tools", server_url=self._server_url)
         timeout = self._timeout_seconds()
         lock = await _session_lock_for(self._server_url)
         try:
             # Timeout covers tools/list only — not Streamable HTTP handshake in
             # Client.__aenter__ (startup warm otherwise false-timeouts EDMS).
-            async with (
-                lock,
-                Client(
-                    self._server_url,
-                    auth=self._auth_token(),
-                    mode="auto",
-                ) as client,
-            ):
+            async with lock, self._open_client() as client:
                 async with asyncio.timeout(timeout):
                     tools = await client.list_tools()
         except TimeoutError as exc:
@@ -237,8 +269,6 @@ class MCPJsonRpcClient:
         return [_tool_to_descriptor(tool) for tool in tools]
 
     async def _call_tool_once(self, tool_call: MCPToolCall) -> MCPToolResult:
-        from fastmcp import Client
-
         logger.debug(
             "mcp.client.call_tool",
             server_url=self._server_url,
@@ -247,14 +277,7 @@ class MCPJsonRpcClient:
         timeout = self._timeout_seconds(tool_call.name)
         lock = await _session_lock_for(self._server_url)
         try:
-            async with (
-                lock,
-                Client(
-                    self._server_url,
-                    auth=self._auth_token(),
-                    mode="auto",
-                ) as client,
-            ):
+            async with lock, self._open_client() as client:
                 async with asyncio.timeout(timeout):
                     result = await client.call_tool(tool_call.name, tool_call.arguments)
         except TimeoutError as exc:
