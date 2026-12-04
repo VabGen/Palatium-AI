@@ -228,7 +228,14 @@ class ToolSpan:
 
 @contextmanager
 def tool_span(*, tool_name: str, mcp_server: str, rbac_decision: str) -> Iterator[ToolSpan]:
-    """One tool call: ``rbac.decision`` is the code's verdict, not the model's claim."""
+    """One tool call: ``rbac.decision`` is the code's verdict, not the model's claim.
+
+    Always records into the turn tool ledger (ADR 0033) even when OTel/Langfuse is down.
+    """
+    from palatium_ai.core.observability.turn_tool_ledger import record_turn_tool
+
+    status = (rbac_decision or "unknown").strip() or "unknown"
+    record_turn_tool(name=tool_name, status=status, mcp_server=mcp_server)
     tracer = get_tracer()
     if tracer is None:
         yield ToolSpan(None)
@@ -240,7 +247,7 @@ def tool_span(*, tool_name: str, mcp_server: str, rbac_decision: str) -> Iterato
             {
                 ATTR_TOOL_NAME: (tool_name or "unknown").strip(),
                 ATTR_MCP_SERVER: (mcp_server or "").strip(),
-                ATTR_RBAC_DECISION: (rbac_decision or "unknown").strip(),
+                ATTR_RBAC_DECISION: status,
             },
         )
         tool = ToolSpan(span, tool_name=tool_name, started=started)

@@ -130,7 +130,7 @@ palatium-assistant::part(launcher) { background: #123024; border-radius: 12px; }
 | Бандл | `web/dist-widget/palatium-assistant.v<version>.<hash>.iife.js` | Single-file IIFE, `target: es2022` (СЭД = Chromium Edge), без `eval` (CSP-дружелюбен) |
 | Манифест релиза | `web/dist-widget/release.json` | Версия, имя файла, SRI-дайджест, размеры, политика кэша |
 | CEM | `web/dist-widget/custom-elements.json` (источник — `web/custom-elements.json`) | Контракт элемента для IDE и тулингов; входит в артефакт |
-| Стенд | `web/standalone.html` | Разработка без СЭД: мок-хост, `close()`/`open()`, темы, `::part()` |
+| Стенд | `web/standalone.html` | Мок-хост: `localStorage.token`→`sedToken` или lab `dev-token`; `close()`/`open()`, темы, `::part()` |
 
 ### Имя, кэш, SRI
 
@@ -364,11 +364,12 @@ window.addEventListener('sed:action-requested', event => {
 - Смена документа не перезагружает страницу и не теряет диалог: `sed:context-changed` идемпотентен.
 - До загрузки скрипта контекст можно положить в `window.__palatiumSedContext` (гонка с `customElements.define`).
 
-Минимальный host для копирования — мок-хост в `web/standalone.html` (~60 строк: `buildContext()`, три
-listener'а, две кнопки). Это референс, а не пример «для разработки»: он реализует ровно тот контракт, что в
-таблице выше, — контекст, refresh, тред (§9.2.2) и чтение согласованности tenant'а; обработчик
-`sed:action-requested` в него намеренно не добавлен, потому что производителя события в виджете ещё нет
-(§9.2.1), а listener без источника событий — мёртвый код. Образец обработчика для СЭД — в §9.2.1.
+Минимальный host для копирования — мок-хост в `web/standalone.html` (`buildContext()`, listener'ы,
+кнопки). Это референс контракта: контекст, refresh, тред (§9.2.2). Auth как у Канцлера (ADR 0031 /
+§9.3): при наличии `localStorage.token` host отдаёт `SedContext.sedToken` (виджет storage не читает);
+если ключа нет — lab-fallback `POST /api/auth/dev-token` → Palatium `token`. При boot с LS-токеном
+контекст кладётся в `window.__palatiumSedContext` без клика. Образец обработчика `sed:action-requested`
+для СЭД — в §9.2.1.
 
 #### 9.2.2. Тред диалога: кто его хранит и как вернуть
 
@@ -410,44 +411,219 @@ function buildContext() {
 Проверить на стенде: отправить сообщение → перезагрузить страницу СЭД → context с сохранённым `threadId` →
 история на месте, следующее сообщение уходит в тот же тред.
 
-### 9.3. Токен: жизненный цикл
+### 9.3. Токен: жизненный цикл (ADR 0031 — exchange)
+
+Канцлер подписывает JWT через **HS256** без JWKS. Palatium **не** принимает сырой Канцлер JWT как
+`Authorization` к своему API и **не** держит HMAC-секрет Канцлера. Модель:
+
+1. Host отдаёт `SedContext.sedToken` = `localStorage.token` (Канцлер access).
+2. Виджет вызывает `POST /api/auth/edms-exchange` с этим Bearer.
+3. Palatium валидирует live `GET {EDMS_BASE_URL}/api/employee/me`, минтит короткий Palatium JWT
+   (`sub=me.id`, `org_id=me.orgId`), кладёт Канцлер bearer в Redis (`EDMS_SED_BEARER_SOURCE=store`).
+   В теле ответа — session userinfo: `displayName` (SED `createFullNameWithInitial`,
+   напр. `Хомиченок А.В.`) + `avatarUrl` → `GET /api/auth/edms-me-avatar` (прокси
+   `avatar_small`). ФИО/фото не в JWT. Виджет кладёт имя в chrome профиля и тянет
+   аватар Bearer'ом → blob URL.
+4. Дальше `Authorization` к Palatium = Palatium JWT; Host→MCP `X-EDMS-User-Bearer` = bearer из store.
 
 ```mermaid
 sequenceDiagram
-  participant H as СЭД
-  participant W as виджет
-  W->>H: sed:assistant-context-requested
-  H-->>W: sed:context-changed { token, ... }
-  Note over W: токен в памяти модуля (без storage)
-  W->>W: 401 на /api/* → sed:auth-token-requested (один на серию параллельных 401)
-  H-->>W: sed:auth-token-refreshed { token }
-  W->>W: ровно один повтор исходного запроса
-  Note over H,W: нет ответа 5 с → ошибка обновления; нет контекста 500 мс → автономный режим
+  participant H as SED_host
+  participant W as widget
+  participant P as Palatium_API
+  W->>H: sed_assistant_context_requested
+  H-->>W: sed_context_changed sedToken_user_scope
+  W->>P: POST_auth_edms_exchange Bearer_sedToken
+  P-->>W: Palatium_JWT
+  Note over W: Palatium JWT only in memory
+  W->>W: 401 on_api → sed_auth_token_requested
+  H-->>W: sed_auth_token_refreshed sedToken
+  W->>P: re_exchange
+  W->>W: one retry of original request
 ```
 
-- Виджет **не** обновляет токен сам: `POST /api/auth/dev-token` в host-режиме запрещён (обход модели доступа СЭД).
-- Параллельные `401` дедуплицируются в один запрос к host'у: шторм 401 не превращается в шторм событий.
-- Повтор после обновления — ровно один (иначе три таймаута подряд при мёртвом refresh).
-- Сеть и `5xx` повторяются (2 повтора с растущей паузой), `4xx` — нет: ошибка ввода не лечится повтором.
-- Перезагрузка страницы СЭД стирает токен (он только в памяти) — host обязан снова ответить на
-  `sed:assistant-context-requested`; иначе это не ошибка виджета, а отсутствие контекста с его стороны.
-- Автономный режим (нет контекста за 500 мс) — режим **разработки**, а не второй способ авторизации: вне
-  `development` эндпоинт `/api/auth/dev-token` отдаёт `404`, и виджет покажет ошибку токена. Хосту не нужно
-  его «включать» — нужно ответить контекстом.
+#### 9.3.1. Скелет host-адаптера (СЭД)
 
-**Требования к токену** (бэкенд Palatium проверяет сам; виджет читает только `org_id` для §9.4):
+Host **читает** свой storage; виджет — никогда. User bearer только
+`localStorage.token` (+ `refreshToken` для refresh). Не класть в `sedToken`
+`edsAppToken` / любой plugin-токен (страховка от случайной подмены).
+Стендовый мок-хост (`web/standalone.html`) зеркалит тот же путь: LS `token` →
+`sedToken`; без ключа — lab `dev-token`.
+
+**Вопрос хост-команде (безопасность, не блокер интеграции):** что такое
+`edsAppToken` (UUID рядом с `token`/`refreshToken` в Local Storage) и нужна ли
+ротация после возможной утечки на скриншотах? `edms_plugin_access_token` с
+повестки снят (в storage стенда не используется нашим путём).
+
+События host↔виджет идут как **same-window `CustomEvent`** на `window` (или на элемент
+виджета). **iframe-режим не поддержан** до отдельного решения: при iframe понадобится
+`postMessage` с явным `targetOrigin` (никогда `*`) и проверка `event.origin` в виджете —
+этот код сюда не добавляем.
+
+**Авторизация на бэкенде не читает `scope` / `user` из host-контекста.**
+`scope.tenantId` / `user.orgId` в событии — клиентский UX-контекст. Palatium берёт
+`sub` / `org_id` только из live `GET api/employee/me` при exchange. Подмена `scope`
+на хосте **не** меняет доступ.
+
+```js
+import { getToken, getMe } from './fetchAuth'; // SoT: localStorage.token + sessionStorage.me
+import { refreshAuthorizationFunc } from './api/authApi';
+
+function buildContext(documentRef, threadId) {
+  const sedToken = getToken();
+  const me = /* sync from sessionStorage.me or await getMe() */;
+  return {
+    sedToken,
+    user: {
+      id: me.id,
+      orgId: String(me.orgId),
+      firstName: me.firstName,
+      lastName: me.lastName,
+      fullName: [me.lastName, me.firstName, me.middleName].filter(Boolean).join(' '),
+      departmentId: me.departmentId,
+      departmentName: me.departmentName,
+      localization: me.localization,
+      active: me.active,
+      fired: me.fired,
+    },
+    permissions: {
+      authorities: me.authorities || [],
+      roles: (me.roles || []).map(String),
+      archivist: !!me.archivist,
+    },
+    // UX only — backend auth ignores these; org_id comes from SED /me at exchange.
+    scope: {
+      tenantId: String(me.orgId),
+      departmentIds: me.departmentId ? [me.departmentId] : [],
+    },
+    document: documentRef,
+    ...(threadId ? { threadId } : {}),
+  };
+}
+
+window.addEventListener('sed:assistant-context-requested', () => {
+  window.dispatchEvent(new CustomEvent('sed:context-changed', { detail: buildContext(...) }));
+});
+
+let _lastSedRefreshAt = 0;
+let _lastSedRefreshToken = '';
+
+window.addEventListener('sed:auth-token-requested', async () => {
+  try {
+    const refreshToken = localStorage.getItem('refreshToken');
+    const tokens = await refreshAuthorizationFunc(refreshToken); // updates LS token/refreshToken
+    const next = tokens.token;
+    const now = Date.now();
+    // At most one sed:auth-token-refreshed per several seconds for the same token —
+    // otherwise the widget re-exchanges and each call hits SED /me.
+    if (next === _lastSedRefreshToken && now - _lastSedRefreshAt < 3000) {
+      return;
+    }
+    _lastSedRefreshToken = next;
+    _lastSedRefreshAt = now;
+    window.dispatchEvent(
+      new CustomEvent('sed:auth-token-refreshed', { detail: { sedToken: next } })
+    );
+  } catch (_err) {
+    // Do NOT re-send the old sedToken. Failure event carries empty detail;
+    // silence is also OK — the widget stops on timeout / backoff.
+    window.dispatchEvent(new CustomEvent('sed:auth-token-refresh-failed', { detail: {} }));
+  }
+});
+
+// Proposed (I2c — not wired yet). Until then this event has no effect on Palatium.
+window.addEventListener('sed:user-logged-out' /* host-internal */, () => {
+  window.dispatchEvent(new CustomEvent('sed:auth-logged-out', { detail: {} }));
+});
+```
+
+- Виджет **не** обновляет Канцлер token сам: `POST /api/auth/dev-token` в host-режиме запрещён.
+- При ошибке refresh: **не** повторять старый `sedToken`; событие
+  `sed:auth-token-refresh-failed` с **пустым** `detail` или тишина → виджет
+  остановится по таймауту / backoff.
+- Не слать `sed:auth-token-refreshed` чаще ~1 раза / несколько секунд для того же
+  токена (каждый refresh → re-exchange → SED `me`).
+- **Logout:** предлагаемое событие `sed:auth-logged-out` — **без** `detail` полей и
+  **без** токена. Задумано: виджет вызовет защищённый эндпоинт, backend сделает
+  `delete_all` по `sub` текущего Palatium JWT. HTTP logout **ещё нет** (итерация I2c);
+  до неё событие **ни на что не влияет**; защита bearer = только Redis TTL cap.
+- Параллельные `401` дедуплицируются в один запрос к host'у.
+- Повтор после exchange — ровно один.
+- Lab/CI: `EDMS_SED_BEARER_SOURCE=smoke` + `EDMS_USER_BEARER` (без store); prod embed = `store`.
+
+Две вкладки: каждая получает свой Palatium JWT/`jti` и свой Redis-ключ; store не
+затирает соседнюю сессию (лимит 5 на `sub`). Fence: re-exchange с чужим
+`accessToken.sub` → 403 `sed_actor_mismatch` без mint. Виджет: на 403/429/502
+**не** шлёт `sed:auth-token-requested`; на 401 — максимум 2 повтора с backoff.
+
+#### 9.3.2. Prod env checklist (embed auth)
+
+##### Turn tracing (ADR 0033)
+
+На каждый ход пишется компактный `agent.turn.trace` (structlog) + атрибуты
+`palatium.turn.*` на текущем OTel span, **если** tracing поднят. Поля: `stop_reason`
+(`goal_reached` \| `budget` \| `needs_user` \| `refusal`), `refusal_ftl_key`,
+`tools[]` (имя/статус, без аргументов), `tool_hops` / `graph_hop_count`,
+`topic_verdict`, токены (`token_*`, `llm_calls`), отпечаток user text
+(`user_text_sha256_16` / `user_text_chars` — **не** сырой текст).
+
+| Переменная | Prod / staging |
+|---|---|
+| `OTEL_ENDPOINT` | OTLP/HTTP traces URL коллектора (Langfuse / Jaeger / Grafana). Пусто → **fallback**: только structlog `agent.turn.trace`, запрос **не** падает |
+| `OTEL_CAPTURE_CONTENT` | `false` (игнорируется вне `development`) |
+| Langfuse UI | опционален: читает тот же OTLP; недоступность ≠ отказ API |
+
+Запрещено в трассе: `bearer`, `refreshToken`, `Authorization`, сырой user text,
+аргументы tools. Гейт: `tests/unit/test_turn_trace_no_secrets.py`.
+
+Обязательные значения смысла (секреты не перечисляем):
+
+| Переменная | Prod / staging |
+|---|---|
+| `ENVIRONMENT` | `staging` или `production` (**не** `development`) |
+| `EDMS_SED_BEARER_SOURCE` | `store` (иначе процесс не стартует) |
+| `EDMS_BASE_URL` | API origin Канцлера (`https://edms.edo.iba`, не SPA). Deployed+`store`: обязателен, только `https`, host ≠ любой host из `EDMS_EXCHANGE_ORIGINS` |
+| `CORS_ORIGINS` | должен включать Origin виджета (`https://next.edo.iba`); deployed отвергает `*`, loopback и плейсхолдеры (`example.com`, `.test`, …) |
+| `EDMS_EXCHANGE_ORIGINS` | точные Origin СЭД (CSV), напр. `https://next.edo.iba` — без `*` |
+| `EDMS_FORWARD_INBOUND_BEARER` | `false` |
+| `EDMS_USER_BEARER` | пусто |
+| `EDMS_EXCHANGE_RATE_LIMIT` / `…_WINDOW_SECONDS` | IP-бюджет exchange (дефолт **10** / 60 с) |
+| `EDMS_EXCHANGE_SUBJECT_RATE_LIMIT` | per-sub mint-бюджет (дефолт 10 / 60 с; SED `me` уже вызван) |
+| `EDMS_SED_BEARER_TTL_CAP` | cap TTL Redis (дефолт 900; deployed 1..3600). **Без host logout** срок жизни bearer = этот TTL (ставь минимально допустимый) |
+| Redis | доступен для `SedBearerStore` |
+
+**Секреты в env-файлах:** гейт `scripts/check_env_secrets.py --baseline`
+(pre-commit / `ci_quality`) блокирует **новые** находки; текущие деды в
+`scripts/check_env_secrets.baseline.json` (**временный** baseline, цель — пустой
+`findings`). Ограничение: смена значения у ключа уже в baseline не ловится.
+Реальные секреты — секрет-хранилище / нетрекаемый файл. Решение владельца:
+очистить трекаемые env → пустой baseline **или** untrack + `*.example`.
+
+**Клиентский IP:** в репозитории нет trusted-proxy / `X-Forwarded-For`. Rate limit exchange
+берёт `request.client.host`. Сейчас API ожидается **без reverse proxy** перед uvicorn
+(или с ProxyHeaders только после явной настройки `--forwarded-allow-ips`). Пока прокси нет —
+общий «IP прокси» не возникает. Если API окажется за прокси без allow-list, лимит станет
+общим на всех клиентов — не деплоить так.
+
+**Lab vs live:** `KNOWN_ENVIRONMENTS` = `development` \| `staging` \| `production`.
+Отдельного значения `lab` нет — lab = `ENVIRONMENT=development` (`smoke`/`inbound` разрешены).
+Стенд на `next.edo.iba` с `ENVIRONMENT=development` получает lab-поведение; для live-стенда
+ставьте `ENVIRONMENT=staging` (и `EDMS_SED_BEARER_SOURCE=store`).
+
+Development: пустой `EDMS_EXCHANGE_ORIGINS` допустим при старте, но Origin-гейт **закрыт**
+(любой exchange → 403, пока список не задан); `smoke`/`inbound` разрешены.
+
+**Требования к Palatium JWT** (после exchange; виджет читает `org_id` для §9.4):
 
 | Требование | Почему |
 |---|---|
-| Выпущен стендом Palatium (`HS*` с общим секретом либо `RS`/`ES` + `JWKS`), не самописный | подпись проверяет `presentation/security/jwt.py`; алгоритм — ОДИН, из конфига; иначе каждый запрос = `401` |
-| Обязательные claims: `sub` (непустой), `exp` | `options={"require": ["exp", "sub"]}` — без них токен отклоняется |
-| `iss` / `aud` — если заданы в конфиге Palatium | при `JWT_ISSUER`/`JWT_AUDIENCE` они проверяются; при пустых значениях — не проверяются вовсе |
-| `org_id` (допустим `org`) = tenant пользователя | из него берётся tenant-изоляция памяти; при расхождении с `scope.tenantId` контекст отбрасывается (§9.4) |
-| При step-up-сценариях — `acr`/`amr` и claim привязки карточки | `infrastructure/hitl/idp_acr_step_up.py` проверяет их, а не только подпись |
-| Короткий TTL + обновление по `sed:auth-token-requested` | токен живёт в памяти: после F5 нужен новый контекст (таблица выше) |
+| Выпущен Palatium (`HS*` mint на exchange) | подпись проверяет `presentation/security/jwt.py` |
+| Обязательные claims: `sub`, `exp`, `org_id` | `sub`/`org_id` из SED `me`; иначе 401 / tenant mismatch |
+| `iss` / `aud` — если заданы в конфиге Palatium | проверяются при наличии |
+| Короткий TTL + refresh через host `sedToken` | F5 стирает память виджета; host снова отдаёт контекст |
 
-`roles` (или `role`, или Keycloak-овский `realm_access.roles`) уходят в `AuthPrincipal.roles` — на tenant не
-влияют; `SedContext.permissions.roles` — UUID из `getMe()`, отдельная ось (§9.4).
+`roles` из Palatium JWT → `AuthPrincipal.roles`; `SedContext.permissions.roles` — UUID из `getMe()`,
+отдельная ось (§9.4). Claim `aud=mcp:edms` — только Host→MCP mint, не SED token.
 
 ### 9.4. Tenant, права, PII
 

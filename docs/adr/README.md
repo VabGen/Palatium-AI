@@ -74,7 +74,7 @@ ADR — не бюрократия, а страховка от повторног
 | [0006](0006-canvas-server-authoritative-documents.md) | Canvas = server-authoritative `ContentDocument`; reject Yjs CRDT | accepted |
 | [0007](0007-vision-image-parts.md) | Vision как `ImagePart` сообщения, не base64 в тексте; OCR остаётся | accepted |
 | [0008](0008-memory-origin-trust-ceiling.md) | Origin ceiling + staged trust (ASI-06) на medium | proposed |
-| [0009](0009-langgraph-supervisor-workers.md) | LangGraph Supervisor→workers→Critic; reject Swarm/SDK rewrite | accepted |
+| [0009](0009-langgraph-supervisor-workers.md) | LangGraph Supervisor→workers→Critic; reject Swarm/SDK rewrite | accepted (superseded in part by 0033) |
 | [0010](0010-agents-audit-w1-w6-closure.md) | Audit W1–W6 closure: baselines, fail-soft PII, reserve triggers | accepted |
 | [0011](0011-observability-cost-contracts.md) | Observability, cost & contracts (W7–W8) | accepted |
 | [0012](0012-product-quality-evals.md) | Product-quality evals (W9): semantic / context / multi-turn / formatter | accepted |
@@ -92,3 +92,10 @@ ADR — не бюрократия, а страховка от повторног
 | [0024](0024-one-fence-grammar.md) | Одна грамматика untrusted-конвертов в `core/prompting/fences.py`: билдеры/парсеры/санитайзер входа, AST-гейт на литерал `<<<` | accepted |
 | [0025](0025-deterministic-emit-never-shows-envelopes.md) | Deterministic-эмит Formatter не показывает конверты: снять оболочку или уйти на LLM-путь | accepted |
 | [0026](0026-memory-entry-author-column.md) | Автор записи памяти: nullable `author_user_id` + DELETE-политика для clear (черновик; миграция не входит) | proposed |
+| [0027](0027-magma-lite-entity-edges.md) | MAGMA-lite entity edges: острова MemoryFact ожидаемы; typed edges — отдельная волна + HITL | accepted |
+| [0028](0028-conversation-first-writer.md) | Диалог — истина писателя; шаблон social retired (I13/I20) | accepted |
+| [0029](0029-server-python-code-execute.md) | Серверный Python Run: HITL-bound one-shot sandbox; coder draft-only | proposed |
+| [0030](0030-edms-mcp-thin-adapter.md) | EDMS MCP тонкий адаптер Канцлер; reject fat AI MCP | accepted |
+| [0031](0031-edms-embed-token-exchange.md) | Embed auth: SED exchange + server-bound bearer | accepted |
+| [0032](0032-answer-source-routing.md) | Ось `answer_source` — мир ответа; reject phrase-if routing | accepted |
+| [0033](0033-bounded-model-driven-tool-selection.md) | Bounded model-driven tools в Worker; граф = safety scaffold (supersedes 0009 in part) | accepted |

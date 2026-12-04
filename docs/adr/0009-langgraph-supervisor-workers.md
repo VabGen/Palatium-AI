@@ -1,8 +1,12 @@
 # 0009. Оркестрация агентов — LangGraph Supervisor → workers → Critic
 
-- **Статус:** accepted
+- **Статус:** accepted (частично уточнён [ADR 0033](0033-bounded-model-driven-tool-selection.md):
+  граф = каркас безопасности; bounded model-driven tool loop **внутри** Worker —
+  после P4, под флагом)
 - **Дата:** 2026-11-10
 - **Правило-владелец:** 000 / 030 / 065
+- **Superseded in part by:** [ADR 0033](0033-bounded-model-driven-tool-selection.md)
+  (только выбор tools в Worker; топология / Critic / caps — без изменений)
 
 ## Контекст
 
