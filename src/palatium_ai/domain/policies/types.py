@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 from palatium_ai.domain.types.axes import (
+    ANSWER_SOURCE_DEFAULT,
+    ANSWER_SOURCES,
     ATTACHMENT_FOCUS_DEFAULT,
     ATTACHMENT_KIND_DEFAULT,
     ATTACHMENT_SCOPE_DEFAULT,
@@ -20,6 +22,7 @@ from palatium_ai.domain.types.axes import (
     FILE_REFERENCE_DEFAULT,
     FORMATTER_STYLE_HINTS,
     GROUNDING_DEFAULT,
+    IDENTITY_ASK_AXIS_DEFAULT,
     LOW_RISK_ROUTE_STRATEGIES,
     MEMORY_MUTATION_DEFAULT,
     PRESENTATION_OWNER_DEFAULT,
@@ -29,6 +32,7 @@ from palatium_ai.domain.types.axes import (
     TRANSFORMATION_DEFAULT,
     VERBATIM_EXTRACTION_CAPABILITY,
     AgentRole,
+    AnswerSource,
     AttachmentFocus,
     AttachmentKind,
     AttachmentModality,
@@ -43,6 +47,7 @@ from palatium_ai.domain.types.axes import (
     FormatterSchemaOutcome,
     FormatterStyleHint,
     GroundingMode,
+    IdentityAskAxisKind,
     LocaleRepairOutcome,
     MemoryMutationKind,
     ModelTier,
@@ -61,6 +66,8 @@ from palatium_ai.domain.types.axes import (
 )
 
 __all__ = [
+    "ANSWER_SOURCES",
+    "ANSWER_SOURCE_DEFAULT",
     "ATTACHMENT_FOCUS_DEFAULT",
     "ATTACHMENT_KIND_DEFAULT",
     "ATTACHMENT_SCOPE_DEFAULT",
@@ -71,6 +78,7 @@ __all__ = [
     "FILE_REFERENCE_DEFAULT",
     "FORMATTER_STYLE_HINTS",
     "GROUNDING_DEFAULT",
+    "IDENTITY_ASK_AXIS_DEFAULT",
     "LOW_RISK_ROUTE_STRATEGIES",
     "MEMORY_MUTATION_DEFAULT",
     "PRESENTATION_OWNER_DEFAULT",
@@ -80,6 +88,7 @@ __all__ = [
     "TRANSFORMATION_DEFAULT",
     "VERBATIM_EXTRACTION_CAPABILITY",
     "AgentRole",
+    "AnswerSource",
     "AttachmentFocus",
     "AttachmentKind",
     "AttachmentModality",
@@ -94,6 +103,7 @@ __all__ = [
     "FormatterSchemaOutcome",
     "FormatterStyleHint",
     "GroundingMode",
+    "IdentityAskAxisKind",
     "LocaleRepairOutcome",
     "MemoryMutationKind",
     "ModelTier",

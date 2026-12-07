@@ -63,12 +63,18 @@ def _window(*turns: tuple[str, str]) -> DialogTurnWindow:
     )
 
 
-def _task(window: DialogTurnWindow, **packet_overrides: object) -> FormatterInput:
+def _task(
+    window: DialogTurnWindow,
+    *,
+    refers_to_prior: bool = False,
+    **packet_overrides: object,
+) -> FormatterInput:
     return FormatterInput(
         task_id="t1",
         context_packet=_packet(**packet_overrides),
         worker_summary="",
         dialog_window=window,
+        refers_to_prior=refers_to_prior,
     )
 
 
@@ -165,6 +171,80 @@ def test_an_answer_followed_by_a_newer_ask_is_not_reinjected() -> None:
 
     assert {message.role for message in messages} == {"user"}
     assert all("нет информации о вашем имени" not in message.content for message in messages)
+
+
+def test_prior_bound_social_reads_whole_turns_of_both_roles() -> None:
+    """A prior-bound spoken turn reads the dialog itself, not one open-thread fact.
+
+    Collapsing the thread to the user's asks plus a single assistant statement removes
+    the assistant side of the exchange the ask refers to, so the answer cannot follow
+    what was agreed several turns earlier.
+    """
+    messages = build_formatter_dialog_messages(
+        _task(
+            _window(
+                ("user", "предложи три названия для отчёта"),
+                ("assistant", "«Итоги квартала», «Сводка за период», «Квартальный обзор»."),
+                ("user", "первое слишком сухое"),
+                ("assistant", "Тогда «Квартал в цифрах»."),
+                ("user", "а второй вариант?"),
+            ),
+            user_text="а второй вариант?",
+            refers_to_prior=True,
+        )
+    )
+
+    roles = [message.role for message in messages]
+    assert roles.count("assistant") == 2, "both assistant turns must survive"
+    assert any("Сводка за период" in message.content for message in messages)
+    assert any("Квартал в цифрах" in message.content for message in messages)
+    assert any(message.role == "user" and "слишком сухое" in message.content for message in messages)
+
+
+def test_prior_bound_social_is_not_filtered_by_content() -> None:
+    """No turn is dropped for what it says: a stated fact and its acknowledgement stay."""
+    messages = build_formatter_dialog_messages(
+        _task(
+            _window(
+                ("user", "я живу в Минске"),
+                ("assistant", "Ты живёшь в Минске."),
+                ("user", "о чём мы говорили?"),
+            ),
+            user_text="о чём мы говорили?",
+            refers_to_prior=True,
+        )
+    )
+    assert any(message.role == "user" and "Минске" in message.content for message in messages)
+    assert any(message.role == "assistant" and "Минске" in message.content for message in messages)
+
+
+def test_trailing_slot_question_is_not_thread_state_for_a_history_ask() -> None:
+    """prior_window often ends on our own slot question (exclude_trailing_user).
+
+    Live 2026-12-01: identity_reply «Как к тебе обращаться?» sat last with no newer user
+    turn *in the window*; social filter kept it; Formatter answered «разговора не было»
+    while dialog_turns held the thread. Drop the unanswered slot; keep the spoken spine.
+    """
+    messages = build_formatter_dialog_messages(
+        _task(
+            _window(
+                ("user", "привет"),
+                ("assistant", "Привет! Чем могу помочь?"),
+                ("user", "я живу в Минске"),
+                ("assistant", "Ты живёшь в Минске."),
+                ("user", "как меня зовут?"),
+                ("assistant", "Как к тебе обращаться?"),
+            ),
+            user_text="о чём мы говорили?",
+        )
+    )
+
+    texts = [message.content for message in messages]
+    assert "Как к тебе обращаться?" not in texts
+    assert any("привет" in text for text in texts)
+    assert any("Минске" in text for text in texts)
+    # Statement answers stay — they are the conversation the history ask points at.
+    assert any(message.role == "assistant" and "Минске" in message.content for message in messages)
 
 
 def test_an_answer_that_was_only_a_fence_keeps_its_payload() -> None:

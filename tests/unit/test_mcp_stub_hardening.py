@@ -209,3 +209,24 @@ def test_image_and_compose_launch_stubs_as_packages() -> None:
     module_args = [line.split("MCP_MODULE:", 1)[1].strip() for line in compose.splitlines() if "MCP_MODULE:" in line]
     assert module_args, "no MCP_MODULE args found in docker-compose.yml"
     assert all(value.startswith("mcp_servers.") for value in module_args), module_args
+
+
+def test_mcp_dockerfile_pins_httpx_and_copies_edms_domain_modules() -> None:
+    """Lean MCP image must install httpx and ship every domain module the adapter imports.
+
+    Regression for crash-loop ``ModuleNotFoundError: No module named 'httpx'``:
+    ``fastmcp==4.1.3`` does not declare httpx; ``EdmsTransport`` imports it directly.
+    ``server.py`` also imports ``edms_lexicon`` — omitting the COPY fails right after httpx.
+    """
+    dockerfile = (_MCP_ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+    assert '"httpx==0.28.1"' in dockerfile or "httpx==0.28.1" in dockerfile, (
+        "mcp_servers/Dockerfile must pin httpx explicitly (not assume fastmcp transitively)"
+    )
+    for module_file in (
+        "external_schemas.py",
+        "platform_schemas.py",
+        "edms_lexicon.py",
+        "edms_eval_cases.py",
+    ):
+        assert f"domain/mcp/{module_file}" in dockerfile, f"mcp_servers/Dockerfile must COPY domain/mcp/{module_file}"

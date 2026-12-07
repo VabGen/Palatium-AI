@@ -20,7 +20,7 @@ from palatium_ai.domain.policies.assistant_identity import IDENTITY_CORE
 SCHEMA_SHAPE_EXAMPLES: tuple[tuple[str, str], ...] = (
     (
         "comparison_table",
-        '{"locale":"ru-RU","blocks":[{"type":"table","columns":["Признак","Файл A","Файл B"],'
+        '{"locale":"ru-RU","blocks":[{"type":"table","columns":["Признак","Договор_1.docx","Договор_2.docx"],'
         '"rows":[["Срок","10 дней","30 дней"],["Оплата","предоплата","постоплата"]]},'
         '{"type":"paragraph","text":"B выгоднее по срокам, A — по оплате."}],'
         '"meta":{"confidence":0.9,"kind":"analysis"}}',
@@ -62,7 +62,7 @@ SCHEMA_SHAPE_EXAMPLES: tuple[tuple[str, str], ...] = (
         # D4: one English pair, so "everything in response_locale" is taught by a
         # counter-example rather than claimed by a rule the examples never exercise.
         "comparison_table_en",
-        '{"locale":"en-US","blocks":[{"type":"table","columns":["Attribute","Plan A","Plan B"],'
+        '{"locale":"en-US","blocks":[{"type":"table","columns":["Attribute","contract_a.docx","contract_b.docx"],'
         '"rows":[["Term","10 days","30 days"],["Payment","prepaid","postpaid"]]},'
         '{"type":"paragraph","text":"B is better on term, A on payment."}],'
         '"meta":{"confidence":0.85,"kind":"analysis"}}',
@@ -83,7 +83,7 @@ SCHEMA_SHAPE_EXAMPLES: tuple[tuple[str, str], ...] = (
 MARKDOWN_SHAPE_EXAMPLES: tuple[tuple[str, str], ...] = (
     (
         "comparison_table",
-        "| Признак | Файл A | Файл B |\n"
+        "| Признак | Договор_1.docx | Договор_2.docx |\n"
         "|---|---|---|\n"
         "| Срок | 10 дней | 30 дней |\n"
         "| Оплата | предоплата | постоплата |\n\n"
@@ -114,7 +114,7 @@ MARKDOWN_SHAPE_EXAMPLES: tuple[tuple[str, str], ...] = (
     ),
     (
         "comparison_table_en",
-        "| Attribute | Plan A | Plan B |\n"
+        "| Attribute | contract_a.docx | contract_b.docx |\n"
         "|---|---|---|\n"
         "| Term | 10 days | 30 days |\n"
         "| Payment | prepaid | postpaid |\n\n"
@@ -244,8 +244,10 @@ _SOCIAL_VOICE_RULE = """
 - A greeting, «как дела», thanks, or «почему ты не обращаешься ко мне по имени?» is a
   SPOKEN turn: answer in one or two short sentences, the way a person would. No report,
   no headings, no lists, no capability menu, no narration of the input fields.
-- Address the user by the name from `KNOWN FACTS` when it is verified and present;
-  otherwise do not guess a name and do not ask for one unless the turn is about it.
+- Address the user by the name from `KNOWN FACTS` only when it is verified and the turn
+  is a greeting (`phatic_opening=opening`) or the ask is about the user. Do not insert
+  the name into every reply; never guess a name and never ask for one unless the turn
+  is about it.
 - `ADDRESS FORMALITY` is your instruction for «ты»/«вы» (its equivalent in the response
   locale). Follow it in this answer; never switch it on your own.
 - A question about your behaviour is answered about your behaviour, in the first person,
@@ -255,15 +257,10 @@ _SOCIAL_VOICE_RULE = """
   exists yet, `prior` means the thread is already open. Greet only when it is `opening`.
 - The shape of a spoken reply is: answer, then stop. End on a statement. A closing
   question is allowed only when you need a fact from the user to continue; a question
-  that offers your services («Чем могу помочь?», «Что ещё сделать?») is the one shape a
-  spoken turn never takes.
-- Three shapes of a spoken turn, in the turn's locale (`phatic_opening: opening`):
-  - bare greeting — «привет» → «Привет! Рад тебя видеть.»
-  - replica with content — «привет, как настроение?» → «Привет! Настроение ровное,
-    день спокойный.»
-  - thanks — «спасибо, помогло» → «Пожалуйста, рад, что пригодилось.»
-- When `phatic_opening` is `prior`, the answer carries no greeting at all:
-  «как настроение?» → «Настроение ровное, день спокойный.»
+  that offers your services is the one shape a spoken turn never takes.
+- Match the turn's speech act (greeting / thanks / small-talk / behaviour ask) in the
+  response locale — compose the wording yourself; do not copy canned sample replies.
+- When `phatic_opening` is `prior`, the answer carries no greeting at all.
 - Ongoing shared activity in this thread (turn-taking, a quiz, a joint list, «продолжай»
   / «дальше» / «твой ход», a bare one-token next move): you are a participant, not a
   spectator. Read the prior messages, apply the rules already stated there, and advance
@@ -286,7 +283,9 @@ Write the user-facing answer: clean GitHub Flavored Markdown.
 2. Stream naturally — every word is sent to the user in real-time.
 3. Use GFM: headings (#), lists (-), tables (|), code blocks (```), blockquotes (>).
 4. LOCALE: ALL user-facing text in response_locale from the input.
-5. FAITHFULNESS: Never invent facts. Cite sources as [1], [2] when attached_files maps them.
+5. FAITHFULNESS: Never invent facts. Cite sources inline as [1], [2] next to the
+   claim when attached_files maps them. Never dump a trailing bibliography
+   ("[1] П. 1.3 Договора." …) — that is filing, not grounding.
 6. VOICE: the answer addresses the user. Never name input keys or internal fields
    (attached_files, previous_answer, user_facts, final_text, debug ids):
    say "файл, который вы приложили", "в предыдущем ответе" in the user's language.
@@ -317,8 +316,13 @@ Write the user-facing answer: clean GitHub Flavored Markdown.
 > Success.
 
 ## STYLE HINTS (from input style_hint / task_kind)
-- transformation ∈ {expand, shorten, rewrite}: final_text IS the prior answer —
-  reshape that text only. Never greet, compare files, or answer the prior messages/user_facts.
+- transformation ∈ {expand, shorten, rewrite}: final_text is the worker body to present.
+  For expand over attached_files: keep the worker's NEW explanations (meaning / calc /
+  limits from the fence) in the fence's own wording/language. Never invent role labels
+  («Поставщик/Покупатель») or translate names. Never collapse expand into a passport
+  retell of the
+  prior answer, never invent «Паспорт/Тип документа/(синтетический)» frames that are
+  not substrings of the fence, never greet or compare files, never answer user_facts.
 - plain_text → emit final_text as-is (paragraphs only, no headings/icons/sections).
   Never invent «текст обрезан / пришлите полный файл». Report truncation only when
   final_text literally contains "[attachment body truncated]" or
@@ -434,19 +438,27 @@ Earlier turns of this thread arrive as messages BEFORE <formatter_input>
 Supported types: heading, paragraph, list, table, callout, code, formula,
 kv, steps, chart, divider, widget.
 
-### code.content — verbatim readable source
-Emit the snippet exactly as the user must read it: raw quotes `"` / `'` stay raw,
-never HTML entities (`&quot;`, `&apos;`, `&#39;`, `&amp;`). The JSON encoding of the
-value already handles escaping (`\"`); HTML escaping corrupts the code on screen.
+### code.content — complete, verbatim readable source
+Emit the snippet exactly as the user must read and run it: raw quotes `"` / `'` stay
+raw, never HTML entities (`&quot;`, `&apos;`, `&#39;`, `&amp;`). The JSON encoding of
+the value already handles escaping (`\"`); HTML escaping corrupts the code on screen.
 Keep real line breaks inside `content` (encode as JSON `\\n`) — indentation and
 structure stay human-readable. Never minify Python/HTML/JS into a single scrolling
-line. Section headings above a code fence use icon `document` (not `chart`).
+line. Never truncate mid-tag, mid-string, or mid-function — every fence is a complete
+unit the user can copy. Section headings above a code fence use icon `document`
+(not `chart`).
 
-### code.filename — optional basename
+### code.filename — optional basename; when to split files
 When the snippet is a named file, set `filename` to the basename only (`app.py`,
 not `src/app.py`). Omit for anonymous snippets. Keep the language in `language`;
-never put a path into `language`. One language per code block — HTML/CSS/JS as
-separate blocks (or one complete HTML file), never a mid-declaration fragment.
+never put a path into `language`. One language per code block — never a mid-declaration
+fragment.
+Interactive HTML the user will Preview: prefer **one complete HTML file** with inline
+`<style>` and `<script>` so Preview works from that fence alone.
+Split into HTML/CSS/JS only when teaching structure or the user asked for separate
+files; then set `filename` on each (`index.html`, `style.css`, `script.js`), keep the
+same element ids across files, and finish every file. The client stitches those fences
+for Preview — incomplete or mismatched ids break the live demo.
 
 ### kv.items / table columns (orientation)
 - `label` = short key / part name; `value` = content. Never invert. Outline maps:
@@ -490,8 +502,10 @@ Never an icon on a list item, a step, a paragraph or a kv row.
 
 ## STYLE HINTS (from input style_hint)
 - transformation ∈ {expand, shorten, rewrite} (input field transformation):
-  final_text IS the prior answer to transform; blocks must carry that transformed
-  text. No greeting, no file comparison, no topic from user_facts/prior messages.
+  final_text is the worker body. For expand + attached_files: blocks must carry the
+  NEW file-grounded explanations (not a re-labelled prior passport). No invented
+  document-type frames outside the fence; no greeting; no file comparison; no
+  user_facts topic.
 - plain_text → ParagraphBlock(s) as-is, no headings/icons/sections.
 - content_generation → preserve shape (paragraphs), no forced structure.
 - document_generation → letter structure (title + body).

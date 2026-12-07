@@ -58,6 +58,7 @@ def build_context_weaver_input(
         candidate_capabilities=snapshot.candidate_capabilities,
         response_shape=snapshot.response_shape,
         file_reference=snapshot.file_reference,
+        answer_source=snapshot.answer_source,
         attachment_scope=snapshot.attachment_scope,
         grounding=selectors.resolved_grounding(state),
         grounding_reason=selectors.resolved_grounding_reason(state),
@@ -86,17 +87,18 @@ def build_researcher_input(
 ) -> ResearcherInput:
     """Собирает вход для Researcher.
 
-    When Continuity withholds trust on prior, drop the dialog window too: assistant
-    turns about an earlier file otherwise become false evidence for a self-contained
-    paste-in-ask (055). Identity/prefs still arrive via ``memory_hints``.
+    When Continuity withholds trust on prior, assistant prose must not become false
+    evidence for a self-contained paste-in-ask (055). Identity/prefs still arrive via
+    ``memory_hints``. ``prior_context`` stays silenced by the trust axis.
 
-    One ask is excluded from that blindness: one *about the dialog itself* («сводка всей
-    истории»). Withholding the transcript there does not protect the turn — it removes the
-    only evidence and lets the worker describe a conversation nobody read (live 2026-11-30:
-    «это начало нашей беседы» over an 11-turn thread, I7). The trust axis keeps silencing
-    ``prior_context`` (a stale answer is not evidence); the window travels as conversation,
-    with roles preserved, because that *is* what the user pointed at.
+    Alive continuity: do **not** erase the whole window. Dropping every turn made the
+    worker invent «новый диалог» / «нет доступа к истории» while ``dialog_turns`` still
+    held the thread. Keep the **user-speech spine** (roles preserved, no assistant
+    answers). An ask *about the dialog itself* still gets the full transcript; if the
+    window is missing entirely, ``dialog_withheld`` names that instead of inventing (I7).
     """
+    from palatium_ai.domain.memory.turns import user_speech_window
+
     routing = selectors.routing_intent(state)
     dialog = state.get("dialog_window")
     dialog_withheld = False
@@ -106,7 +108,7 @@ def build_researcher_input(
             # eval path without the pre-graph read), the turn says so instead of inventing.
             dialog_withheld = dialog is None
         else:
-            dialog = None
+            dialog = user_speech_window(dialog)
     return ResearcherInput(
         task_id=snapshot.task_id,
         context_packet=snapshot.context_packet(
@@ -120,7 +122,10 @@ def build_researcher_input(
         # SB3: budgeted identity/task hints (not a dump — clip via state recall budget).
         dialog_window=dialog,
         dialog_withheld=dialog_withheld,
-        memory_hints=selectors.memory_hints(state),
+        memory_hints=selectors.worker_memory_hints(state),
+        transformation=selectors.resolved_transformation(state),
+        refers_to_prior=selectors.resolved_refers_to_prior(state),
+        raw_user_text=str(state.get("user_text") or "").strip(),
     )
 
 
@@ -267,6 +272,8 @@ def build_formatter_input(
         # A greeting is licensed only by the turn that opens the thread: the fact is
         # computed once pre-graph (``phatic_opening``), not re-derived from the answer.
         phatic_opening=state.get("phatic_opening"),
+        refers_to_prior=selectors.resolved_refers_to_prior(state),
+        raw_user_text=str(state.get("user_text") or "").strip(),
         # Два канала из одного прохода recall (D4b-2): пин треда — не подсказка памяти.
         memory_hints=channels.hints,
         memory_hint_kinds=channels.kinds,

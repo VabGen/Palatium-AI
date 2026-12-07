@@ -77,14 +77,14 @@ _MATRIX: dict[TaskKind, _Row] = {
         route="formatter",
         planner_strategy="format_only",
         writer="formatter",
-        # ADR 0020: the classifier labels the turn, the writer composes it. One call made
-        # the writer unreachable, which is why the deterministic greeting answered in its
-        # place. The template is still the `budget_exhausted_writer` answer.
+        # ADR 0020 / 0028: the classifier labels the turn, the writer composes it. When
+        # the writer call is gone, the turn exits honestly — a canned greeting would
+        # pretend the model answered (I13 / I20 retirement of the social template).
         # R1 reserve (D9-2): 3 = label + writer + one Intent retry, and the retry is gated
         # closed until D10 measures it — the ceiling reserves room, it does not spend it.
         max_llm_calls=3,
         latency_budget_ms=3000,
-        budget_exhausted_writer="deterministic",
+        budget_exhausted_writer="honest_exit",
     ),
     "response_formatting": _Row(
         node=NODE_CONTEXT_ENRICHER_CONTINUATION,
@@ -121,8 +121,9 @@ _MATRIX: dict[TaskKind, _Row] = {
         route="researcher",
         planner_strategy="retrieve_then_reason",
         writer="worker",
-        max_llm_calls=6,
-        latency_budget_ms=25000,
+        # Base KR row; expand overlay (6 / 25000) binds only after Continuity remap.
+        max_llm_calls=4,
+        latency_budget_ms=15000,
         budget_exhausted_writer="honest_exit",
     ),
     "multi_step_workflow": _Row(
@@ -155,8 +156,9 @@ _MATRIX: dict[TaskKind, _Row] = {
         route="researcher",
         planner_strategy="retrieve_then_reason",
         writer="worker",
-        max_llm_calls=6,
-        latency_budget_ms=25000,
+        # Remapped onto knowledge_request — same base ceilings (expand overlay is separate).
+        max_llm_calls=4,
+        latency_budget_ms=15000,
         budget_exhausted_writer="honest_exit",
     ),
 }
@@ -168,6 +170,8 @@ def _state(kind: TaskKind) -> dict[str, Any]:
         requires_mcp=False,
         confidence=0.9,
         reasoning="matrix",
+        # Narrow memory_lookup needs an explicit ProfileSlot + high confidence.
+        identity_ask_axis="user.preferred_name" if kind == "identity_question" else "none",
     )
     classification = IntentTaskResult(
         task_id="task-matrix",

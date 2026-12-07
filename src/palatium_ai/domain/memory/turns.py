@@ -127,3 +127,18 @@ class DialogTurnWindow(BaseModel):
     def user_contents(self) -> tuple[str, ...]:
         """Every user utterance in the window, oldest first (repeat fuse input series)."""
         return tuple(turn.content.strip() for turn in self.turns if turn.role == "user" and turn.content.strip())
+
+
+def user_speech_window(window: DialogTurnWindow | None) -> DialogTurnWindow | None:
+    """Keep user turns only — continuity spine without assistant prose as evidence.
+
+    Used when Continuity withholds trust on prior: the worker must still see that the
+    thread has user asks (alive: no invented «новый диалог»), but must not inherit an
+    earlier assistant answer about another file as this turn's task (055).
+    """
+    if window is None or not window.turns:
+        return None
+    user_turns = tuple(turn for turn in window.turns if turn.role == "user")
+    if not user_turns:
+        return None
+    return window.model_copy(update={"turns": user_turns})

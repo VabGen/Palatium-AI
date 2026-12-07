@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ from palatium_ai.application.services.intent_turn_helpers import (
 )
 from palatium_ai.application.services.memory_recall import recall_for_thread
 from palatium_ai.application.services.memory_write_service import MemoryWriteService
+from palatium_ai.application.services.task_state_service import project_task_state
 from palatium_ai.application.services.turn_budget_guard import turn_budget_slot
 from palatium_ai.application.services.turn_link_allowlist import turn_link_allowlist
 from palatium_ai.application.services.turn_reasoning_audit import turn_reasoning_fields
@@ -39,6 +41,13 @@ from palatium_ai.core.observability.llm_negotiation import turn_llm_negotiation
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.trace_context import resolve_trace_id
 from palatium_ai.core.observability.turn_tokens import turn_token_usage
+from palatium_ai.core.observability.turn_tool_ledger import turn_tool_ledger_scope
+from palatium_ai.core.observability.turn_trace import (
+    build_turn_trace,
+    emit_turn_trace,
+    resolve_stop_reason,
+    resolve_topic_verdict,
+)
 from palatium_ai.domain.agents.formatter import FormatterTaskResult
 from palatium_ai.domain.agents.intent import IntentTaskResult
 from palatium_ai.domain.attachments.context import AttachmentTurnContext
@@ -47,6 +56,7 @@ from palatium_ai.domain.hitl.file_choice import FileChoiceCardPolicy
 from palatium_ai.domain.llm.models import DocumentPart, ImagePart
 from palatium_ai.domain.memory.budget import MemoryPromptBudget
 from palatium_ai.domain.memory.turns import DialogTurnWindow
+from palatium_ai.domain.policies.address_preference import AddressPreferencePolicy
 from palatium_ai.domain.policies.extract_admission import ExtractAdmissionPolicy
 from palatium_ai.domain.policies.file_reference import FileReferencePolicy, FileReferenceResolution
 from palatium_ai.domain.policies.link_safety import LinkAllowlist, ProseMode
@@ -56,6 +66,7 @@ from palatium_ai.domain.policies.slot_answer import SlotAnswer, SlotAnswerPolicy
 from palatium_ai.domain.policies.types import ComposerMode
 from palatium_ai.domain.sessions.context_privacy import session_user_text_preview
 from palatium_ai.domain.turn.state import TurnState
+from palatium_ai.domain.turn.task_state import TaskStatePolicy
 
 if TYPE_CHECKING:
     from langgraph.graph.state import CompiledStateGraph
@@ -127,9 +138,9 @@ def _answer_is_composed(state: AgentGraphState, result: FormatterTaskResult) -> 
     already on screen. Replacing it with the admission is the post-stream swap of a real
     answer the owner reported on 2026-11-25; the fuse still replaces the stateless class.
 
-    Typed state decides, never the text: a deterministic row (``row.writer is None``), an
-    exhausted social template, a clarification turn or a result that already carries a
-    machine error is not composed.
+        Typed state decides, never the text: a deterministic row (``row.writer is None``), a
+    clarification turn or a result that already carries a machine error is not composed.
+    Social is always composed (ADR 0020) — ``renders_deterministic_social`` is never true.
     """
     if (result.error or "").strip():
         return False
@@ -193,6 +204,36 @@ def _with_staged_mutation_card(
             "requires_review": True,
         }
     )
+
+
+def _answer_path_for_turn(
+    final_state: AgentGraphState,
+    formatted: FormatterTaskResult,
+) -> str:
+    """Map a finished turn onto the closed ``palatium_answer_path_total`` label set.
+
+    Prefer the typed ``answer_path`` stamp set by the emitting node; fall back to
+    structural state so a missed stamp still lands in a closed bucket (040).
+    """
+    stamped = str(final_state.get("answer_path") or "").strip()
+    if stamped:
+        return stamped
+    if final_state.get("budget_exhausted"):
+        return "budget_exhausted"
+    if final_state.get("requires_clarification") and final_state.get("clarification_reason"):
+        return "clarification"
+    role = (formatted.agent_role or "").strip()
+    if role == "identity_reply":
+        raw = final_state.get("profile_slot_answer")
+        if isinstance(raw, dict) and raw.get("slot"):
+            return "profile_slot_answer"
+        return "identity_reply"
+    staged = final_state.get("memory_mutation_result")
+    if isinstance(staged, FormatterTaskResult) and staged is formatted:
+        return "memory_mutation"
+    if str(final_state.get("presentation_owner") or "") == "worker":
+        return "worker_writer"
+    return "formatter_llm"
 
 
 class IntentGraphRunner:
@@ -307,6 +348,7 @@ class IntentGraphRunner:
             turn_recall_context(recall_ctx),
             turn_hop_timings(budget_ms=self._turn_hop_budget_ms) as hops,
             turn_token_usage() as tokens,
+            turn_tool_ledger_scope(),
             # SPEC-007 §3 п.2: the guard's clock starts where the hop clock starts. The slot
             # is empty until the classifier binds the policy row — before that there is no
             # ceiling to enforce, and a guessed one would be worse than none.
@@ -379,6 +421,7 @@ class IntentGraphRunner:
             turn_recall_context(recall_ctx),
             turn_hop_timings(budget_ms=self._turn_hop_budget_ms) as hops,
             turn_token_usage() as tokens,
+            turn_tool_ledger_scope(),
             # SPEC-007 §3 п.2: same clock origin as the hop collector, streaming path included
             # — otherwise a streamed turn would be guarded by a different wall than the one
             # the SLO measures (and «стрим не обрывается молча» covers this path too).
@@ -395,9 +438,9 @@ class IntentGraphRunner:
             # Dual stream: hops for SSE progress; values for terminal state without a
             # second aget_state round-trip (checkpoint_ns-as-subgraph pitfall — run_config).
             # When TurnSseBridge is bound (process_stream), multiplex answer_delta /
-            # block_delta events from mid-node emits.
+            # block_delta events from mid-node emits. Producer task cancels on disconnect.
             final_state: AgentGraphState | None = None
-            async for event in self._iter_graph_stream_events(
+            async for event in self._cancellable_graph_events(
                 graph_input=graph_input,
                 run_config=run_config,
                 task_id=task_id,
@@ -426,6 +469,50 @@ class IntentGraphRunner:
                 "task_id": task_id,
                 "thread_id": thread_id,
             }
+
+    async def _cancellable_graph_events(
+        self,
+        *,
+        graph_input: AgentGraphState,
+        run_config: Any,
+        task_id: str,
+        thread_id: str,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Run astream in a task so client disconnect cancels in-flight LLM work."""
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+        async def _produce() -> None:
+            try:
+                async for event in self._iter_graph_stream_events(
+                    graph_input=graph_input,
+                    run_config=run_config,
+                    task_id=task_id,
+                    thread_id=thread_id,
+                ):
+                    await queue.put(event)
+            finally:
+                # Sentinel unblocks the consumer even when the producer fails or is cancelled;
+                # the real error (if any) is re-raised by ``await producer`` below.
+                await queue.put(None)
+
+        producer = asyncio.create_task(_produce())
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield item
+            await producer
+        except GeneratorExit:
+            producer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await producer
+            raise
+        finally:
+            if not producer.done():
+                producer.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await producer
 
     async def _iter_graph_stream_events(
         self,
@@ -633,11 +720,13 @@ class IntentGraphRunner:
             thread_id=thread_id,
             policy_version=shipped_policy_version(),
         )
-        if turn_state.pending_file_choice is not None:
-            # B2: an open file-choice question lives exactly one turn. ``IntentService``
-            # has already tried to bind these words to one of its files; whether it did
-            # or not, the question closes here — a stale card must never bind a later ask.
-            turn_state = turn_state.model_copy(update={"pending_file_choice": None})
+        turn_state = self._maybe_clear_pending_file_choice(turn_state, session=session)
+        # P3: open user_goal lives in sessions.context — apply this turn's ask before graph.
+        task_state = TaskStatePolicy.apply_user_turn(
+            project_task_state(session, thread_id=thread_id),
+            thread_id=thread_id,
+            user_text=text,
+        )
 
         if exclude_trailing_user and dialog_window.turns and dialog_window.turns[-1].role == "user":
             prior_turns = dialog_window.turns[:-1]
@@ -649,26 +738,26 @@ class IntentGraphRunner:
             limit=dialog_window.limit,
         )
 
-        # Owner hypothesis X1: «гена» after our own «Как к тебе обращаться?» is the slot
-        # value, not a new intent. Resolved and stored before the graph runs, so this very
-        # turn can confirm the fact instead of greeting or asking again.
-        slot_answer = await self._capture_profile_slot_answer(
+        prior_locale: str | None = None
+        ui_locale: str | None = None
+        if session is not None and isinstance(session.context, dict):
+            prior_raw = session.context.get("response_locale")
+            ui_raw = session.context.get("ui_locale")
+            prior_locale = prior_raw if isinstance(prior_raw, str) else None
+            ui_locale = ui_raw if isinstance(ui_raw, str) else None
+        response_locale = ReplyLocalePolicy.resolve(
+            user_text=text,
+            prior_locale=prior_locale,
+            ui_locale=ui_locale,
+        )
+
+        slot_answer, name_hypothesis, address_clarify = await self._resolve_pre_graph_profile_captures(
             window=prior_window,
             text=text,
             user_id=user_id,
             thread_id=thread_id,
             use_memory=use_memory,
-        )
-        # D4: an explicit act of saying («меня зовут Геннадий») is stored on the canonical
-        # key right here, pre-graph, so this very turn's answer already sees the fact and
-        # the next turn cannot fall back to «Как к тебе обращаться?». Deterministic: the
-        # value is the user's literal word, captured by the same predicate that names the
-        # slot for admission — no model, no wait for sleep-time extract.
-        await self._capture_stated_profile_fact(
-            text=text,
-            user_id=user_id,
-            thread_id=thread_id,
-            use_memory=use_memory,
+            response_locale=response_locale,
         )
 
         # P1.5: scratchpad pins only pre-graph; durable search deferred via MemoryRecallPolicy.
@@ -689,18 +778,6 @@ class IntentGraphRunner:
             memory_max_chars=self._recall_max_chars,
             worker_summary_max_chars=self._worker_summary_max_chars,
             mcp_tool_output_max_chars=self._mcp_tool_output_max_chars,
-        )
-        prior_locale: str | None = None
-        ui_locale: str | None = None
-        if session is not None and isinstance(session.context, dict):
-            prior_raw = session.context.get("response_locale")
-            ui_raw = session.context.get("ui_locale")
-            prior_locale = prior_raw if isinstance(prior_raw, str) else None
-            ui_locale = ui_raw if isinstance(ui_raw, str) else None
-        response_locale = ReplyLocalePolicy.resolve(
-            user_text=text,
-            prior_locale=prior_locale,
-            ui_locale=ui_locale,
         )
         # Defense in depth: when personalization is off, durable ports stay None so
         # a policy miss cannot still search Medium/L4 (W11).
@@ -772,6 +849,8 @@ class IntentGraphRunner:
             # Резолвер вызван ровно один раз (gather выше); его исход отображён в документы
             # хода той же функцией, которой пользуется запись в конце хода.
             "turn_state": resolved_turn_state,
+            "task_state": task_state,
+            "goal_topic_retries": 0,
             "file_reference_resolution": thread_resolution,
             "revisions_count": 0,
             "response_locale": response_locale,
@@ -789,7 +868,21 @@ class IntentGraphRunner:
         }
         if slot_answer is not None:
             # The Formatter confirms the stored fact for this turn (``_profile_slot_answer_result``).
-            graph_input["profile_slot_answer"] = {"slot": slot_answer.slot, "value": slot_answer.value}
+            # ``reason`` selects ack wording (address preference → «Хорошо, {name}», not identity claim).
+            graph_input["profile_slot_answer"] = {
+                "slot": slot_answer.slot,
+                "value": slot_answer.value,
+                "reason": slot_answer.reason,
+            }
+        elif name_hypothesis is not None:
+            graph_input["profile_name_hypothesis"] = {
+                "slot": name_hypothesis.slot,
+                "value": name_hypothesis.value,
+            }
+        elif address_clarify:
+            # One closed ask with firstName/lastName options (P2a) — not an open name question.
+            graph_input["requires_clarification"] = True
+            graph_input["clarification_question"] = address_clarify
         if composer_mode is not None:
             graph_input["composer_mode"] = composer_mode
         if revision_feedback and revision_feedback.strip():
@@ -807,6 +900,189 @@ class IntentGraphRunner:
                 prior_window.latest_assistant_content(),
             ),
         }
+
+    async def _resolve_pre_graph_profile_captures(
+        self,
+        *,
+        window: DialogTurnWindow,
+        text: str,
+        user_id: str | None,
+        thread_id: str,
+        use_memory: bool,
+        response_locale: str | None = None,
+    ) -> tuple[SlotAnswer | None, SlotAnswer | None, str | None]:
+        """Denial / address pref / slot answer / stated fact / bare-name before the graph.
+
+        Returns ``(verified_or_confirm_slot, bare_name_hypothesis, address_clarify)``.
+        At most one owns the turn: a verified capture, a bare-name hypothesis, or a
+        one-shot disambiguation question with profile options (P2a).
+        """
+        # Wrong asserted name («Тебя зовут Где.» → «нет»): erase before any capture so this
+        # turn's identity read does not restated the rejected value.
+        await self._clear_denied_preferred_name(
+            window=window,
+            text=text,
+            user_id=user_id,
+            thread_id=thread_id,
+            use_memory=use_memory,
+        )
+        # P2a: «обращайся по имени» / possessive «мое» after our name ask — before the
+        # social classifier treats the turn as a new topic.
+        address_slot, address_clarify = await self._capture_address_preference(
+            window=window,
+            text=text,
+            user_id=user_id,
+            thread_id=thread_id,
+            use_memory=use_memory,
+            response_locale=response_locale,
+        )
+        if address_slot is not None or address_clarify:
+            return address_slot, None, address_clarify
+        # Owner hypothesis X1: «гена» after our own «Как к тебе обращаться?» is the slot
+        # value, not a new intent. Resolved and stored before the graph runs, so this very
+        # turn can confirm the fact instead of greeting or asking again.
+        slot_answer = await self._capture_profile_slot_answer(
+            window=window,
+            text=text,
+            user_id=user_id,
+            thread_id=thread_id,
+            use_memory=use_memory,
+        )
+        # «да» after «Тебя зовут X?» promotes the staged inferred name to verified.
+        if slot_answer is None:
+            slot_answer = await self._confirm_name_hypothesis(
+                window=window,
+                text=text,
+                user_id=user_id,
+                thread_id=thread_id,
+                use_memory=use_memory,
+            )
+        # D4 / alive A: explicit statement («меня зовут …», «я живу в …») writes the
+        # canonical profile key pre-graph. When the short-answer path did not already
+        # claim the turn, the stated fact becomes ``profile_slot_answer`` so the graph
+        # confirms the slot (identity card) and never stages mem-save HITL for it.
+        stated = await self._capture_stated_profile_fact(
+            text=text,
+            user_id=user_id,
+            thread_id=thread_id,
+            use_memory=use_memory,
+        )
+        # Confirm card owns name/location only (identity FTL). Locale/org still write
+        # silently — no mem-save HITL, but no identity_reply confirm either.
+        if (
+            slot_answer is None
+            and stated is not None
+            and stated.slot
+            in {
+                "user.preferred_name",
+                "user.location",
+            }
+        ):
+            slot_answer = stated
+        name_hypothesis: SlotAnswer | None = None
+        # Bare token («геннадий») without a slot ask / statement → inferred staging +
+        # «Тебя зовут X?» this turn; verified write only after confirm (alive).
+        if slot_answer is None and stated is None:
+            name_hypothesis = await self._stage_bare_name_hypothesis(
+                window=window,
+                text=text,
+                user_id=user_id,
+                thread_id=thread_id,
+                use_memory=use_memory,
+            )
+        return slot_answer, name_hypothesis, None
+
+    async def _capture_address_preference(
+        self,
+        *,
+        window: DialogTurnWindow,
+        text: str,
+        user_id: str | None,
+        thread_id: str,
+        use_memory: bool,
+        response_locale: str | None,
+    ) -> tuple[SlotAnswer | None, str | None]:
+        """Apply «по имени» / resolve possessive slot replies using SED name parts (P2a)."""
+        if not use_memory or self._memory_port is None:
+            return None, None
+        owner = (user_id or "").strip()
+        if not owner:
+            return None, None
+        from palatium_ai.application.services.memory_recall import load_profile
+
+        profile = await load_profile(self._memory_port, user_id=owner)
+        first = profile.first_name if profile is not None else None
+        last = profile.last_name if profile is not None else None
+        lang = (response_locale or "ru").split("-")[0].lower()
+
+        decision = AddressPreferencePolicy.resolve(text, first_name=first, last_name=last)
+        if decision is None:
+            decision = AddressPreferencePolicy.resolve_slot_reply(
+                prior_assistant_text=window.latest_assistant_content(),
+                user_text=text,
+                first_name=first,
+                last_name=last,
+            )
+        if decision is None:
+            return None, None
+        if decision.kind == "disambiguate":
+            options = decision.ask_options or ()
+            question = AddressPreferencePolicy.disambiguation_question(options, lang=lang)
+            if not question:
+                return None, None
+            logger.info("address_preference.disambiguate", thread_id=thread_id)
+            return None, question
+        preferred = (decision.preferred_name or "").strip()
+        if not preferred:
+            return None, None
+        stored = await MemoryWriteService(self._memory_port).put_profile_slot(
+            user_id=owner,
+            thread_id=thread_id,
+            slot="user.preferred_name",
+            value=preferred,
+            source="address_preference",
+            trust="verified",
+        )
+        # Idempotent apply (P2a seed already = firstName): still confirm «Хорошо, {name}»
+        # even when put is a no-op / rejected as unchanged (P3b).
+        if not stored:
+            logger.info(
+                "address_preference.already_set",
+                thread_id=thread_id,
+                reason=decision.reason,
+            )
+        else:
+            logger.info("address_preference.applied", thread_id=thread_id, reason=decision.reason)
+        return SlotAnswer(slot="user.preferred_name", value=preferred, reason=decision.reason), None
+
+    async def _clear_denied_preferred_name(
+        self,
+        *,
+        window: DialogTurnWindow,
+        text: str,
+        user_id: str | None,
+        thread_id: str,
+        use_memory: bool,
+    ) -> bool:
+        """Erase preferred_name when the user denies the assistant's asserted name."""
+        if not use_memory or self._memory_port is None:
+            return False
+        owner = (user_id or "").strip()
+        if not owner:
+            return False
+        if not SlotAnswerPolicy.denies_stated_name(
+            prior_assistant_text=window.latest_assistant_content(),
+            user_text=text,
+        ):
+            return False
+        cleared = await MemoryWriteService(self._memory_port).clear_profile_slot(
+            user_id=owner,
+            slot="user.preferred_name",
+            thread_id=thread_id,
+        )
+        if cleared:
+            logger.info("profile_slot.denied_cleared", slot="user.preferred_name", thread_id=thread_id)
+        return cleared
 
     async def _capture_profile_slot_answer(
         self,
@@ -829,12 +1105,22 @@ class IntentGraphRunner:
         owner = (user_id or "").strip()
         if not owner:
             return None
+        prior_assistant = window.latest_assistant_content()
         answer = SlotAnswerPolicy.resolve(
-            prior_assistant_text=window.latest_assistant_content(),
+            prior_assistant_text=prior_assistant,
             user_text=text,
         )
         if answer is None:
             return None
+        # Org slot: reject SlotAnswer over-accept of imperatives («создай новый документ»).
+        if answer.slot == "user.org":
+            from palatium_ai.domain.policies.identity_org_session import IdentityOrgSessionPolicy
+
+            if not IdentityOrgSessionPolicy.answered_open_org_slot(
+                prior_assistant_text=prior_assistant,
+                user_text=text,
+            ):
+                return None
         stored = await MemoryWriteService(self._memory_port).put_profile_slot(
             user_id=owner,
             thread_id=thread_id,
@@ -848,6 +1134,90 @@ class IntentGraphRunner:
         logger.info("profile_slot.captured", slot=answer.slot, thread_id=thread_id)
         return answer
 
+    async def _confirm_name_hypothesis(
+        self,
+        *,
+        window: DialogTurnWindow,
+        text: str,
+        user_id: str | None,
+        thread_id: str,
+        use_memory: bool,
+    ) -> SlotAnswer | None:
+        """Promote staged inferred name after «Тебя зовут X?» + affirmative ack."""
+        if not use_memory or self._memory_port is None:
+            return None
+        owner = (user_id or "").strip()
+        if not owner:
+            return None
+        prior = window.latest_assistant_content()
+        if not SlotAnswerPolicy.prior_is_name_hypothesis(prior):
+            return None
+        if not SlotAnswerPolicy.is_name_confirm_ack(text):
+            return None
+        from palatium_ai.application.services.memory_recall import load_profile
+
+        profile = await load_profile(self._memory_port, user_id=owner)
+        pending = profile.unverified_name if profile is not None else None
+        if not pending:
+            return None
+        stored = await MemoryWriteService(self._memory_port).put_profile_slot(
+            user_id=owner,
+            thread_id=thread_id,
+            slot="user.preferred_name",
+            value=pending,
+            source="profile_name_confirm",
+            trust="verified",
+        )
+        if not stored:
+            logger.warning("profile_name_confirm.rejected", thread_id=thread_id)
+            return None
+        logger.info("profile_name_confirm.verified", thread_id=thread_id)
+        return SlotAnswer(slot="user.preferred_name", value=pending, reason="name_hypothesis_ack")
+
+    async def _stage_bare_name_hypothesis(
+        self,
+        *,
+        window: DialogTurnWindow,
+        text: str,
+        user_id: str | None,
+        thread_id: str,
+        use_memory: bool,
+    ) -> SlotAnswer | None:
+        """Stage a bare name as inferred and ask «Тебя зовут X?» (no verified write yet)."""
+        if not use_memory or self._memory_port is None:
+            return None
+        owner = (user_id or "").strip()
+        if not owner:
+            return None
+        # Already answering / denying a prior name turn — not a fresh bare offer.
+        prior = window.latest_assistant_content()
+        if SlotAnswerPolicy.prior_is_name_hypothesis(prior):
+            return None
+        if SlotAnswerPolicy.resolve(prior_assistant_text=prior, user_text=text) is not None:
+            return None
+        candidate = SlotAnswerPolicy.bare_name_candidate(text, prior_assistant_text=prior)
+        if candidate is None:
+            return None
+        from palatium_ai.application.services.memory_recall import load_profile
+
+        profile = await load_profile(self._memory_port, user_id=owner)
+        if profile is not None and profile.usable_name:
+            # Verified name already held — bare token is not a fresh hypothesis.
+            return None
+        stored = await MemoryWriteService(self._memory_port).put_profile_slot(
+            user_id=owner,
+            thread_id=thread_id,
+            slot="user.preferred_name",
+            value=candidate,
+            source="bare_name_hypothesis",
+            trust="inferred",
+        )
+        if not stored:
+            logger.warning("bare_name_hypothesis.rejected", thread_id=thread_id)
+            return None
+        logger.info("bare_name_hypothesis.staged", thread_id=thread_id)
+        return SlotAnswer(slot="user.preferred_name", value=candidate, reason="bare_name_hypothesis")
+
     async def _capture_stated_profile_fact(
         self,
         *,
@@ -855,7 +1225,7 @@ class IntentGraphRunner:
         user_id: str | None,
         thread_id: str,
         use_memory: bool,
-    ) -> None:
+    ) -> SlotAnswer | None:
         """Store a fact the user stated outright, under the profile's canonical key (D4).
 
         «меня зовут Геннадий» is the one fact a later turn cannot rebuild from the dialog:
@@ -865,17 +1235,18 @@ class IntentGraphRunner:
 
         Deterministic and pre-graph: the predicate is the same one that annotates admission,
         the write is the same gated system path as the slot answer, and ``use_memory=False``
-        (W11) means "do not keep it" — no write at all. The log carries the slot only; the
-        value is user content and stays out of logs (020).
+        (W11) means "do not keep it" — no write at all. Returns the ``SlotAnswer`` when the
+        write landed so the turn can confirm via ``profile_slot_answer`` (alive A). The log
+        carries the slot only; the value is user content and stays out of logs (020).
         """
         if not use_memory or self._memory_port is None:
-            return
+            return None
         owner = (user_id or "").strip()
         if not owner:
-            return
+            return None
         statement = ExtractAdmissionPolicy.stated_profile_fact(text)
         if statement is None:
-            return
+            return None
         stored = await MemoryWriteService(self._memory_port).put_profile_slot(
             user_id=owner,
             thread_id=thread_id,
@@ -886,8 +1257,9 @@ class IntentGraphRunner:
         if not stored:
             # Scan/PII gate refused the value: nothing was written, so nothing is claimed.
             logger.warning("profile_statement.rejected", slot=statement.slot, thread_id=thread_id)
-            return
+            return None
         logger.info("profile_statement.captured", slot=statement.slot, thread_id=thread_id)
+        return statement
 
     def _suppress_repeat(
         self,
@@ -915,10 +1287,9 @@ class IntentGraphRunner:
         ``IDEMPOTENT_ANSWER_KINDS`` reads stored state, so the same answer to the same ask is
         the truth (a profile fact asked twice), not a fault — the verdict is
         ``idempotent_state_answer`` and the answer leaves unchanged. The measurement is still
-        logged, so the repeat is visible without being blamed. A deterministic social answer
-        is exempt for the same reason by ``writer.renders_deterministic_social``: the greeting
-        and the phatic continuation are our own copy, so «привет» twice is the same greeting,
-        not a malfunction. A *composed* social answer stays under the fuse.
+        logged, so the repeat is visible without being blamed. Social is never exempt
+        (``renders_deterministic_social`` is always false after ADR 0020 alive): every
+        social answer is composed voice and stays under the fuse.
         """
         from palatium_ai.application.orchestration import writer as answer_writer
         from palatium_ai.application.orchestration.policy import IDEMPOTENT_ANSWER_KINDS
@@ -961,6 +1332,21 @@ class IntentGraphRunner:
         )
 
     @staticmethod
+    def _maybe_clear_pending_file_choice(turn_state: TurnState, *, session: object | None) -> TurnState:
+        """B2 default clears pending after one turn; reoffer/hold keep it (sprint A / alive)."""
+        if turn_state.pending_file_choice is None:
+            return turn_state
+        from palatium_ai.domain.hitl.file_choice import HITL_FILE_CHOICE_HOLD_KEY, HITL_FILE_CHOICE_REOFFER_KEY
+
+        context = getattr(session, "context", None)
+        if isinstance(context, dict):
+            reoffer = str(context.get(HITL_FILE_CHOICE_REOFFER_KEY) or "").strip() == "1"
+            hold = str(context.get(HITL_FILE_CHOICE_HOLD_KEY) or "").strip() == "1"
+            if reoffer or hold:
+                return turn_state
+        return turn_state.model_copy(update={"pending_file_choice": None})
+
+    @staticmethod
     def _record_pending_file_choice(final_state: AgentGraphState, formatted: FormatterTaskResult) -> None:
         """Store the open file-choice question the card *actually* asked (B2).
 
@@ -979,6 +1365,38 @@ class IntentGraphRunner:
                 break
         if pending != state.pending_file_choice:
             final_state["turn_state"] = state.model_copy(update={"pending_file_choice": pending})
+
+    def _emit_turn_trace(
+        self,
+        final_state: AgentGraphState,
+        formatted: FormatterTaskResult,
+        *,
+        text: str,
+        thread_id: str,
+        task_id: str,
+    ) -> None:
+        """ADR 0033: compact turn trace (tools/hops/stop/tokens) — no secrets, fail-soft."""
+        try:
+            refusal = str(final_state.get("refusal_reason") or "").strip() or None
+            needs_user = bool(formatted.hitl_cards) or bool(final_state.get("requires_clarification"))
+            stop = resolve_stop_reason(
+                budget_exhausted=bool(final_state.get("budget_exhausted")),
+                refusal_reason=refusal,
+                needs_user=needs_user,
+            )
+            topic = resolve_topic_verdict(
+                goal_topic_retries=int(final_state.get("goal_topic_retries") or 0),
+                answer_path=str(final_state.get("answer_path") or "") or None,
+            )
+            payload = build_turn_trace(
+                stop_reason=stop,
+                refusal_ftl_key=refusal,
+                topic_verdict=topic,
+                user_text=text,
+            )
+            emit_turn_trace(payload, thread_id=thread_id, turn_id=task_id)
+        except Exception:  # noqa: BLE001 — observability never fails the turn
+            logger.debug("agent.turn.trace.emit_skipped")
 
     def _log_answer_fingerprint(
         self,
@@ -1294,9 +1712,17 @@ class IntentGraphRunner:
         resolved_file_reference = (
             str(getattr(routing_intent, "file_reference", "none") or "none") if routing_intent is not None else "none"
         )
+        resolved_clarify_answer_source = (
+            bool(getattr(routing_intent, "clarify_answer_source", False)) if routing_intent is not None else False
+        )
+        resolved_answer_source = (
+            str(getattr(routing_intent, "answer_source", "none") or "none") if routing_intent is not None else "none"
+        )
+        resolved_attachment_scope = str(orch_selectors.resolved_attachment_scope(final_state))
         execution = final_state.get("execution")
         execution_error = execution.error if execution is not None else None
         has_turn_attachments = bool((final_state.get("untrusted_context") or "").strip())
+        has_thread_files = bool(final_state.get("has_thread_files"))
 
         # A graph gate may have minted the turn's card already (memory mutation): that
         # card is the only path to the side effect, so synthesized menus/review cards
@@ -1331,6 +1757,9 @@ class IntentGraphRunner:
                     file_reference=resolved_file_reference,
                     execution_error=execution_error,
                     response_shape=resolved_response_shape,
+                    clarify_answer_source=resolved_clarify_answer_source,
+                    answer_source=resolved_answer_source,
+                    has_thread_files=has_thread_files,
                 )
                 self._record_pending_file_choice(final_state, formatted)
             logger.info(
@@ -1344,6 +1773,13 @@ class IntentGraphRunner:
                     response_shape=resolved_response_shape,
                 ),
             )
+            self._emit_turn_trace(
+                final_state,
+                formatted,
+                text=text,
+                thread_id=thread_id,
+                task_id=task_id,
+            )
             # Owner Task 2: the final answer gets its digest here, where the text exists.
             self._log_answer_fingerprint(
                 formatted,
@@ -1351,6 +1787,11 @@ class IntentGraphRunner:
                 text=text,
                 thread_id=thread_id,
                 task_id=task_id,
+            )
+            from palatium_ai.core.observability.metrics import agent_metrics
+
+            agent_metrics.record_answer_path(
+                path=_answer_path_for_turn(final_state, formatted),
             )
             # W7b: diff is computed here, where the previous answer is already in hand
             # (dialog window), not in the Formatter — the agent must not grow a store
@@ -1366,6 +1807,9 @@ class IntentGraphRunner:
                         formatted,
                         revision=revision,
                         response_shape=resolved_response_shape,
+                        answer_source=resolved_answer_source,
+                        clarify_answer_source=resolved_clarify_answer_source,
+                        attachment_scope=resolved_attachment_scope,
                     ),
                 )
             await self.refresh_scratchpad(thread_id=thread_id, user_id=user_id)
@@ -1414,6 +1858,9 @@ class IntentGraphRunner:
                 result=formatted,
                 revision=revision,
                 response_shape=resolved_response_shape,
+                answer_source=resolved_answer_source,
+                clarify_answer_source=resolved_clarify_answer_source,
+                attachment_scope=resolved_attachment_scope,
             )
 
         from palatium_ai.domain.hitl.copy import HitlCopyPolicy

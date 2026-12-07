@@ -23,6 +23,7 @@ from palatium_ai.domain.policies.types import (
     AttachmentScope,
     FileReferenceKind,
     GroundingMode,
+    IdentityAskAxisKind,
     MemoryMutationKind,
     ResponseShape,
     TaskKind,
@@ -43,6 +44,7 @@ class IntentClassificationWire(BaseModel):
     grounding_reason: str
     transformation: TransformationKind
     file_reference: FileReferenceKind
+    identity_ask_axis: IdentityAskAxisKind
     attachment_scope: AttachmentScope
     attachment_kind: AttachmentKind
     attachment_focus: AttachmentFocus

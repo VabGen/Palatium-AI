@@ -47,6 +47,25 @@ groups:
           summary: "HITL denials above baseline"
           description: "Break down by reason (forge/conflict/expired/forbidden) — a spike in `expired` means cards are timing out before users act."
 
+      # H1 (ADR 0028 stage 4): anomalous share of human *deny* among approve|deny
+      # decisions. Security deny-path (`hitl_deny_total`) is separate. Labels are
+      # closed; no card/tool/user text on the series.
+      - alert: PalatiumHitlDecisionDenyRatioHigh
+        expr: |
+          (
+            sum(rate(palatium_hitl_decision_total{outcome="deny"}[1h]))
+            /
+            clamp_min(sum(rate(palatium_hitl_decision_total{outcome=~"approve|deny"}[1h])), 1e-9)
+          ) > 0.5
+          and
+          sum(increase(palatium_hitl_decision_total{outcome=~"approve|deny"}[1h])) >= 10
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HITL human deny share > 50% over 1h"
+          description: "Among approve|deny resolutions, deny dominates. Inspect tool-approval / quality cards (purpose label) — not a template swap; behaviour unchanged."
+
       # V2/D1. A disallowed scheme (javascript:/data:/file:) or a credential-carrying
       # URL (bank.com@evil.com) can never be proven by any turn text, so the policy
       # removes it in every mode. Baseline is 0: one occurrence means a document or a
@@ -125,6 +144,22 @@ groups:
         annotations:
           summary: "LLM spend above $1/hour"
           description: "Observed ${{ $value | printf \"%.2f\" }}/h. Compare with DAILY_COST_BUDGET_USD and per-turn TURN_COST_BUDGET_USD."
+
+      # Truncation rate: incomplete / all outcomes. A sustained rise means max_tokens or
+      # completion ceilings are cutting answers (ADR-0015) — not a one-off refusal.
+      - alert: PalatiumLlmIncompleteRatioHigh
+        expr: |
+          (
+            sum(rate(palatium_llm_completion_outcome_total{outcome="incomplete"}[15m]))
+            /
+            clamp_min(sum(rate(palatium_llm_completion_outcome_total[15m])), 1e-9)
+          ) > 0.05
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM incomplete (truncation) share above 5%"
+          description: "More than 5% of harness completions stop on length over 15m. Check completion ceilings / max_tokens and formatter repair path."
 
       # Context dumping would show up as runaway delivered tokens (065).
       - alert: PalatiumContextTokensHigh

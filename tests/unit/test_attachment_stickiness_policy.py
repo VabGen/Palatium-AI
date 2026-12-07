@@ -47,6 +47,41 @@ def test_rehydrate_clears_pending_on_new_topic() -> None:
     assert decision.attachment_ids == ()
 
 
+def test_topic_change_after_file_brief_does_not_rehydrate() -> None:
+    """Alive negative: «а ещё расскажи про погоду» after a file brief clears sticky."""
+    doc_id = uuid4()
+    window = DialogTurnWindow(
+        thread_id="t1",
+        turns=(
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="Что в файле dogovor.txt? Кратко по пунктам.",
+                payload=attachment_ids_payload((doc_id,)),
+                seq=0,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="assistant",
+                content="Основные условия договора\n• Стороны Альфа и Бета",
+                seq=1,
+            ),
+        ),
+    )
+    decision = AttachmentStickinessPolicy.decide_rehydrate(
+        continuation_kind="new_topic",
+        refers_to_prior=False,
+        has_turn_attachments=False,
+        dialog=window,
+        prior_context="Основные условия договора\n• Стороны Альфа и Бета",
+        trust_prior_for_workers=False,
+        file_reference="none",
+    )
+    assert decision.clear_pending is True
+    assert decision.attachment_ids == ()
+    assert decision.reason.startswith("clear_pending:")
+
+
 def test_rehydrate_clears_pending_when_choice_slot_filled() -> None:
     """HITL topic pick must not re-fence sticky PDF (menu echo / fake cite)."""
     doc_id = uuid4()
@@ -82,8 +117,8 @@ def test_rehydrate_clears_pending_when_choice_slot_filled() -> None:
     assert decision.reason == "clear_pending:choice_slot_filled"
 
 
-def test_rehydrate_keeps_pending_for_untrusted_thread_file_ask() -> None:
-    """Named-file ask with trust=False must not wipe sticky before storage re-read."""
+def test_rehydrate_fences_sole_thread_file_when_prior_cleared() -> None:
+    """Named-file ask with trust=False + empty prior still fences the sole upload."""
     doc_id = uuid4()
     window = DialogTurnWindow(
         thread_id="t1",
@@ -113,11 +148,12 @@ def test_rehydrate_keeps_pending_for_untrusted_thread_file_ask() -> None:
         file_reference="thread_file",
     )
     assert decision.clear_pending is False
-    assert decision.reason == "keep_pending:thread_file"
+    assert decision.attachment_ids == (doc_id,)
+    assert decision.reason == "rehydrate_prior_attachments"
 
 
-def test_rehydrate_keeps_pending_when_choice_slot_targets_thread_file() -> None:
-    """Format/analysis pick after «файл договор» must not wipe sticky before re-read."""
+def test_rehydrate_choice_slot_thread_file_without_trust_still_fences() -> None:
+    """Format/analysis pick after «файл договор» must fence the file, not invent."""
     doc_id = uuid4()
     window = DialogTurnWindow(
         thread_id="t1",
@@ -148,8 +184,45 @@ def test_rehydrate_keeps_pending_when_choice_slot_targets_thread_file() -> None:
         file_reference="thread_file",
     )
     assert decision.clear_pending is False
-    assert decision.attachment_ids == ()
-    assert decision.reason == "keep_pending:choice_slot_thread_file"
+    assert decision.attachment_ids == (doc_id,)
+    assert decision.reason == "rehydrate_prior_attachments"
+
+
+def test_rehydrate_choice_slot_thread_file_with_trust_binds_prior_upload() -> None:
+    """Trusted elliptical expand after a file ask must re-fence, not only keep pending."""
+    doc_id = uuid4()
+    window = DialogTurnWindow(
+        thread_id="t1",
+        turns=(
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="Что в файле? Кратко.",
+                payload=attachment_ids_payload((doc_id,)),
+                seq=0,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="assistant",
+                content="Основные условия договора…",
+                seq=1,
+            ),
+        ),
+    )
+    decision = AttachmentStickinessPolicy.decide_rehydrate(
+        continuation_kind="format",
+        refers_to_prior=True,
+        has_turn_attachments=False,
+        dialog=window,
+        prior_context="Основные условия договора…",
+        trust_prior_for_workers=True,
+        transformation="expand",
+        choice_slot_filled=True,
+        file_reference="thread_file",
+    )
+    assert decision.clear_pending is False
+    assert decision.attachment_ids == (doc_id,)
+    assert decision.reason == "rehydrate_prior_attachments"
 
 
 def test_rehydrate_clears_pending_when_format_not_trusted() -> None:
@@ -493,3 +566,68 @@ def test_format_restructure_still_binds_prior_attachment() -> None:
         transformation="restructure",
     )
     assert decision.attachment_ids == (doc_id,)
+
+
+def test_assistant_only_filename_does_not_become_sticky_last_mentioned() -> None:
+    """Alive: a file named only in the assistant turn must not win last-mentioned sticky.
+
+    Two contracts uploaded together; user never uniquely names B; assistant quotes
+    ``Договор_Б.docx``. Format continue with a paraphrased prior hits the last-answer
+    path — sticky must keep *both* ids, not silently fence B.
+    """
+    from palatium_ai.domain.policies.file_reference import last_mentioned_attachment_id
+
+    contract_a = uuid4()
+    contract_b = uuid4()
+    names = ("Договор_А.docx", "Договор_Б.docx")
+    window = DialogTurnWindow(
+        thread_id="t1",
+        turns=(
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="сравни оба договора",
+                payload=attachment_ids_payload((contract_a, contract_b), attachment_names=names),
+                seq=0,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="assistant",
+                content="В Договор_Б.docx срок поставки 30 дней, в Договор_А — 60.",
+                seq=1,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="а подробнее",
+                seq=2,
+            ),
+        ),
+    )
+
+    # Policy surface: only *user* turns feed last-mentioned.
+    from palatium_ai.domain.policies.file_reference import FileRefCandidate
+
+    candidates = (
+        FileRefCandidate(attachment_id=contract_a, filename=names[0]),
+        FileRefCandidate(attachment_id=contract_b, filename=names[1]),
+    )
+    user_texts = tuple(turn.content for turn in window.turns if turn.role == "user")
+    assert last_mentioned_attachment_id(candidates, user_texts) is None
+
+    # If assistant prose were wrongly scanned, B would stick — that must not happen.
+    assistant_texts = tuple(turn.content for turn in window.turns if turn.role == "assistant")
+    wrongly = last_mentioned_attachment_id(candidates, assistant_texts)
+    assert wrongly == contract_b
+
+    decision = AttachmentStickinessPolicy.decide_rehydrate(
+        continuation_kind="format",
+        refers_to_prior=True,
+        has_turn_attachments=False,
+        dialog=window,
+        # Paraphrase → last-answer upload set → prefer_last_mentioned (user-only).
+        prior_context="кратко про сроки в договорах",
+        trust_prior_for_workers=True,
+    )
+    assert set(decision.attachment_ids) == {contract_a, contract_b}
+    assert decision.attachment_ids != (contract_b,)

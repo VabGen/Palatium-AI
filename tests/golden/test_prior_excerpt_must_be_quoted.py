@@ -22,8 +22,8 @@ from uuid import uuid4
 import pytest
 
 from palatium_ai.application.agents.context_enricher import CONTEXTUALIZER_CONFIG, ContextualizerAgent
+from palatium_ai.application.agents.context_enricher.continuation import parsing as continuation_parsing
 from palatium_ai.application.agents.harness import Harness
-from palatium_ai.application.orchestration import nodes
 from palatium_ai.application.orchestration.nodes import continuation_node
 from palatium_ai.application.orchestration.state import AgentGraphState
 from palatium_ai.core.observability.metrics import agent_metrics
@@ -128,7 +128,8 @@ async def _run(completion: str) -> dict[str, Any]:
 @pytest.mark.asyncio()
 async def test_a_paraphrased_excerpt_never_becomes_the_prior(monkeypatch: pytest.MonkeyPatch) -> None:
     spy = _SpyLogger()
-    monkeypatch.setattr(nodes, "logger", spy)
+    # Drop happens in continuation parsing before nodes see the output.
+    monkeypatch.setattr(continuation_parsing, "logger", spy)
     before = agent_metrics.error_count("context_enricher", "prior_excerpt_not_verbatim")
 
     update = await _run(_completion(_PARAPHRASE))
@@ -148,7 +149,7 @@ async def test_a_paraphrased_excerpt_never_becomes_the_prior(monkeypatch: pytest
 @pytest.mark.asyncio()
 async def test_a_verbatim_quote_passes_through(monkeypatch: pytest.MonkeyPatch) -> None:
     spy = _SpyLogger()
-    monkeypatch.setattr(nodes, "logger", spy)
+    monkeypatch.setattr(continuation_parsing, "logger", spy)
     before = agent_metrics.error_count("context_enricher", "prior_excerpt_not_verbatim")
 
     update = await _run(_completion(_QUOTE))

@@ -24,6 +24,7 @@ from palatium_ai.domain.policies.phatic import PhaticOpeningKind
 from palatium_ai.domain.policies.turn_budget import BudgetAxis
 from palatium_ai.domain.policies.types import ComposerMode, PresentationOwner
 from palatium_ai.domain.turn.state import TurnState
+from palatium_ai.domain.turn.task_state import TaskState
 
 
 class AgentGraphState(TypedDict, total=False):
@@ -56,6 +57,11 @@ class AgentGraphState(TypedDict, total=False):
     #: Состояние хода, прочитанное один раз в начале (SPEC-002 §5). Необязательный канал:
     #: при отсутствии узлы не рисуют блок ``ACTIVE DOCUMENT``, а не угадывают файл.
     turn_state: TurnState
+    #: Session-scoped open goal (P3): survives turns / summarization via sessions.context.
+    #: Not a TurnState replacement — Continuity continue + topic verifier read this.
+    task_state: TaskState
+    #: How many times the goal/topic verifier already forced a revision this turn (max 1).
+    goal_topic_retries: int
     #: Исход детерминированного резолвера вложений этого хода (SPEC-002 §5): один вызов
     #: на входе, а не пересборка на каждом шаге. Канал нужен диагностике (debug bundle):
     #: статус/причина/кандидаты без повторного чтения реестра. ``None`` — резолвер не
@@ -90,6 +96,9 @@ class AgentGraphState(TypedDict, total=False):
     #: answer asked for («Как к тебе обращаться?» → «гена»). ``{"slot": ..., "value": ...}``.
     #: The value is already stored by the runner; the node only confirms it from the fact.
     profile_slot_answer: dict[str, str]
+    #: Bare name without a slot ask: staged as inferred; this turn asks «Тебя зовут X?»
+    #: (``{"slot": "user.preferred_name", "value": ...}``). Verified write only after confirm.
+    profile_name_hypothesis: dict[str, str]
     # Fenced attachment text for this turn (already wrapped by AttachmentService).
     # Never raw file text: the fence is the contract for the prompt (020, 065).
     untrusted_context: str
@@ -124,3 +133,6 @@ class AgentGraphState(TypedDict, total=False):
     composer_mode: ComposerMode
     #: W11: client personalization toggle (default True). False → no durable recall/extract.
     use_memory: bool
+    #: Closed label for ``palatium_answer_path_total`` (alive). Set by the emitting node;
+    #: finalization records the metric. Absent → structural fallback in the runner (040).
+    answer_path: str

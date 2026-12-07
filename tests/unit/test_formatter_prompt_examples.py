@@ -34,12 +34,14 @@ from palatium_ai.domain.mcp.models import ToolExecutionPlan
 #: 2026-11-25 T3 (D2/D3/D4): the icon policy is now part of *both* paths (it was
 #: Markdown-only, which is the defect D2 names) and the shape rules moved into the
 #: ``shape_rules`` registry; measured schema 3569 / legacy 3368. Ceiling = measured + ~4 %.
-#: 2026-11-26 social voice: the positive "answer, then stop" rule and three examples of
-#: different shapes (a closing help-offer question is the one shape a spoken turn never
-#: takes), plus the ``phatic_opening`` fact; measured schema 3889 / legacy 3695.
+#: 2026-11-26 social voice: the positive "answer, then stop" rule plus ``phatic_opening``;
+#: 2026-12-01 Alive D: canned RU speech-act samples removed (ADR 0020) — structural
+#: speech-act rule only; measured schema 3889 / legacy 3695 kept as history.
 #: 2026-12-01 Smart Code Block ``code.filename`` + one-language-per-block rule;
 #: measured schema 4164 / legacy 3870. Ceiling = measured + ~4 %.
-_SCHEMA_PROMPT_TOKEN_CEILING = 4330
+#: 2026-12-01 complete-code + Preview file policy (one HTML default / stitch split);
+#: measured schema 4259 / legacy 3856. Ceiling = measured + ~4 %.
+_SCHEMA_PROMPT_TOKEN_CEILING = 4430
 _LEGACY_PROMPT_TOKEN_CEILING = 4024
 #: Examples are illustrative, not the bulk of the instructions.
 _EXAMPLES_SHARE_CEILING = 0.30
@@ -170,6 +172,32 @@ def test_prompts_pin_kv_label_value_orientation() -> None:
     for prompt in (FORMATTER_SYSTEM_PROMPT, FORMATTER_SCHEMA_PROMPT):
         assert "Never invert" in prompt
         assert "part|content" in prompt or "Часть | Содержание" in prompt
+
+
+def test_schema_prompt_pins_complete_code_and_preview_file_policy() -> None:
+    """Kimi-style demos: complete fences; one HTML by default; split only when teaching."""
+    assert "Never truncate mid-tag" in FORMATTER_SCHEMA_PROMPT
+    assert "one complete HTML file" in FORMATTER_SCHEMA_PROMPT
+    assert "Split into HTML/CSS/JS only when teaching structure" in FORMATTER_SCHEMA_PROMPT
+    assert "stitches those fences" in FORMATTER_SCHEMA_PROMPT
+    assert "for Preview" in FORMATTER_SCHEMA_PROMPT
+
+
+def test_social_voice_has_no_canned_ru_speech_act_samples() -> None:
+    """ADR 0020 / Alive D: speech-act rules are structural; wording is composed, not copied."""
+    from palatium_ai.application.agents.formatter import prompts as formatter_prompts
+
+    social = formatter_prompts._SOCIAL_VOICE_RULE
+    assert "do not copy canned sample replies" in social
+    assert "Three shapes of a spoken turn" not in social
+    for banned in (
+        "Привет! Рад тебя видеть.",
+        "Настроение ровное,",
+        "Пожалуйста, рад, что пригодилось.",
+        "Чем могу помочь?",
+        "Что ещё сделать?",
+    ):
+        assert banned not in social
 
 
 def test_document_analysis_kv_example_keeps_short_labels() -> None:

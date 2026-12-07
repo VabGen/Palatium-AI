@@ -1248,22 +1248,32 @@ def table_c8a(ctx: Ctx) -> Table:
 def _event_variant(ev: Event) -> str:
     """Name the event that produced the row, not a second emitter.
 
-    The table merges ``attachment_reference.resolve`` and
-    ``attachment_reference.resolve_failed`` on purpose (one attempt may log both), but an
+    The table merges ``attachment_reference.resolve``,
+    ``attachment_reference.resolve_failed``, and ``attachment_reference.resolve_ambiguous``
+    on purpose (one attempt may log both a decision row and a non-resolved row), but an
     earlier label called the failure rows ``call_site`` and claimed a second writer of the
     same event name. There is none in the tree: the resolver is the only emitter, and the
-    real difference is the event — success rows carry ``policy_version``, failure rows
-    carry ``status``/``reason`` instead (audit 23.11, C8b).
+    real difference is the event — success rows carry ``policy_version``, failure /
+    ambiguous rows carry ``status``/``reason`` instead (audit 23.11, C8b).
     """
     return ev.name.rsplit(".", 1)[-1]
 
 
 def table_c8b(ctx: Ctx) -> Table:
-    scope = "attachment_reference.resolve / resolve_failed"
+    scope = "attachment_reference.resolve / resolve_failed / resolve_ambiguous"
     absent = _from_log(ctx, "C8b", "C8: resolve в логе", scope)
     if absent is not None:
         return absent
-    events = [ev for ev in ctx.events if ev.name in {"attachment_reference.resolve", "attachment_reference.resolve_failed"}]
+    events = [
+        ev
+        for ev in ctx.events
+        if ev.name
+        in {
+            "attachment_reference.resolve",
+            "attachment_reference.resolve_failed",
+            "attachment_reference.resolve_ambiguous",
+        }
+    ]
     if not events:
         return _no_data("C8b", "C8: resolve в логе", ctx, scope, missing="attachment_reference.resolve")
     rows: list[dict[str, object]] = [
@@ -1314,7 +1324,8 @@ def table_c8b(ctx: Ctx) -> Table:
         notes=[
             "score_top/score_margin пишутся только при status=ambiguous — это диагностика карточки, не решение.",
             "`hint_text` обязан быть авторства пользователя; rewrite из C1 может его отравить (см. C9).",
-            "`variant` называет событие, а не второго писателя: `resolve` (несёт policy_version) и "
+            "`variant` называет событие, а не второго писателя: `resolve` (несёт policy_version), "
+            "`resolve_ambiguous` (валидная политика → file-choice) и "
             "`resolve_failed` (status/reason без policy_version). Одна попытка может дать обе строки — "
             "складывать их нельзя, поэтому `distinct_turns` отдельно от `resolve_events`.",
             f"`untied={untied}` (из них `resolve`-строк: {untied_resolve}) — события без привязки к ходу. "

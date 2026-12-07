@@ -110,11 +110,11 @@ def test_no_source_keeps_clipped_attachment_and_message_history() -> None:
 
     messages = build_formatter_dialog_messages(task)
     assert messages, "social turn without a worker draft needs the prior turns"
-    assert {message.role for message in messages} == {"user"}  # assistant turns stripped
+    # Fresh file ask: assistant turns stripped; overflow may be extractive system/compaction (I23).
+    assert all(message.role != "assistant" for message in messages)
     assert all("…" not in message.content for message in messages), "I5: no mid-message cut"
-    # Раньше реплика резалась до 600 символов; теперь ход входит целиком или не входит.
-    assert max(len(message.content) for message in messages) > 600
-    assert sum(len(message.content) for message in messages) <= 2_100
+    assert any(message.role in {"user", "system"} for message in messages)
+    assert sum(len(message.content) for message in messages) <= 12_000
 
 
 def test_social_greeting_does_not_echo_user_as_final_text() -> None:
@@ -202,8 +202,47 @@ def test_a_worker_draft_turn_still_sees_the_thread_it_answers() -> None:
     assert any("Сравни два договора" in message.content for message in messages)
 
 
+def test_prior_bound_file_followup_keeps_assistant_history() -> None:
+    """Alive dialog hold: sticky fence + «а что со штрафами?» must still see the prior analysis."""
+    fence = (
+        "<<<UNTRUSTED_TOOL_OUTPUT source=attachment:"
+        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:dogovor.pdf>>>\n"
+        "тело договора\n<<<END_UNTRUSTED_TOOL_OUTPUT>>>"
+    )
+    turns = (
+        DialogTurn(thread_id="th1", role="user", content="Разбери договор.", seq=0),
+        DialogTurn(
+            thread_id="th1",
+            role="assistant",
+            content="## Сроки\n\n12 месяцев.\n\n## Штрафы\n\n0,1% за день.",
+            seq=1,
+        ),
+        DialogTurn(thread_id="th1", role="user", content="А что со штрафами?", seq=2),
+    )
+    fresh = FormatterInput(
+        task_id="t1",
+        context_packet=_packet(user_text="Разбери договор.", untrusted_context=fence),
+        worker_summary="## Сроки\n\n12 месяцев.",
+        dialog_window=DialogTurnWindow(thread_id="th1", turns=turns[:1]),
+        refers_to_prior=False,
+    )
+    follow = FormatterInput(
+        task_id="t2",
+        context_packet=_packet(user_text="А что со штрафами?", untrusted_context=fence),
+        worker_summary="Штраф — 0,1% за день.",
+        dialog_window=DialogTurnWindow(thread_id="th1", turns=turns),
+        refers_to_prior=True,
+    )
+    fresh_messages = build_formatter_dialog_messages(fresh)
+    assert {message.role for message in fresh_messages} == {"user"}
+
+    follow_messages = build_formatter_dialog_messages(follow)
+    assert {"user", "assistant"} <= {message.role for message in follow_messages}
+    assert any("0,1% за день" in message.content for message in follow_messages)
+
+
 def test_a_long_prior_answer_does_not_erase_the_thread() -> None:
-    """One oversized answer must not leave the writer with an empty history (I5)."""
+    """One oversized answer must not leave the writer with an empty history (I5/I23)."""
     turns = (
         DialogTurn(thread_id="th1", role="user", content="Разбери договор поставки.", seq=0),
         DialogTurn(thread_id="th1", role="assistant", content="X" * 5_000, seq=1),
@@ -217,8 +256,9 @@ def test_a_long_prior_answer_does_not_erase_the_thread() -> None:
     )
     messages = build_formatter_dialog_messages(task)
     assert messages
-    assert all(message.role == "user" for message in messages)
-    assert any("Разбери договор поставки" in message.content for message in messages)
+    # Overflow → extractive compaction (I23) or user spine — never an empty window.
+    joined = "\n".join(message.content for message in messages)
+    assert "Разбери договор поставки" in joined or "Теперь про штрафы" in joined
     assert all("…" not in message.content for message in messages), "I5: no mid-message cut"
 
 
@@ -315,6 +355,44 @@ def test_attachment_stats_separate_by_design_omission_from_trim() -> None:
     assert stats["attachment_fences"] == 1
     assert stats["attachment_payload_chars"] == 0
     assert stats["attachment_budget_trimmed"] is False
+
+
+def test_social_keeps_short_prior_ack_after_newer_ask() -> None:
+    """Short «Понял, Name.» stays as thread state; social must not be name-blind (alive)."""
+    window = DialogTurnWindow(
+        thread_id="th-social",
+        turns=(
+            DialogTurn(thread_id="th-social", role="user", content="я живу в Минске", seq=0),
+            DialogTurn(
+                thread_id="th-social",
+                role="assistant",
+                content="Понял, Геннадий.",
+                seq=1,
+            ),
+            DialogTurn(thread_id="th-social", role="user", content="как дела?", seq=2),
+        ),
+        limit=12,
+    )
+    task = FormatterInput(
+        task_id="t1",
+        context_packet=_packet(
+            user_text="как дела?",
+            task_kind="social_conversation",
+            route="formatter",
+            route_plan="social",
+            execution_plan=ToolExecutionPlan(
+                strategy="reason_only",
+                requires_tool_call=False,
+                rationale="social",
+            ),
+        ),
+        worker_summary="",
+        dialog_window=window,
+    )
+    messages = build_formatter_dialog_messages(task)
+    assert messages
+    assert any(m.role == "assistant" and "Понял, Геннадий" in m.content for m in messages)
+    assert any(m.role == "user" and "как дела?" in m.content for m in messages)
 
 
 def test_social_synthesis_strips_assistant_clarification_agendas() -> None:

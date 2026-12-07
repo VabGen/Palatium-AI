@@ -25,13 +25,14 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
 
 from palatium_ai.application.orchestration.run_config import build_graph_run_config
 from palatium_ai.application.services.turn_sse_bridge import TurnSseBridge, get_turn_sse_bridge
 from palatium_ai.domain.content import ContentDocument
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from langgraph.graph.state import CompiledStateGraph
@@ -356,6 +357,7 @@ async def run_turn(
     events: AnswerEvents | None = None,
     scenario_id: str = "",
     turn_index: int = 1,
+    attachment_ids: Sequence[UUID] | None = None,
 ) -> TurnObservation:
     """Run one turn through the production SSE path and measure it."""
     resolved_events = events or AnswerEvents()
@@ -372,6 +374,7 @@ async def run_turn(
         task_id=task_id,
         user_id=user_id,
         org_id=org_id,
+        attachment_ids=attachment_ids,
     ):
         name = str(event.get("event") or "")
         counts[name] = counts.get(name, 0) + 1

@@ -16,7 +16,7 @@ from palatium_ai.application.tools.executor import ToolExecutor
 from palatium_ai.domain.agents.agent_config import AgentConfig
 from palatium_ai.domain.agents.contracts import AgentContext
 from palatium_ai.domain.skills.frontmatter import is_safe_skill_name, parse_skill_frontmatter
-from palatium_ai.domain.skills.select import parse_skill_catalog_entries, select_skills_by_overlap
+from palatium_ai.domain.skills.select import SkillEntry, parse_skill_catalog_entries, select_skills_by_overlap
 from palatium_ai.infrastructure.knowledge.in_memory_knowledge_port import InMemoryKnowledgePort
 from palatium_ai.infrastructure.mcp.platform_tool_handler import PlatformToolHandler
 from palatium_ai.infrastructure.skills.filesystem_skill_catalog import FilesystemSkillCatalog
@@ -152,8 +152,8 @@ def test_rejects_agent_dx_root(tmp_path: Path) -> None:
 
 def test_select_skills_by_overlap() -> None:
     entries = (
-        ("memory-os-write", "Use when implementing durable memory Write paths."),
-        ("hitl-irreversible", "Use when reviewing irreversible EDMS write paths."),
+        SkillEntry("memory-os-write", "Use when implementing durable memory Write paths."),
+        SkillEntry("hitl-irreversible", "Use when reviewing irreversible EDMS write paths."),
     )
     picked = select_skills_by_overlap(
         "Please review how we Write durable memory entries",
@@ -162,7 +162,42 @@ def test_select_skills_by_overlap() -> None:
     )
     assert picked[0] == "memory-os-write"
     catalog = "Procedural skills:\n- memory-os-write [+ref]: Use when implementing durable memory Write paths.\n"
-    assert parse_skill_catalog_entries(catalog) == (("memory-os-write", "Use when implementing durable memory Write paths."),)
+    assert parse_skill_catalog_entries(catalog) == (
+        SkillEntry("memory-os-write", "Use when implementing durable memory Write paths."),
+    )
+
+
+def test_the_answer_shape_selects_a_skill_without_a_shared_word() -> None:
+    """«сделай полный разбор файла» shares no word with the skill — the axis is the key.
+
+    Live 2026-12-01: the selector returned ``()`` for that exact ask, so the one skill
+    that says «analysis of a document → headed sections» never reached the worker.
+    """
+    catalog = (
+        "Procedural skills (call skill_reference for details):\n"
+        "- answer-formatting [shapes: document_analysis,prose] [+ref]: Form of a user-facing answer. "
+        "Триггеры: ответ, структура.\n"
+        "- document-drafting [+ref]: Official documents. Триггеры: возражение, приказ.\n"
+    )
+    entries = parse_skill_catalog_entries(catalog)
+
+    assert select_skills_by_overlap("сделай полный разбор файла", entries, limit=2) == ()
+    assert select_skills_by_overlap(
+        "сделай полный разбор файла",
+        entries,
+        limit=2,
+        response_shape="document_analysis",
+    ) == ("answer-formatting",)
+    # An undeclared shape falls back to words: the axis is a claim, not a wildcard.
+    assert (
+        select_skills_by_overlap(
+            "сделай полный разбор файла",
+            entries,
+            limit=2,
+            response_shape="plan",
+        )
+        == ()
+    )
 
 
 def test_select_skills_by_overlap_reads_cyrillic_query() -> None:
@@ -172,11 +207,11 @@ def test_select_skills_by_overlap_reads_cyrillic_query() -> None:
     turn, so skills were catalogued, visible, and never hydrated.
     """
     entries = (
-        (
+        SkillEntry(
             "document-drafting",
             "Draft a court objection. Триггеры: возражение, заявление, исковых, требований.",
         ),
-        ("answer-formatting", "Shape a user-facing answer. Триггеры: ответ, структура."),
+        SkillEntry("answer-formatting", "Shape a user-facing answer. Триггеры: ответ, структура."),
     )
     picked = select_skills_by_overlap(
         "Составь возражение на заявление об увеличении исковых требований",
@@ -188,7 +223,7 @@ def test_select_skills_by_overlap_reads_cyrillic_query() -> None:
 
 def test_select_skills_ignores_short_tokens_only() -> None:
     """Two-letter Cyrillic words alone must not select anything (threshold preserved)."""
-    entries = (("answer-formatting", "Shape a user-facing answer. Триггеры: ответ."),)
+    entries = (SkillEntry("answer-formatting", "Shape a user-facing answer. Триггеры: ответ."),)
     picked = select_skills_by_overlap("ну и да", entries, limit=2)
     assert picked == ()
 

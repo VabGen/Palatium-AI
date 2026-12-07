@@ -37,7 +37,13 @@ def _payload(**overrides: object) -> str:
         "summary": "Срок хранения в договоре не указан. Это нарушает обычай делового оборота.",
         "confidence": 0.8,
         "sources_used": ["attachment:fence"],
-        "findings": [{"claim": "Срок хранения не указан", "quote": "Срок хранения в договоре не указан."}],
+        "findings": [
+            {
+                "claim": "Срок хранения не указан",
+                "quote": "Срок хранения в договоре не указан.",
+                "kind": "gap",
+            }
+        ],
     }
     body.update(overrides)
     return json.dumps(body, ensure_ascii=False)
@@ -47,6 +53,12 @@ def test_parser_reads_a_well_formed_finding() -> None:
     parsed = parse_researcher_output(_payload())
     assert len(parsed.findings) == 1
     assert parsed.findings[0].quote == "Срок хранения в договоре не указан."
+    assert parsed.findings[0].kind == "gap"
+
+
+def test_parser_defaults_missing_kind_to_fact() -> None:
+    parsed = parse_researcher_output(_payload(findings=[{"claim": "ok", "quote": "Срок хранения в договоре не указан."}]))
+    assert parsed.findings[0].kind == "fact"
 
 
 @pytest.mark.parametrize(
@@ -110,6 +122,16 @@ def test_quoted_sentence_becomes_a_finding_with_its_page() -> None:
     assert len(findings) == 1
     assert findings[0].evidence[0].page == 2, "page comes from our marker, not from the model"
     assert findings[0].kind == "fact"
+
+
+def test_claim_kind_survives_verification() -> None:
+    findings = findings_from_claims(
+        [("Срок хранения не указан", "Срок хранения в договоре не указан.", "gap")],
+        attachment_id=ATTACHMENT,
+        source_text=BODY,
+    )
+    assert len(findings) == 1
+    assert findings[0].kind == "gap"
 
 
 def test_a_repeated_quote_yields_one_finding() -> None:

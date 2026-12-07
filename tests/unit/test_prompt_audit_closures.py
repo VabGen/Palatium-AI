@@ -157,6 +157,7 @@ def test_intent_prompt_declares_only_closed_axis_values() -> None:
         AttachmentScope,
         FileReferenceKind,
         GroundingMode,
+        IdentityAskAxisKind,
         MemoryMutationKind,
         ResponseShape,
         TaskKind,
@@ -166,7 +167,10 @@ def test_intent_prompt_declares_only_closed_axis_values() -> None:
 
     declared = {
         key: frozenset(values.split("|"))
-        for key, values in re.findall(r'"(\w+)":"([a-z_]+(?:\|[a-z_]+)+)"', INTENT_CLASSIFIER_SYSTEM_PROMPT)
+        for key, values in re.findall(
+            r'"(\w+)":"([a-z_.]+(?:\|[a-z_.]+)+)"',
+            INTENT_CLASSIFIER_SYSTEM_PROMPT,
+        )
     }
     expected = {
         "task_kind": frozenset(kind for kind in get_args(TaskKind) if kind != "multi_step_workflow"),
@@ -174,6 +178,7 @@ def test_intent_prompt_declares_only_closed_axis_values() -> None:
         "grounding": frozenset(get_args(GroundingMode)),
         "transformation": frozenset(get_args(TransformationKind)),
         "file_reference": frozenset(get_args(FileReferenceKind)),
+        "identity_ask_axis": frozenset(get_args(IdentityAskAxisKind)),
         "attachment_scope": frozenset(get_args(AttachmentScope)),
         "attachment_kind": frozenset(get_args(AttachmentKind)),
         "attachment_focus": frozenset(get_args(AttachmentFocus)),

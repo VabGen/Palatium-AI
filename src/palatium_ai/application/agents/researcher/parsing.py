@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import ValidationError
 
 from palatium_ai.application.agents.researcher.config import SUMMARY_MAX_CHARS
+from palatium_ai.application.services.evidence_measure import coerce_finding_kind
 from palatium_ai.application.tools.mcp import MCPToolCallOutcome
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.logging.redact import redact_text
@@ -56,6 +57,9 @@ def decode_researcher_input(input_context: dict[str, str]) -> ResearcherInput:
             memory_hints = tuple(str(h) for h in parsed_mh if str(h).strip())
     except Exception:  # noqa: BLE001  # malformed memory hints degrade to an empty tuple
         memory_hints = ()
+    transformation = (input_context.get("transformation") or "none").strip() or "none"
+    refers_to_prior = (input_context.get("refers_to_prior") or "false").strip().lower() == "true"
+    raw_user_text = (input_context.get("raw_user_text") or "").strip()
     return ResearcherInput(
         task_id=input_context["_task_id"],
         context_packet=packet,
@@ -64,6 +68,9 @@ def decode_researcher_input(input_context: dict[str, str]) -> ResearcherInput:
         revision_feedback=revision or None,
         dialog_window=dialog_window,
         memory_hints=memory_hints,
+        transformation=transformation,
+        refers_to_prior=refers_to_prior,
+        raw_user_text=raw_user_text,
     )
 
 
@@ -145,7 +152,13 @@ def _parse_findings(raw: object) -> tuple[ResearcherFinding, ...]:
         if not isinstance(claim, str) or not isinstance(quote, str):
             continue
         try:
-            findings.append(ResearcherFinding(claim=claim.strip(), quote=quote.strip()))
+            findings.append(
+                ResearcherFinding(
+                    claim=claim.strip(),
+                    quote=quote.strip(),
+                    kind=coerce_finding_kind(item.get("kind")),
+                )
+            )
         except ValueError:
             continue
         if len(findings) >= _MAX_PARSED_FINDINGS:
@@ -332,13 +345,17 @@ def _strip_attachment_markers(text: str) -> str:
 
 
 def mcp_payload_is_empty(raw: str) -> bool:
-    """True when the tool sent no text or a search envelope with ``hit_count`` 0.
+    """True when the tool sent no text or a search envelope with zero hits.
 
     Emptiness is a *search* contract: only a payload that actually carries
-    ``hit_count``/``hits`` may be read as "nothing found". Other tool envelopes
-    (``graph_query`` rows, attachment bodies, web results) previously validated
-    against the search model with its ``hit_count=0`` default and were silently
-    dropped as empty (055).
+    ``hit_count`` and/or ``hits`` may be read as "nothing found". Other tool
+    envelopes (``graph_query`` rows, attachment bodies, web results) must not be
+    forced through ``PlatformSearchKnowledgeOutput`` — its ``hit_count=0`` default
+    would silently drop evidence (055).
+
+    Platform knowledge uses ``hit_count``; EDMS search uses ``hits`` + ``total``/
+    ``returned`` without ``hit_count``. When ``hit_count`` is absent, emptiness is
+    ``len(hits) == 0`` — never the platform model's default (W6 live path).
     """
     text = raw.strip()
     if not text:
@@ -349,13 +366,16 @@ def mcp_payload_is_empty(raw: str) -> bool:
         return False
     if not isinstance(payload, dict):
         return False
-    if "hit_count" not in payload and "hits" not in payload:
-        return False
-    try:
-        typed = PlatformSearchKnowledgeOutput.model_validate_json(text)
-    except Exception:  # noqa: BLE001  # malformed search envelope is not evidence
-        return False
-    return typed.hit_count == 0
+    if "hit_count" in payload:
+        try:
+            typed = PlatformSearchKnowledgeOutput.model_validate(payload)
+        except Exception:  # noqa: BLE001  # malformed search envelope is not evidence
+            return False
+        return typed.hit_count == 0
+    if "hits" in payload:
+        hits = payload.get("hits")
+        return isinstance(hits, list) and len(hits) == 0
+    return False
 
 
 def mcp_payload_empty_kind(raw: str) -> Literal["no_hits", "empty_corpus"] | None:
@@ -370,10 +390,19 @@ def mcp_payload_empty_kind(raw: str) -> Literal["no_hits", "empty_corpus"] | Non
     if not mcp_payload_is_empty(raw):
         return None
     try:
-        typed = PlatformSearchKnowledgeOutput.model_validate_json(raw.strip())
-    except Exception:  # noqa: BLE001  # unparseable envelope degrades to the plain miss
+        payload = json.loads(raw.strip())
+    except json.JSONDecodeError:
         return "no_hits"
-    return "empty_corpus" if typed.corpus_documents is False else "no_hits"
+    if not isinstance(payload, dict):
+        return "no_hits"
+    if "hit_count" in payload:
+        try:
+            typed = PlatformSearchKnowledgeOutput.model_validate(payload)
+        except Exception:  # noqa: BLE001  # unparseable envelope degrades to the plain miss
+            return "no_hits"
+        return "empty_corpus" if typed.corpus_documents is False else "no_hits"
+    # EDMS / hits-only search envelopes have no corpus probe.
+    return "no_hits"
 
 
 def summarize_mcp_content(

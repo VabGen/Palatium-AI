@@ -55,6 +55,24 @@ def test_full_launch_includes_the_memory_consolidation_loop(monkeypatch) -> None
     assert "memory-jobs" in mod.full_launch("img").profiles
 
 
+def test_full_launch_includes_local_knowledge_tei(monkeypatch) -> None:
+    """Knowledge ANN needs native-1536 TEI; without it loopback OpenAI env is a dead URL."""
+    mod = _load_probe_module()
+    monkeypatch.setattr(mod, "preflight_image", _stub_preflight(mod, ok=True))
+
+    assert "embeddings-local" in mod.full_launch("img").profiles
+
+
+def test_full_launch_includes_code_execute(monkeypatch) -> None:
+    """ADR 0029: sandbox image + API docker.sock overlay belong to the default stack."""
+    mod = _load_probe_module()
+    monkeypatch.setattr(mod, "preflight_image", _stub_preflight(mod, ok=True))
+
+    plan = mod.full_launch("img")
+    assert "code-execute" in plan.profiles
+    assert "docker-compose.code-execute.yml" in plan.compose_files
+
+
 def test_full_launch_keeps_av_and_degrades_the_store_when_image_is_blocked(monkeypatch) -> None:
     mod = _load_probe_module()
     monkeypatch.setattr(mod, "preflight_image", _stub_preflight(mod, ok=False, hint="mirror it"))
@@ -68,8 +86,9 @@ def test_full_launch_keeps_av_and_degrades_the_store_when_image_is_blocked(monke
     # ...while an unreachable store must not also switch the scanner back off.
     assert plan.scanner_backend == "clamav"
     assert "docker-compose.attachments-av.yml" in plan.compose_files
-    # Neither does it drop the memory loop: unrelated feature, same default stack.
+    # Neither does it drop the memory loop / knowledge TEI: unrelated features, same stack.
     assert "memory-jobs" in plan.profiles
+    assert "embeddings-local" in plan.profiles
     assert plan.s3_skip_reason == "mirror it"
 
 
@@ -81,13 +100,22 @@ def test_compose_args_keep_base_and_profile_overrides_explicit(monkeypatch) -> N
 
     profiles = [args[i + 1] for i, arg in enumerate(args) if arg == "--profile"]
     files = [args[i + 1] for i, arg in enumerate(args) if arg == "-f"]
-    assert profiles == ["docker-mcp", "docker-api", "attachments", "memory-jobs", "attachments-s3"]
+    assert profiles == [
+        "docker-mcp",
+        "docker-api",
+        "attachments",
+        "memory-jobs",
+        "embeddings-local",
+        "code-execute",
+        "attachments-s3",
+    ]
     # Passing any `-f` disables compose's auto-load of docker-compose.override.yml, which
     # carries the dev profile split — dropping it would silently change which services exist.
     assert files == [
         "docker-compose.yml",
         "docker-compose.override.yml",
         "docker-compose.attachments-av.yml",
+        "docker-compose.code-execute.yml",
         "docker-compose.attachments-s3.yml",
     ]
 
@@ -453,6 +481,7 @@ def _stub_named_checks(mod, monkeypatch) -> None:
         ("check_clamav", "clamav"),
         ("check_api", "api"),
         ("check_memory_jobs", "memory-jobs"),
+        ("check_knowledge_embeddings", "knowledge-embeddings"),
     ):
         monkeypatch.setattr(mod, function, _factory(name))
 
@@ -477,7 +506,14 @@ def test_bootstrap_is_probed_together_with_the_store(monkeypatch) -> None:
     mod = _load_probe_module()
     _stub_named_checks(mod, monkeypatch)
 
-    assert _run_checks(mod, skip_s3=False) == ["s3", "silo-init", "clamav", "api", "memory-jobs"]
+    assert _run_checks(mod, skip_s3=False) == [
+        "s3",
+        "silo-init",
+        "clamav",
+        "api",
+        "memory-jobs",
+        "knowledge-embeddings",
+    ]
 
 
 def test_bootstrap_is_skipped_with_the_store(monkeypatch) -> None:
@@ -487,7 +523,12 @@ def test_bootstrap_is_skipped_with_the_store(monkeypatch) -> None:
 
     # The memory worker is still probed: `rebuild-app` recreates it from the same image,
     # so its verdict is never about a container nobody touched.
-    assert _run_checks(mod, skip_s3=True) == ["clamav", "api", "memory-jobs"]
+    assert _run_checks(mod, skip_s3=True) == [
+        "clamav",
+        "api",
+        "memory-jobs",
+        "knowledge-embeddings",
+    ]
 
 
 def test_memory_jobs_probe_accepts_the_loop_running(monkeypatch) -> None:
@@ -519,6 +560,36 @@ def test_memory_jobs_probe_fails_when_the_profile_was_not_part_of_the_launch(mon
     assert not probe.ok
     assert "not created" in probe.detail
     assert "profile memory-jobs" in probe.hint
+
+
+def test_knowledge_embeddings_probe_accepts_tei_running(monkeypatch) -> None:
+    mod = _load_probe_module()
+    _stub_compose_state(
+        mod,
+        monkeypatch,
+        queried=True,
+        record={
+            "Name": "palatium-ai-knowledge-embeddings-1",
+            "State": "running",
+            "Status": "Up 2 minutes (healthy)",
+        },
+    )
+
+    probe = mod.check_knowledge_embeddings(Path("env/.env"))
+
+    assert probe.ok
+    assert "knowledge Infinity" in probe.detail
+
+
+def test_knowledge_embeddings_probe_fails_when_profile_missing(monkeypatch) -> None:
+    mod = _load_probe_module()
+    _stub_compose_state(mod, monkeypatch, queried=True, record=None)
+
+    probe = mod.check_knowledge_embeddings(Path("env/.env"))
+
+    assert not probe.ok
+    assert "not created" in probe.detail
+    assert "embeddings-local" in probe.hint
 
 
 def test_memory_jobs_probe_fails_on_a_worker_that_is_not_running(monkeypatch) -> None:

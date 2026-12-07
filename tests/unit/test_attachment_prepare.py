@@ -126,7 +126,14 @@ async def test_ambiguity_mints_file_card_and_stops_the_turn() -> None:
     assert outcome.result.requires_review is True
     assert len(outcome.result.hitl_cards) == 1
     option_ids = [option.action_id for option in outcome.result.hitl_cards[0].options]
-    assert option_ids == ["filesel_1", "filesel_2", "filesel_3", ALL_FILES_ACTION_ID]
+    assert option_ids == [
+        "filesel_1",
+        "filesel_2",
+        "filesel_3",
+        ALL_FILES_ACTION_ID,
+        "filesel_none",
+        "filesel_cancel",
+    ]
     assert len(cards.calls) == 1
     assert cards.calls[0]["thread_id"] == "thread-1"
 

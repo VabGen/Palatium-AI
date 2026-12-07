@@ -12,13 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 _PROMPTS = (
-    Path(__file__).resolve().parents[2]
-    / "src"
-    / "palatium_ai"
-    / "application"
-    / "agents"
-    / "intent_classifier"
-    / "prompts.py"
+    Path(__file__).resolve().parents[2] / "src" / "palatium_ai" / "application" / "agents" / "intent_classifier" / "prompts.py"
 )
 
 
@@ -30,7 +24,7 @@ def test_meta_remember_asks_are_labeled_social_not_corpus_search() -> None:
     # owns the class, the corpus copy must not be the answer path for meta-dialog.
     assert "в базе знаний пока нет" not in text
     # Examples pin social + grounding=none for the remember-meta class.
-    assert '→ social_conversation, requires_mcp=false,' in text
+    assert "→ social_conversation, requires_mcp=false," in text
     assert 'grounding="none"' in text
     # Dialog-history ask is the same class: dialog window, not the knowledge corpus.
     assert "покажи историю диалога" in text

@@ -187,6 +187,11 @@ def _passthrough_signals(
     # deterministic emit would paint protocol text, so the LLM path owns the turn.
     untrusted = UntrustedEnvelopePolicy.carries_envelope(cleaned)
     plain = bool(cleaned) and plain_paragraph_count(cleaned) is not None and not untrusted
+    fence = (task_input.context_packet.untrusted_context or "").strip()
+    grounding = str(getattr(task_input.context_packet, "grounding", "") or "")
+    # Document ask that requires evidence but has no fence must not take deterministic
+    # passthrough — that paints inventing worker prose over a missing file (alive / I2).
+    document_ask_without_attachments = (not fence) and grounding == "required"
     return FormatterPassthroughSignals(
         source_chars=len(cleaned),
         worker_confident=worker_confidence is not None and worker_confidence >= MIN_PIPELINE_CONFIDENCE,
@@ -206,4 +211,5 @@ def _passthrough_signals(
         preserve_shaped_worker=bool(cleaned) and not untrusted and preserve_worker_shape(cleaned) and not plain,
         policy_refusal=task_input.policy_refusal,
         untrusted_source=untrusted,
+        document_ask_without_attachments=document_ask_without_attachments,
     )

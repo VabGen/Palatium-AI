@@ -103,8 +103,28 @@ def resolved_profile_slot_answer(state: AgentGraphState) -> dict[str, str]:
 
     Empty when the turn is not an answer to a slot question. Read by the Formatter to
     confirm the stored fact instead of greeting or asking again (owner hypothesis, X1).
+
+    ``reason`` is preserved when present (P3b: address preference → «Хорошо, {name}»).
     """
     raw = state.get("profile_slot_answer")
+    if not isinstance(raw, dict):
+        return {}
+    slot = raw.get("slot")
+    value = raw.get("value")
+    if not isinstance(slot, str) or not slot.strip():
+        return {}
+    if not isinstance(value, str) or not value.strip():
+        return {}
+    out: dict[str, str] = {"slot": slot.strip(), "value": value.strip()}
+    reason = raw.get("reason")
+    if isinstance(reason, str) and reason.strip():
+        out["reason"] = reason.strip()
+    return out
+
+
+def resolved_profile_name_hypothesis(state: AgentGraphState) -> dict[str, str]:
+    """Bare-name staging for this turn: ask «Тебя зовут X?», do not assert verified yet."""
+    raw = state.get("profile_name_hypothesis")
     if not isinstance(raw, dict):
         return {}
     slot = raw.get("slot")
@@ -147,6 +167,22 @@ def memory_hints(state: AgentGraphState) -> tuple[str, ...]:
     return tuple(record.text for record in _recall_records(state))
 
 
+def worker_memory_hints(state: AgentGraphState) -> tuple[str, ...]:
+    """Hints for Researcher / prior-bound workers after Continuity pin hygiene.
+
+    On ``new_topic``, scratchpad *asks* (kind≠preference) must not ride into the
+    worker payload next to «do not reference the previous discussion» (sprint B).
+    Preference pins still personalise. Other continuation kinds keep the full set.
+    """
+    records = _recall_records(state)
+    intent = routing_intent(state)
+    if intent is not None and intent.continuation_kind == "new_topic":
+        records = tuple(
+            record for record in records if record.source != _SCRATCHPAD_SOURCE or record.kind.strip().lower() == "preference"
+        )
+    return tuple(record.text for record in records)
+
+
 def memory_hint_kinds(state: AgentGraphState) -> tuple[str, ...]:
     """MemoryType per hint, aligned with ``memory_hints`` (060).
 
@@ -162,10 +198,19 @@ def formatter_memory_channels(state: AgentGraphState) -> MemoryChannels:
     Пин scratchpad — просьба пользователя в этом треде, а не факт о нём: он уходит
     в ``notes`` и рисуется блоком ``RECENT NOTES``. Остальное — ``hints``/``kinds``
     для ``### Memory hints``. Пересечения быть не может: каналы — дополнения.
+    On ``new_topic``, non-preference scratchpad asks stay out of notes (sprint B).
     """
     records = _recall_records(state)
     durable = tuple(record for record in records if record.source != _SCRATCHPAD_SOURCE)
-    notes = tuple(record.text for record in records if record.source == _SCRATCHPAD_SOURCE)
+    intent = routing_intent(state)
+    if intent is not None and intent.continuation_kind == "new_topic":
+        notes = tuple(
+            record.text
+            for record in records
+            if record.source == _SCRATCHPAD_SOURCE and record.kind.strip().lower() == "preference"
+        )
+    else:
+        notes = tuple(record.text for record in records if record.source == _SCRATCHPAD_SOURCE)
     return MemoryChannels(
         hints=tuple(record.text for record in durable),
         kinds=tuple(record.kind for record in durable),
@@ -208,15 +253,24 @@ def ensure_routing_intent(state: AgentGraphState) -> EffectiveRoutingIntent:
     existing = routing_intent(state)
     if existing is not None:
         return existing
+    from palatium_ai.application.services.sed_session import resolve_has_sed_session
+
     ctx = state.get("contextualization")
     classification = state.get("classification")
     user_text = state.get("user_text")
+    session_org_id = (state.get("org_id") or "").strip() or None
+    task_state = state.get("task_state")
+    active_goal = task_state.user_goal if task_state is not None and task_state.is_open else None
     return ContinuityPolicy.resolve(
         contextualizer=ctx.output if ctx is not None else None,
         dialog=state.get("dialog_window"),
         raw_intent=classification.output if classification is not None else None,
         has_turn_attachments=has_attachment_context(state),
         user_text=user_text if isinstance(user_text, str) else None,
+        has_thread_files=bool(state.get("has_thread_files")),
+        session_org_id=session_org_id,
+        has_sed_session=resolve_has_sed_session(org_id=session_org_id),
+        active_goal=active_goal,
     )
 
 
@@ -275,7 +329,13 @@ def resolved_prior_assistant_content(state: AgentGraphState) -> str | None:
     Formatter still need dialog continuity (context circulation). Workers read prior
     through ``resolved_worker_prior_assistant_content``, which honours the trust axis.
     """
-    if has_attachment_context(state) and _uploads_in_scope(state):
+    # A fresh upload turn owns evidence via the fence — clear leftover prior so the
+    # previous file's answer cannot bleed in (055). Content transforms (expand /
+    # shorten / rewrite) are the exception: prior *is* the material being rewritten,
+    # and ExpandAnswerPolicy needs it alongside the sticky fence.
+    transform = resolved_transformation(state)
+    content_transform = transform in {"expand", "shorten", "rewrite"}
+    if has_attachment_context(state) and _uploads_in_scope(state) and not content_transform:
         return None
     intent = routing_intent(state)
     if intent is not None:
@@ -306,11 +366,58 @@ def resolved_worker_prior_assistant_content(state: AgentGraphState) -> str | Non
     ``trust_prior_for_workers=False`` means the turn stands on its own: a leftover
     clarify-slot excerpt must not reach a worker as ``previous_answer``, or a
     self-contained paste answers against a stale refusal.
+
+    A file-bound ask (``thread_file`` / doc-role noun) with no transform axis answers
+    from the file, not from the last passport: shipping the prior body as
+    ``previous_answer`` made Researcher echo the same analysis on a different ask
+    (live 2026-12-01: «полный разбор» → «тезисный анализ» → same passport).
+    Format/expand/shorten/rewrite still receive prior — that *is* their material.
     """
     intent = routing_intent(state)
     if intent is not None and not intent.trust_prior_for_workers:
         return None
+    if intent is not None and _file_ask_must_not_reuse_prior_answer(intent, state):
+        return None
     return resolved_prior_assistant_content(state)
+
+
+def _file_ask_must_not_reuse_prior_answer(intent: EffectiveRoutingIntent, state: AgentGraphState) -> bool:
+    """True when this turn owes a fresh file answer, not a reshape of the last one."""
+    from palatium_ai.domain.policies.file_reference import FileReferencePolicy
+
+    if intent.task_kind == "response_formatting" or intent.continuation_kind == "format" or intent.transformation != "none":
+        return False
+    if intent.file_reference == "thread_file":
+        return True
+    return FileReferencePolicy.ask_engages_file_identity(resolved_user_text(state))
+
+
+def resolved_refers_to_prior(state: AgentGraphState) -> bool:
+    """True when Continuity/Contextualizer bound this ask to prior dialog.
+
+    The writer of a prior-bound turn reads the dialog as whole turns; a turn that is not
+    prior-bound sees only the open-thread fact. Prefer the Contextualizer's own flag;
+    fall back to a prior-bound continuation kind. A spoken ``social_conversation`` turn
+    in an open thread is prior-bound by construction: it has no worker draft, so the
+    dialog is the only material it can answer from.
+    """
+    contextualization = state.get("contextualization")
+    output = contextualization.output if contextualization is not None else None
+    if output is not None and bool(output.refers_to_prior):
+        return True
+    intent = routing_intent(state)
+    if intent is None:
+        return False
+    if intent.continuation_kind in {"answer", "format"} and (
+        intent.trust_prior_for_workers or bool((intent.prior_context or "").strip())
+    ):
+        return True
+    # Social with an open thread: the dialog is the only material the turn has.
+    if intent.task_kind == "social_conversation":
+        window = state.get("dialog_window")
+        if window is not None and any(getattr(turn, "role", "") == "assistant" for turn in getattr(window, "turns", ())):
+            return True
+    return False
 
 
 def resolved_continuation_kind(state: AgentGraphState) -> ContinuationKind | None:
@@ -406,17 +513,35 @@ def resolved_file_reference(state: AgentGraphState) -> str:
     return str(ensure_routing_intent(state).file_reference)
 
 
+def resolved_answer_source(state: AgentGraphState) -> str:
+    """Answer world from Continuity (ADR 0032 / SPEC-008)."""
+    return str(ensure_routing_intent(state).answer_source)
+
+
 def resolved_attachment_scope(state: AgentGraphState) -> str:
-    """Plurality axis from Intent (auto/all/single) with the registry default.
+    """Plurality axis from Continuity (auto/all/single) with Intent fallback.
 
     ``all`` on a thread-file ask means "every file of this dialog": the worker reads
-    them one by one instead of refusing with an ambiguity (055).
+    them one by one instead of refusing with an ambiguity (055). Continuity may
+    promote ``all`` for living multi-file compare when Intent left ``auto``.
+
+    Fail-soft: finalize / contract fixtures may lack a full Continuity axis or
+    classification — never raise; fall back to ``ATTACHMENT_SCOPE_DEFAULT``.
     """
     from palatium_ai.domain.policies.types import ATTACHMENT_SCOPE_DEFAULT
 
-    classification = classification_result(state)
-    output = classification.output if classification is not None else None
-    return str(output.attachment_scope) if output is not None else ATTACHMENT_SCOPE_DEFAULT
+    routing = routing_intent(state)
+    if routing is not None:
+        scope = getattr(routing, "attachment_scope", None)
+        if scope is not None:
+            return str(scope)
+    classification = state.get("classification")
+    if classification is not None:
+        output = getattr(classification, "output", None)
+        scope = getattr(output, "attachment_scope", None) if output is not None else None
+        if scope is not None:
+            return str(scope)
+    return ATTACHMENT_SCOPE_DEFAULT
 
 
 def resolved_grounding(state: AgentGraphState) -> GroundingMode:
@@ -498,19 +623,33 @@ def resolved_route_plan(state: AgentGraphState) -> str:
 
 
 def resolved_worker_summary(state: AgentGraphState) -> str | None:
-    """Worker summary or ContinuityPolicy-trusted prior; never resurrect dialog prior.
+    """This turn's authored worker draft — never a silent alias of dialog prior.
 
-    When ``trust_prior_for_workers`` is false (e.g. new upload fences), returning
-    ``resolved_prior_assistant_content`` used to reload the last assistant body from
-    dialog and feed Formatter/Critic the previous file's answer.
+    Continuity may *trust* prior as evidence (``prior_context`` / ``previous_answer``).
+    That must not relabel the last assistant body as ``worker_summary``: Formatter
+    fast-path and worker_writer treat summary as *this* turn's deliverable and ship
+    it verbatim for a new ask (alive wrong-context). Prior may author the summary
+    only on an explicit format/transform axis.
     """
     execution = state.get("execution")
     if execution is not None and execution.output is not None:
         return _clip_worker_text(state, execution.output.summary)
     intent = ensure_routing_intent(state)
-    if intent.trust_prior_for_workers:
-        return _clip_worker_text(state, intent.prior_context)
-    return None
+    if not intent.trust_prior_for_workers:
+        return None
+    if not _prior_may_author_worker_summary(intent):
+        return None
+    return _clip_worker_text(state, intent.prior_context)
+
+
+def _prior_may_author_worker_summary(intent: EffectiveRoutingIntent) -> bool:
+    """True when this turn's job is to reshape/re-emit the prior answer itself."""
+    if intent.task_kind == "response_formatting":
+        return True
+    if intent.continuation_kind == "format":
+        return True
+    transformation = getattr(intent, "transformation", None) or "none"
+    return transformation != "none"
 
 
 def resolved_worker_confidence(state: AgentGraphState) -> float | None:
@@ -605,6 +744,7 @@ def resolved_context_packet(
             effective_task_kind=effective.task_kind,
             effective_requires_mcp=effective.requires_mcp,
             effective_capabilities=effective.candidate_capabilities,
+            answer_source=effective.answer_source,  # type: ignore[arg-type]  # Literal registry (017)
         )
     packet = _with_untrusted_context(packet, state)
     return _with_uncertainty_disposition(packet, state)
@@ -681,10 +821,16 @@ def _with_untrusted_context(packet: ContextPacket, state: AgentGraphState) -> Co
 
 def _uploads_in_scope(state: AgentGraphState) -> bool:
     """Intent Guard: typed axes decide whether the turn's files belong in the prompt."""
-    return AttachmentPromptPolicy.includes_uploads(
+    if AttachmentPromptPolicy.includes_uploads(
         task_kind=resolved_task_kind(state),
         focus=resolved_attachment_focus(state),
-    )
+    ):
+        return True
+    # Elliptical expand/shorten/rewrite over sticky prior attachments: Intent often
+    # leaves attachment_focus=none, which would strip the fence and silence
+    # ExpandAnswerPolicy. Keep the rehydrated body when a content transform is live.
+    transform = resolved_transformation(state)
+    return bool(transform in {"expand", "shorten", "rewrite"} and (state.get("untrusted_context") or "").strip())
 
 
 def uploads_in_scope(state: AgentGraphState) -> bool:

@@ -282,6 +282,25 @@ def test_shared_prefix_without_digit_stays_ambiguous() -> None:
     assert set(resolution.candidates) == {scan1.filename, scan2.filename}
 
 
+def test_exact_filename_in_ask_dominates_sibling_dogovor_stems() -> None:
+    """F1: full name+ext in the ask wins over sibling Договор* stem/run hits."""
+    target = _candidate("Договор оказания услуг.docx")
+    sibling = _candidate("Договор оказания услуг_2.docx")
+    claim = _candidate("Заявление.docx")
+    ask = "проверь договор оказания услуг № 15/2026 (файл Договор оказания услуг.docx) на соответствие законодательству РБ"
+    resolution = FileReferencePolicy.resolve([target, sibling, claim], hint_text=ask)
+    assert resolution.status == "resolved"
+    assert resolution.attachment_id == target.attachment_id
+    assert resolution.reason == "name_in_turn_text"
+    # Without the exact .docx token, shared stem among siblings stays a card.
+    ambiguous = FileReferencePolicy.resolve(
+        [target, sibling, claim],
+        hint_text="проверь договор оказания услуг № 15/2026 на соответствие",
+    )
+    assert ambiguous.status == "ambiguous"
+    assert ambiguous.reason == "several_names_in_turn_text"
+
+
 def test_name_shaped_stem_still_resolves() -> None:
     """User-authored multi-word / digit stem remains sufficient."""
     target = _candidate("Годовой отчет 2025.pdf")
@@ -485,6 +504,77 @@ def test_content_preview_stays_ambiguous_when_two_files_share_topic_tokens() -> 
     assert resolution.status == "ambiguous"
     assert resolution.reason == "several_content_matches"
     assert set(resolution.candidates) == {"a.webp", "b.webp"}
+
+
+def test_active_document_continue_resolves_elliptical_deepen() -> None:
+    """Two contracts + sticky second file + «а подробнее» → second, not ambiguous@0.0."""
+    from palatium_ai.application.orchestration.policy import resolver_config
+    from palatium_ai.domain.policies.file_reference import last_mentioned_attachment_id, ranking_summary, score_candidates
+
+    first = _candidate("Договор_оказания_услуг.docx")
+    second = _candidate("Договор_оказания_услуг_2.docx")
+    mentioned = last_mentioned_attachment_id(
+        [first, second],
+        ("загрузи оба", "что в Договор_оказания_услуг_2.docx"),
+    )
+    assert mentioned == second.attachment_id
+    resolution = FileReferencePolicy.resolve(
+        [first, second],
+        hint_text="а подробнее",
+        active_document_id=second.attachment_id,
+    )
+    assert resolution.status == "resolved"
+    assert resolution.attachment_id == second.attachment_id
+    assert resolution.reason == "active_document_continue"
+    scores = score_candidates(
+        [first, second],
+        cfg=resolver_config(),
+        mention="а подробнее",
+        active_document_id=second.attachment_id,
+    )
+    score_top, _ = ranking_summary(scores)
+    assert score_top > 0.0
+
+
+def test_elliptical_srok_follows_last_mentioned_contract() -> None:
+    """Alive: «а срок?» after B → B; after A → A (sticky last-mentioned)."""
+    from palatium_ai.domain.policies.file_reference import last_mentioned_attachment_id
+
+    contract_a = _candidate("Договор_А.docx")
+    contract_b = _candidate("Договор_Б.docx")
+    files = [contract_a, contract_b]
+
+    after_b = last_mentioned_attachment_id(
+        files,
+        ("сравни оба договора", "что в Договор_Б.docx по сторонам"),
+    )
+    assert after_b == contract_b.attachment_id
+    to_b = FileReferencePolicy.resolve(
+        files,
+        hint_text="а срок?",
+        active_document_id=after_b,
+    )
+    assert to_b.status == "resolved"
+    assert to_b.attachment_id == contract_b.attachment_id
+    assert to_b.reason == "active_document_continue"
+
+    after_a = last_mentioned_attachment_id(
+        files,
+        (
+            "сравни оба договора",
+            "что в Договор_Б.docx по сторонам",
+            "а теперь Договор_А.docx",
+        ),
+    )
+    assert after_a == contract_a.attachment_id
+    to_a = FileReferencePolicy.resolve(
+        files,
+        hint_text="а срок?",
+        active_document_id=after_a,
+    )
+    assert to_a.status == "resolved"
+    assert to_a.attachment_id == contract_a.attachment_id
+    assert to_a.reason == "active_document_continue"
 
 
 def test_topical_followup_without_file_identity_does_not_bind_older_thread_file() -> None:

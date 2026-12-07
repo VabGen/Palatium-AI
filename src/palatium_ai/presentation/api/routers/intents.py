@@ -4,9 +4,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from typing import Any
 from uuid import UUID
 
 import structlog
@@ -163,53 +166,100 @@ async def process_intent(body: ClassifyIntentRequest, request: Request) -> Forma
         raise _map_runtime_error(exc) from exc
 
 
+#: Poll interval for client disconnect while the SSE pump is blocked on graph/LLM work.
+#: ASGI ≥2.4 StreamingResponse no longer races ``listen_for_disconnect``; without this
+#: poll a hung ``__anext__`` would keep burning tokens after the browser left.
+#:
+#: Do **not** wrap ``__anext__`` in ``asyncio.wait_for`` — timeout cancels the anext and
+#: tears down the async generator (orphan LLM coroutines / «Запрос не выполнен»).
+#: Do **not** ``create_task(__anext__)`` — ContextVar tokens reset in another context.
+#: Cancel *this* pump task instead; ``aclose`` then runs in the same task that entered
+#: the turn ``with`` blocks.
+_SSE_DISCONNECT_POLL_SECONDS = 0.25
+
+
+def _format_sse_event(event: dict[str, object]) -> str:
+    name = str(event.get("event", "message"))
+    payload = {k: v for k, v in event.items() if k != "event"}
+    return f"event: {name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+async def _watch_sse_disconnect(request: Request, pump_task: asyncio.Task[Any]) -> None:
+    while True:
+        if await request.is_disconnected():
+            pump_task.cancel()
+            return
+        await asyncio.sleep(_SSE_DISCONNECT_POLL_SECONDS)
+
+
+async def _iter_intent_sse(
+    stream: AsyncGenerator[dict[str, Any]],
+    request: Request,
+) -> AsyncIterator[str]:
+    """Drive ``process_stream`` in one task; cancel that task on client disconnect."""
+    emit_done = False
+    stream_closed = False
+    pump_task = asyncio.current_task()
+    if pump_task is None:  # pragma: no cover - asyncio always binds a task here
+        raise RuntimeError("SSE pump must run inside a task")
+
+    async def _close_stream() -> None:
+        nonlocal stream_closed
+        if stream_closed:
+            return
+        stream_closed = True
+        await stream.aclose()
+
+    watcher = asyncio.create_task(_watch_sse_disconnect(request, pump_task))
+    try:
+        async for event in stream:
+            yield _format_sse_event(event)
+        emit_done = True
+    except asyncio.CancelledError:
+        await _close_stream()
+        raise
+    except (
+        KillSwitchEngagedError,
+        CostBudgetExceededError,
+        SessionOwnershipError,
+        EmptyTurnInputError,
+        AttachmentError,
+    ) as exc:
+        mapped = _map_runtime_error(exc)
+        err_payload = json.dumps(
+            {"detail": mapped.detail, "status_code": mapped.status_code},
+            ensure_ascii=False,
+        )
+        yield f"event: error\ndata: {err_payload}\n\n"
+        emit_done = True
+    finally:
+        if not watcher.done():
+            watcher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watcher
+        if not stream_closed:
+            await _close_stream()
+        if emit_done and not await request.is_disconnected():
+            yield "event: done\ndata: {}\n\n"
+
+
 @router.post("/process/stream")
 async def process_intent_stream(body: ClassifyIntentRequest, request: Request) -> StreamingResponse:
     """SSE stream: hop / answer_delta / result, then terminal ``done`` (Streaming 2026)."""
     principal = get_principal(request)
     resources = get_app_resources(request.app)
-
-    async def event_gen() -> AsyncIterator[str]:
-        stream = resources.intent_service.process_stream(
-            text=body.text,
-            thread_id=body.thread_id,
-            user_id=principal.subject,
-            org_id=principal.org_id,
-            is_admin=principal_is_admin(request, principal),
-            attachment_ids=list(body.attachment_ids),
-            composer_mode=ComposerModePolicy.coerce(body.composer_mode),
-            use_memory=body.use_memory,
-        )
-        emit_done = False
-        try:
-            async for event in stream:
-                if await request.is_disconnected():
-                    await stream.aclose()
-                    return
-                name = str(event.get("event", "message"))
-                payload = {k: v for k, v in event.items() if k != "event"}
-                yield f"event: {name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
-            emit_done = True
-        except (
-            KillSwitchEngagedError,
-            CostBudgetExceededError,
-            SessionOwnershipError,
-            EmptyTurnInputError,
-            AttachmentError,
-        ) as exc:
-            mapped = _map_runtime_error(exc)
-            err_payload = json.dumps(
-                {"detail": mapped.detail, "status_code": mapped.status_code},
-                ensure_ascii=False,
-            )
-            yield f"event: error\ndata: {err_payload}\n\n"
-            emit_done = True
-        finally:
-            if emit_done and not await request.is_disconnected():
-                yield "event: done\ndata: {}\n\n"
-
+    stream = resources.intent_service.process_stream(
+        text=body.text,
+        thread_id=body.thread_id,
+        user_id=principal.subject,
+        org_id=principal.org_id,
+        is_admin=principal_is_admin(request, principal),
+        attachment_ids=list(body.attachment_ids),
+        composer_mode=ComposerModePolicy.coerce(body.composer_mode),
+        use_memory=body.use_memory,
+    )
     return StreamingResponse(
-        event_gen(),
+        _iter_intent_sse(stream, request),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

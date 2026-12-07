@@ -25,6 +25,11 @@
 
 Дифф для лога — только числа и флаги (:meth:`RewriteCoverage.counts`): текст реплик в
 логах запрещён (I4/020).
+
+``rewrite_changed`` (sprint D): флаг ``changed`` в ``contextualizer.rewrite_applied``
+раньше был ``rewritten.strip() != raw_ask`` и загорался на пробелах/регистре при
+``content_added=0`` / ``added_chars=0``. Теперь — только содержательный дифф
+(novel/dropped content tokens, рост длины) или разный нормализованный поток токенов.
 """
 
 from __future__ import annotations
@@ -41,6 +46,11 @@ _ASK_TOKEN_PREFIX_CHARS = 5
 #: раздутым (канон 055: «тема подменена под видом обогащения»).
 _REWRITE_MAX_GROWTH = 2
 _REWRITE_MIN_BALLOON_CHARS = 48
+#: Short elliptical ask («а подробнее»): novel content tokens above this budget mean the
+#: rewrite invented clauses the user never spoke (alive doc continuity / hedge prose).
+_CONTENT_ADDED_SHORT_ASK_MAX = 3
+#: Char ceiling for "short ask" content_added budget (aligned with Continuity short fold).
+_SHORT_ASK_CHAR_CEILING = 80
 #: Границы предложения — единица требования не пересекает их.
 _SENTENCE_BREAK_RE = re.compile(r"[.!?;…\n]+")
 #: Сочинительные союзы стыкуют второе требование в том же предложении.
@@ -78,11 +88,35 @@ class RewriteCoverage:
     content_added: int
     content_dropped: int
     ballooned: bool
+    #: How many content stems (≥ ``_ASK_TOKEN_MIN_CHARS``) the raw ask carried.
+    ask_content_tokens: int = 0
 
     @property
     def requirement_dropped(self) -> bool:
         """True когда rewrite потерял хотя бы одно требование пользователя."""
         return bool(self.lost_units)
+
+    @property
+    def inventing_enrichment(self) -> bool:
+        """True when a short ask ballooned past the content_added budget (invented mass).
+
+        Distinct from ``requirement_dropped``: the ask tokens may still appear in the
+        rewrite while the model appends out-of-file clauses («обычно содержатся…»).
+        Callers fold to prior+raw or keep the raw ask instead of trusting the inventing
+        rewrite (alive / 055).
+
+        F3: a multi-stem ask that kept every stem (``content_dropped==0``) is
+        referent enrichment (filename / №), not hedge inventing — even when
+        ``content_added`` is high.
+        """
+        if self.raw_chars <= 0 or self.raw_chars >= _SHORT_ASK_CHAR_CEILING:
+            return False
+        if not self.ballooned:
+            return False
+        if self.content_added <= _CONTENT_ADDED_SHORT_ASK_MAX:
+            return False
+        # Multi-stem ask with every stem kept → enrichment, not hedge inventing (F3).
+        return not (self.content_dropped == 0 and self.ask_content_tokens >= 2)
 
     @property
     def dropped_all(self) -> bool:
@@ -180,7 +214,29 @@ class RewriteCoveragePolicy:
             content_added=_novel_content_token_count(asked, produced),
             content_dropped=max(0, len(asked) - survived),
             ballooned=rewrite_ballooned(len(raw), len(produced_text)),
+            ask_content_tokens=len(asked),
         )
+
+    @classmethod
+    def rewrite_changed(
+        cls,
+        *,
+        user_text: str,
+        rewritten: str,
+        coverage: RewriteCoverage | None = None,
+    ) -> bool:
+        """True when the rewrite is a substantive change, not strip/case/punct noise.
+
+        Sprint D: ``contextualizer.rewrite_applied.changed`` must track content, not
+        ``strip()`` inequality. Whitespace, case, and punctuation-only diffs keep
+        ``content_added=0`` / ``added_chars=0`` and must log ``changed=False``.
+        """
+        cov = coverage if coverage is not None else cls.inspect(user_text=user_text, rewritten=rewritten)
+        if cov.content_added > 0 or cov.content_dropped > 0 or cov.added_chars > 0:
+            return True
+        # Equal length after strip and no novel/dropped content stems: still changed
+        # when the normalized token stream differs (reorder / short-token swap).
+        return _normalized_token_surface(user_text) != _normalized_token_surface(rewritten)
 
     @classmethod
     def rebuild(cls, *, user_text: str, rewritten: str, coverage: RewriteCoverage | None = None) -> str:
@@ -286,6 +342,11 @@ def _novel_content_token_count(asked: tuple[str, ...], produced: tuple[str, ...]
         if not related:
             count += 1
     return count
+
+
+def _normalized_token_surface(text: str) -> str:
+    """Case-folded alphanumeric token stream; strips whitespace/punct for equality."""
+    return " ".join(_tokens(text))
 
 
 __all__ = ["RewriteCoverage", "RewriteCoveragePolicy", "rewrite_ballooned"]

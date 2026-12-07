@@ -268,7 +268,7 @@ try {
                 $composeArgs = Get-FullComposeArgs
                 if (-not $composeArgs) { break }
                 $withS3 = $composeArgs -contains "attachments-s3"
-                $title = if ($withS3) { "Starting stack (api+mcp+av+s3+memory-jobs)..." } else { "Starting stack (api+mcp+av+memory-jobs)..." }
+                $title = if ($withS3) { "Starting stack (api+mcp+av+s3+memory-jobs+knowledge-tei)..." } else { "Starting stack (api+mcp+av+memory-jobs+knowledge-tei)..." }
                 Invoke-WithSpinner -Title $title -ArgumentList @($root, $envFile, $composeArgs) -Action {
                     param($rootDir, $envFileArg, $composeFlagArgs)
                     Set-Location $rootDir

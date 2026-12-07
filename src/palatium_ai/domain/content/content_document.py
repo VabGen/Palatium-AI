@@ -72,6 +72,8 @@ ChartKind = Literal["bar", "line", "pie"]
 StepStatus = Literal["pending", "active", "done", "blocked"]
 ActionKind = Literal["approve", "reject", "confirm", "dismiss", "custom", "format"]
 ActionStyle = Literal["primary", "secondary", "danger"]
+#: How the UI presents a choice option: one click vs toggle-then-confirm (file multi-select).
+ActionSelectionMode = Literal["single", "multiple"]
 HeadingLevel = Literal[1, 2, 3]
 # How the document expects human participation (server turns this into HITL cards).
 DocumentInteraction = Literal["none", "choice", "confirm"]
@@ -353,6 +355,7 @@ class ActionSpec(BaseModel):
     icon: IconToken | None = None
     requires_confirmation: bool = False
     risk_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    selection_mode: ActionSelectionMode = "single"
 
 
 class DocumentMeta(BaseModel):

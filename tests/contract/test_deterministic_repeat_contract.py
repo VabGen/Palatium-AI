@@ -8,7 +8,8 @@ turn failing to advance. Two cases are not a failure at all:
 * a row that *reads stored state* (``identity_question``): «как меня зовут?» twice owes the
   same fact twice, and reporting a malfunction there would be a false admission;
 * a social turn whose answer was rendered from our shipped copy because the budget ran out
-  (``writer.renders_deterministic_social``): «привет» twice owes the same greeting twice, so
+  (``writer.renders_deterministic_social`` is always false after ADR 0020 alive): social
+  repeats stay under the fuse; a canned greeting is not product voice, so
   «это сбой с моей стороны» is a false admission about a turn where nothing broke.
 
 The second case cannot live in the table: ``social_conversation`` keeps a writer, because a
@@ -130,15 +131,10 @@ def _attachment_context() -> AttachmentTurnContext:
     )
 
 
-def test_only_a_proven_deterministic_social_turn_is_exempt() -> None:
-    """The exemption follows the *rendered* answer, not the label (ADR 0020).
-
-    A live social turn is composed by the writer, so it stays under the fuse. Only the
-    turn whose budget ran out owes the shipped template — the same predicate the budget
-    renderer answers with, so the fuse and the writer cannot disagree (050).
-    """
+def test_social_is_never_a_deterministic_fuse_exemption() -> None:
+    """Alive 2026-12-01: social voice is composed — even exhausted — so the fuse always applies."""
     assert renders_deterministic_social(_social_state()) is False
-    assert renders_deterministic_social(_social_state(budget_exhausted="calls")) is True
+    assert renders_deterministic_social(_social_state(budget_exhausted="calls")) is False
     assert (
         renders_deterministic_social(
             _social_state(budget_exhausted="calls", routing_intent=_routing_intent(task_kind="identity_question"))

@@ -4,15 +4,75 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from typing import Any
+
 import pytest
 
 from palatium_ai.application.agents.harness import Harness
 from palatium_ai.application.agents.intent_classifier import INTENT_CLASSIFIER_CONFIG, IntentClassifierAgent
+from palatium_ai.application.agents.intent_classifier.config import (
+    INTENT_CLASSIFIER_INCOMPLETE_REPAIR_TOKENS,
+    INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS,
+)
 from palatium_ai.application.agents.intent_classifier.prompts import INTENT_CLASSIFIER_SYSTEM_PROMPT
 from palatium_ai.application.orchestration.agent_bridge import intent_output_to_task_result, intent_to_agent_input
 from palatium_ai.domain.agents.intent import IntentClassifierInput
+from palatium_ai.domain.llm.models import ChatMessage, LLMCompletion, LLMResponseFormat, LLMStreamDelta
 from palatium_ai.domain.policies.types import VERBATIM_EXTRACTION_CAPABILITY
 from tests.conftest import FakeLLMPort
+
+
+class _IncompleteThenOkLLM:
+    """First reply truncates (``length``); second is a complete classifier JSON."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self._index = 0
+        self._ok = (
+            '{"task_kind":"social_conversation","requires_mcp":false,'
+            '"requires_user_choice":false,"underspecification_kind":"none",'
+            '"candidate_capabilities":[],"grounding":"none","grounding_reason":"greeting",'
+            '"transformation":"none","file_reference":"none","identity_ask_axis":"none",'
+            '"attachment_scope":"auto","attachment_kind":"any","attachment_focus":"none",'
+            '"response_shape":"auto","memory_mutation":"none","memory_text":"",'
+            '"memory_key":"","residual_ask":false,"confidence":0.9,"reasoning":"hi"}'
+        )
+
+    async def generate(
+        self,
+        messages: list[ChatMessage],
+        *,
+        model: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        response_format: LLMResponseFormat | None = None,
+        response_model: object = None,
+        response_schema: object = None,
+        timeout_seconds: float | None = None,
+        reasoning_effort: str | None = None,
+        verbosity: str | None = None,
+    ) -> LLMCompletion:
+        _ = messages, temperature, response_format, response_model, response_schema
+        _ = timeout_seconds, reasoning_effort, verbosity
+        self.calls.append({"max_tokens": max_tokens})
+        if self._index == 0:
+            self._index += 1
+            return LLMCompletion(
+                content='{"task_kind":"social_conversation","reasoning":"' + ("x" * 2000),
+                model=model or "test-model",
+                finish_reason="length",
+            )
+        self._index += 1
+        return LLMCompletion(content=self._ok, model=model or "test-model", finish_reason="stop")
+
+    async def generate_stream(
+        self,
+        messages: list[ChatMessage],
+        **kwargs: Any,
+    ) -> AsyncIterator[LLMStreamDelta]:
+        completion = await self.generate(messages, **kwargs)
+        yield LLMStreamDelta(content=completion.content, finish_reason=completion.finish_reason)
 
 
 async def _classify(llm: FakeLLMPort, task_input: IntentClassifierInput):
@@ -74,6 +134,20 @@ async def test_intent_classifier_invalid_json_failure() -> None:
     assert result.status == "failure"
     assert result.output is None
     assert result.error is not None
+
+
+@pytest.mark.asyncio()
+async def test_intent_classifier_repairs_truncated_length_once() -> None:
+    """``finish_reason=length`` must not fall through to invalid_json without a repair."""
+    llm = _IncompleteThenOkLLM()
+    result = await _classify(llm, IntentClassifierInput(task_id="t3b", text="привет"))
+
+    assert result.status == "success"
+    assert result.output is not None
+    assert result.output.task_kind == "social_conversation"
+    assert len(llm.calls) == 2
+    assert llm.calls[0]["max_tokens"] == INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS
+    assert llm.calls[1]["max_tokens"] == INTENT_CLASSIFIER_INCOMPLETE_REPAIR_TOKENS
 
 
 @pytest.mark.asyncio()

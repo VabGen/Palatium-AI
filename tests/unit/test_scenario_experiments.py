@@ -303,7 +303,7 @@ def test_the_ablation_removes_the_added_lines_and_nothing_else() -> None:
     for marker in (
         "`phatic_opening` is a fact about the thread",
         "The shape of a spoken reply is: answer, then stop",
-        "Three shapes of a spoken turn",
+        "do not copy canned sample replies",
         "the answer carries no greeting at all",
     ):
         assert marker not in stripped

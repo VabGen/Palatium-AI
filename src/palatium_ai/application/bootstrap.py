@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from palatium_ai.application.services.attachment_reference_resolver import AttachmentReferenceResolver
 from palatium_ai.application.services.attachment_service import AttachmentService
+from palatium_ai.application.services.code_execute_service import CodeExecuteService
 from palatium_ai.application.services.document_export_service import DocumentExportService
 from palatium_ai.application.services.feedback_service import FeedbackService
 from palatium_ai.application.services.hitl_respond_facade import HitlRespondFacade
@@ -44,9 +45,14 @@ from palatium_ai.application.wiring import (
 from palatium_ai.core.config.settings import Settings
 from palatium_ai.core.logging import logger, setup_logging
 from palatium_ai.core.observability import setup_observability
+from palatium_ai.domain.code_execute.types import CodeExecuteLimits
 from palatium_ai.domain.hitl.cards import HITL_SWEEP_INTERVAL_SECONDS as _HITL_SWEEP_INTERVAL_SECONDS
 from palatium_ai.domain.memory.promotion import PromotionThresholds
 from palatium_ai.infrastructure.cache.redis import create_redis_client, ensure_redis_connection
+from palatium_ai.infrastructure.code_execute.attachment_staging import CodeExecuteAttachmentStager
+from palatium_ai.infrastructure.code_execute.denied_runner import DeniedCodeSandboxRunner
+from palatium_ai.infrastructure.code_execute.docker_runner import DockerCodeSandboxRunner
+from palatium_ai.infrastructure.code_execute.http_runner import HttpCodeSandboxRunner
 from palatium_ai.infrastructure.database.init_db import (
     ensure_database_and_schema,
 )
@@ -77,6 +83,7 @@ from palatium_ai.infrastructure.memory.graphiti_adapter import GraphitiMemoryPor
 from palatium_ai.infrastructure.memory.mem0_adapter import Mem0HttpTransport, Mem0MemoryPort
 from palatium_ai.infrastructure.memory.memory_op_queue import PostgresMemoryOpQueue
 from palatium_ai.infrastructure.memory.postgres_memory_port import PostgresMemoryPort
+from palatium_ai.infrastructure.security.sed_bearer_store import SedBearerStore
 from palatium_ai.infrastructure.vision.blob_image_source import BlobVisionImageSource
 from palatium_ai.infrastructure.web.factory import build_web_search_port
 
@@ -133,6 +140,7 @@ class AppResources:
     memory_op_worker: MemoryOpWorker | None = None
     skill_manage_service: SkillManageService | None = None
     memory_extract_hitl_service: MemoryExtractHitlService | None = None
+    code_execute_service: CodeExecuteService | None = None
     checkpointer_handle: CheckpointerHandle | None = None
     background_tasks: tuple[asyncio.Task[None], ...] = field(default_factory=tuple)
     document_export_service: DocumentExportService = field(
@@ -149,6 +157,7 @@ class AppResources:
     vision_images: VisionImageService | None = None
     feedback_service: FeedbackService | None = None
     project_service: ProjectService | None = None
+    sed_bearer_store: SedBearerStore | None = None
 
     # Legacy aliases (prefer memory_extract*).
     @property
@@ -277,6 +286,18 @@ def _build_knowledge_port(settings: Settings, session_factory: async_sessionmake
     return port
 
 
+def _build_code_sandbox_runner(
+    settings: Settings,
+) -> DeniedCodeSandboxRunner | DockerCodeSandboxRunner | HttpCodeSandboxRunner:
+    """Fail-closed when disabled; remote URL preferred over in-process Docker (ADR 0029)."""
+    if not settings.code_execute.enabled:
+        return DeniedCodeSandboxRunner()
+    runner_url = settings.code_execute.runner_url.strip()
+    if runner_url:
+        return HttpCodeSandboxRunner(base_url=runner_url)
+    return DockerCodeSandboxRunner()
+
+
 def _wire_platform_handler(
     mcp_registry: MCPRegistry,
     knowledge_port: KnowledgePort,
@@ -289,6 +310,8 @@ def _wire_platform_handler(
     skill_catalog: object | None = None,
     attachment_read: object | None = None,
     skills_self_authored_enabled: bool = False,
+    code_runner: object | None = None,
+    code_attachment_stager: object | None = None,
 ) -> None:
     """Wire the platform handler."""
     # Track B: platform is always-on Host-local capability (no MCP_SERVERS URL required).
@@ -304,9 +327,11 @@ def _wire_platform_handler(
             skill_catalog=skill_catalog,  # type: ignore[arg-type]  # object|None → Protocol (017)
             attachment_read=attachment_read,  # type: ignore[arg-type]  # object|None → Protocol (017)
             skills_self_authored_enabled=skills_self_authored_enabled,
+            code_runner=code_runner,  # type: ignore[arg-type]  # object|None → Protocol (017)
+            code_attachment_stager=code_attachment_stager,  # type: ignore[arg-type]
         ),
     )
-    logger.info("Platform MCP: local knowledge+memory+graph+web+skills+attachments handler registered")
+    logger.info("Platform MCP: local knowledge+memory+graph+web+skills+attachments+code_execute handler registered")
 
 
 def _resolve_mcp_source(
@@ -498,6 +523,10 @@ async def startup(settings: Settings) -> AppResources:
     from palatium_ai.core.finops.pricing import register_tier_costs
 
     register_tier_costs()
+    # ADR 0028 / B: surface a no-op selective-mid enablement (same gateway upstream).
+    from palatium_ai.application.orchestration.writer_tier_guard import warn_if_writer_tier_noop
+
+    warn_if_writer_tier_noop()
     # `environment` уже добавляется в контекстvars в `setup_logging`, поэтому не дублируем поле `env`.
     logger.info(f"{settings.app.name} starting...")
 
@@ -590,6 +619,13 @@ async def startup(settings: Settings) -> AppResources:
     hitl_service.bind_session_service(session_service)
     graph_port = graph_ports.query
     web_search_port = build_web_search_port(settings)
+    code_runner = _build_code_sandbox_runner(settings)
+    code_attachment_stager: CodeExecuteAttachmentStager | None = None
+    if attachment_ports is not None:
+        code_attachment_stager = CodeExecuteAttachmentStager(
+            repository=attachment_ports.repository,
+            blob_store=attachment_ports.blob_store,
+        )
     _wire_platform_handler(
         mcp_registry,
         knowledge_port,
@@ -601,6 +637,8 @@ async def startup(settings: Settings) -> AppResources:
         skill_catalog=skill_catalog,
         attachment_read=attachments.read_service,
         skills_self_authored_enabled=settings.skills.allow_self_authored,
+        code_runner=code_runner,
+        code_attachment_stager=code_attachment_stager,
     )
     mcp_registry.assert_local_handlers_wired()
 
@@ -642,6 +680,25 @@ async def startup(settings: Settings) -> AppResources:
         redis_client=redis_client,
         session_service=session_service,
     )
+    code_execute_cfg = settings.code_execute
+    code_execute_service = CodeExecuteService(
+        hitl_service=hitl_service,
+        mcp_registry=mcp_registry,
+        enabled=code_execute_cfg.enabled,
+        image_digest=code_execute_cfg.image_digest,
+        hitl_ttl_seconds=code_execute_cfg.hitl_ttl_seconds,
+        limits=CodeExecuteLimits(
+            timeout_seconds=code_execute_cfg.timeout_seconds,
+            memory_mb=code_execute_cfg.memory_mb,
+            cpus=code_execute_cfg.cpus,
+            pids_limit=code_execute_cfg.pids_limit,
+            max_stdout_bytes=code_execute_cfg.max_stdout_bytes,
+            max_artifact_bytes=code_execute_cfg.max_artifact_bytes,
+        ),
+        redis_client=redis_client,
+        mcp_tool_call_repository=mcp_tool_call_repository,
+        attachment_gate=code_attachment_stager,
+    )
     hitl_respond_facade = HitlRespondFacade(
         hitl_service=hitl_service,
         intent_service=intent_service,
@@ -653,6 +710,7 @@ async def startup(settings: Settings) -> AppResources:
         skill_manage_service=skill_manage_service,
         memory_consolidate_service=memory_extract_hitl_service,
         attachment_index_service=attachments.service,
+        code_execute_service=code_execute_service,
         session_service=session_service,
     )
 
@@ -685,6 +743,7 @@ async def startup(settings: Settings) -> AppResources:
         memory_op_worker=memory_op_worker,
         skill_manage_service=skill_manage_service,
         memory_extract_hitl_service=memory_extract_hitl_service,
+        code_execute_service=code_execute_service,
         checkpointer_handle=checkpointer_handle,
         background_tasks=tuple(background_tasks),
         document_export_service=DocumentExportService(ContentDocumentPdfExporter(), ContentDocumentDocxExporter()),
@@ -699,6 +758,7 @@ async def startup(settings: Settings) -> AppResources:
         vision_images=attachments.vision_images,
         feedback_service=feedback_service,
         project_service=project_service,
+        sed_bearer_store=SedBearerStore(redis_client),
     )
 
 

@@ -220,16 +220,19 @@ def bind_current_turn_budget(row: TurnPolicy, *, task_kind: TaskKind) -> bool:
 
     Returns ``False`` outside a graph run (unit tests, scripts) instead of raising: the
     guard is an optimisation of the *turn*, and a caller without a turn has nothing to bound.
+    A rejected rebound also returns ``False`` and must not emit ``turn.budget.bound`` (F4).
     """
     slot = current_turn_budget_slot()
     if slot is None:
         return False
     mode = enforcement_mode()
-    slot.bind(
+    bound = slot.bind(
         build_turn_budget(row, turn_started_at=slot.started_at_monotonic),
         enforcement=mode,
         task_kind=task_kind,
     )
+    if not bound:
+        return False
     logger.debug(
         "turn.budget.bound",
         mode=mode,
@@ -240,6 +243,19 @@ def bind_current_turn_budget(row: TurnPolicy, *, task_kind: TaskKind) -> bool:
         budget_exhausted_writer=row.budget_exhausted_writer,
     )
     return True
+
+
+def raise_current_turn_budget(row: TurnPolicy) -> bool:
+    """Raise call/latency ceilings for a Continuity transformation overlay (F4).
+
+    Intent already bound the base row; expand repair needs a higher ceiling without
+    pretending to be a second ``bind`` (that path only logs ``rebound`` and keeps the
+    first numbers — the alive log looked like 4→6 while the slot never moved).
+    """
+    slot = current_turn_budget_slot()
+    if slot is None:
+        return False
+    return slot.raise_ceilings(build_turn_budget(row, turn_started_at=slot.started_at_monotonic))
 
 
 def judge_case(case: TurnHopCase, *, ceilings: TurnBudgetCeilings | None = None) -> TurnBudgetVerdict:
@@ -350,6 +366,7 @@ __all__ = [
     "evaluate_fixture",
     "judge_case",
     "load_turn_hop_fixture",
+    "raise_current_turn_budget",
     "report_lines",
     "summarize",
     "target_intents",

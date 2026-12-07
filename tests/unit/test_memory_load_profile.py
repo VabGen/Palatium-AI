@@ -30,7 +30,7 @@ from palatium_ai.application.services.memory_recall import load_profile
 from palatium_ai.domain.memory.profile_facts import profile_entry_key
 
 _USER = "user-1"
-_KEYS = tuple(profile_entry_key(slot) for slot in ("user.preferred_name", "user.locale", "user.org"))
+_KEYS = tuple(profile_entry_key(slot) for slot in ("user.preferred_name", "user.locale", "user.org", "user.location"))
 
 
 class _KeyedPort:

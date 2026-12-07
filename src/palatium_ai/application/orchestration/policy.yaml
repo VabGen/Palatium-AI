@@ -25,6 +25,16 @@
 # refuses any other pairing at startup.
 version: 1
 
+# Kill-switch for ADR 0028 stage 4 / B: when false, Formatter keeps its shipped
+# ``FORMATTER_CONFIG.model_tier`` (small) and ``intents.*.tier`` does not drive the
+# writer. NO-OP ON CURRENT STAND: docker-compose pins TIER_SMALL_MODEL and
+# TIER_MID_MODEL to the same upstream (``openai/generative-model`` + same api_base);
+# flipping this to true without different upstreams is a quality illusion — startup
+# logs ``writer_tier_from_policy.noop_same_upstream`` + metric
+# ``palatium_writer_tier_noop_total``. Flip only after mid upstream differs AND owner
+# OK. Rollback: set false (or pin writer rows to ``tier: fast``).
+writer_tier_from_policy: false
+
 intents:
   social_conversation:
     strategy: format_only
@@ -38,7 +48,7 @@ intents:
     # only in ``budget_exhausted_writer``, which still fires when this ceiling is crossed.
     #
     # P4 (fe0c3cc, feature/agent-n-p4) flips this row to ``honest_exit``. That flip is NOT
-    # in this candidate: it has no golden case and no docs/slo.md entry, and the
+    # in this integration: it has no golden case and no docs/slo.md entry, and the
     # constitution still fixes four rows as template exits. It lands only when P4 closes
     # with live N3/N5/N8/N9/N10 ×5 — see docs/AGENT_N_P4_STATUS.md.
     # R1 reserve (D9-2): three, so one Intent retry can land on the label. D10 filled
@@ -49,7 +59,8 @@ intents:
     # pipeline. The greeting is short, so the budget is the writer's p95 plus the label.
     # Measured cache-free (D10, 2026-11-26): 1571 + 350 = 1921 ms at p95.
     latency_budget_ms: 3000
-    budget_exhausted_writer: deterministic
+    budget_exhausted_writer: honest_exit
+    max_tool_hops: 1
   identity_question:
     strategy: memory_lookup
     grounding: none
@@ -62,6 +73,7 @@ intents:
     max_llm_calls: 1
     latency_budget_ms: 800
     budget_exhausted_writer: deterministic
+    max_tool_hops: 1
   clarification_needed:
     strategy: clarify
     grounding: none
@@ -71,6 +83,7 @@ intents:
     max_llm_calls: 1
     latency_budget_ms: 1200
     budget_exhausted_writer: deterministic
+    max_tool_hops: 1
   capability_discovery:
     strategy: reason_only
     grounding: none
@@ -92,6 +105,7 @@ intents:
     # without any retry — the same defect D11 fixed on the call axis, one axis over.
     latency_budget_ms: 3500
     budget_exhausted_writer: deterministic
+    max_tool_hops: 2
   response_formatting:
     strategy: format_only
     grounding: none
@@ -105,14 +119,20 @@ intents:
     # Просьба «переформатируй в таблицу» без бюджета — честный выход, а не приветствие:
     # ответ здесь не существует без работы, значит шаблон был бы игнорированием запроса.
     budget_exhausted_writer: honest_exit
+    max_tool_hops: 1
   knowledge_request:
     strategy: retrieve_then_reason
     grounding: optional
     writer: worker
     tier: frontier
-    max_llm_calls: 6
-    latency_budget_ms: 25000
+    # Healthy non-expand path ≈ intent + researcher + (critic?) + formatter ≤ 4.
+    # Expand repair (+1 researcher) and the 25s wall live only under
+    # ``transformation_budgets.expand`` — Continuity rebinds after remap.
+    max_llm_calls: 4
+    latency_budget_ms: 15000
     budget_exhausted_writer: honest_exit
+    # P3: observation loop (search→get_document / reread); stop earlier when goal met.
+    max_tool_hops: 4
   multi_step_workflow:
     strategy: retrieve_then_reason
     grounding: optional
@@ -121,6 +141,7 @@ intents:
     max_llm_calls: 8
     latency_budget_ms: 30000
     budget_exhausted_writer: honest_exit
+    max_tool_hops: 4
   tool_execution:
     strategy: direct_tool_call
     grounding: optional
@@ -135,11 +156,20 @@ intents:
     max_llm_calls: 6
     latency_budget_ms: 20000
     budget_exhausted_writer: honest_exit
+    max_tool_hops: 4
 
 # Document work raises grounding to "required" regardless of the classified intent.
 grounding_overlay:
   intents: [knowledge_request, multi_step_workflow]
   when_resolved_attachment: true
+
+# Continuity ``transformation`` overlays (alive expand): raise call/latency ceilings only
+# for expand turns. Base ``knowledge_request`` stays tighter so ordinary file briefs do
+# not inherit the repair budget. Continuity rebinds after remap (nodes.continuation_node).
+transformation_budgets:
+  expand:
+    max_llm_calls: 6
+    latency_budget_ms: 25000
 
 budgets:
   #: Live since 2026-11-26: `intent_hitl_flow.max_quality_revisions()` reads this value and
@@ -154,10 +184,14 @@ budgets:
   # tests/invariants/ratchet.json together with I13. The date is *config*, not prose, so the
   # governance test (tests/contract/test_shadow_governance.py) can refuse an expired shadow
   # without a human remembering anything.
+  # Concurrent LLM chokepoint (harness semaphore). Not an env key: same dial family as
+  # enforcement — a product ceiling, not a deploy secret. Existing ORCHESTRATION_* caps
+  # bound subagent fan-out; this bounds provider calls across the process.
+  max_concurrent_llm_calls: 8
   enforcement: shadow
   # Renewed 2026-12-02 → 2026-12-17 (+14d), SPEC-007 §5.1 renewal table. The renewal
   # came with P4 (fe0c3cc); it is kept here even though P4 itself is out of this
-  # candidate, because the deadline is an owner decision, not a P4 implementation
+  # integration, because the deadline is an owner decision, not a P4 implementation
   # detail. Open owner question: confirm the renewal entry in SPEC-007 §5.1.
   shadow_deadline: 2026-12-17
 
@@ -218,11 +252,13 @@ completion_budget:
 # card and feed score_top/score_margin; they never pick the file — identity stays
 # with FileReferencePolicy's structural rules (055). The validator refuses to boot a
 # table where active_document could outrank a name, or where match_threshold sits
-# above name_exact.
+# above name_exact. content_overlap (sprint E) is lexical derived/OCR overlap — same
+# gates as match_content; not hosted embeddings.
 resolver:
   weights:
     name_exact: 1.0
     name_token_overlap: 0.6
+    content_overlap: 0.65
     active_document: 0.35
   match_threshold: 0.55
   ambiguity_margin: 0.15

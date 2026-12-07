@@ -7,7 +7,16 @@ from palatium_ai.domain.agents.agent_config import AgentConfig
 #: The classifier answers with a small JSON envelope (axes + short reasoning), so its
 #: output budget stays far below a generative default. Passing it to ``call_llm`` also
 #: shrinks the dynamic per-call timeout, which is linear in ``max_tokens`` (055).
-INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS = 512
+#:
+#: 512 was truncating live ``json_schema`` replies (``finish_reason=length`` →
+#: ``invalid_json`` → D9-2 ``latency_guard`` blocked the graph retry → ``whole_set``
+#: dump). 1024 covers the wire schema with headroom; a one-shot incomplete repair
+#: may double once inside the agent (see ``IntentClassifierAgent.run``).
+INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS = 1024
+
+#: One local repair after ``finish_reason=length`` / truncated JSON — not a D9-2 graph
+#: retry (that path is often blocked by ``latency_guard`` after a long first call).
+INTENT_CLASSIFIER_INCOMPLETE_REPAIR_TOKENS = 2048
 
 INTENT_CLASSIFIER_CONFIG = AgentConfig(
     name="intent_classifier",

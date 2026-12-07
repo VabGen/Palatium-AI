@@ -108,3 +108,22 @@ class PostgresMessageFeedbackRepository:
             )
             entity = result.scalar_one_or_none()
             return _from_orm(entity) if entity is not None else None
+
+    async def list_for_thread(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> list[MessageFeedback]:
+        scoped_thread = (thread_id or "").strip()
+        if not scoped_thread:
+            return []
+        async with self._session_factory() as session:
+            await set_rls_user_scope(session, user_id)
+            result = await session.execute(
+                select(MessageFeedbackORM).where(
+                    MessageFeedbackORM.user_id == user_id,
+                    MessageFeedbackORM.thread_id == scoped_thread,
+                )
+            )
+            return [_from_orm(entity) for entity in result.scalars().all()]

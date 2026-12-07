@@ -2,12 +2,12 @@
 # MCP stub / gateway servers — FastMCP Streamable HTTP
 # =============================================================================
 #
-# Stub (from repo root):
+# EDMS adapter entrypoint (from repo root):
 #   docker build -f mcp_servers/Dockerfile \
 #     --build-arg MCP_NAME=edms --build-arg MCP_MODULE=mcp_servers.edms.edms_mcp_server \
 #     --build-arg MCP_PORT=8080 -t palatium-mcp-edms:local .
 #
-# Gateway (Phase 6):
+# Gateway (optional profile mcp-gateway → MCP_UPSTREAM_URL=http://mcp-edms:8080):
 #   docker build -f mcp_servers/Dockerfile \
 #     --build-arg MCP_NAME=gateway --build-arg MCP_MODULE=mcp_servers.gateway.gateway_mcp_server \
 #     --build-arg MCP_PORT=8090 -t palatium-mcp-gateway:local .
@@ -35,23 +35,24 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src:/app
 
 LABEL org.opencontainers.image.title="palatium-mcp-${MCP_NAME}" \
-      org.opencontainers.image.description="Palatium AI MCP stub server (${MCP_NAME})" \
+      org.opencontainers.image.description="Palatium AI MCP adapter/gateway (${MCP_NAME})" \
       org.opencontainers.image.licenses="MIT"
 
 WORKDIR /app
 
 # Pin exact versions — mirror root uv.lock / pyproject extras.
 #
-# Required by stubs (verified via AST/import scan):
+# Required by stubs / edms_adapter (do not assume transitive pulls):
 #   - fastmcp            : FastMCP, JWTVerifier, FastMCPProxy, ProxyClient
 #   - fastapi            : Header, HTTPException, status (mcp_stub_auth)
 #   - uvicorn[standard]  : CMD entrypoint
 #   - pyjwt              : JWTVerifier (fastmcp.server.auth.providers.jwt)
+#   - httpx              : EdmsTransport (fastmcp 4.1.3 does NOT declare httpx)
 #
 # Transitive (installed automatically):
 #   - mcp       (from fastmcp)
 #   - starlette (from fastapi)
-#   - httpx     (from fastmcp)
+#   - pydantic  (from fastapi; needed by external_schemas / platform_schemas)
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tini \
@@ -61,6 +62,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
         "fastapi==0.141.1" \
         "uvicorn[standard]==0.53.0" \
         "pyjwt==2.15.0" \
+        "httpx==0.28.1" \
     && groupadd --system --gid 999 mcp \
     && useradd --system --uid 999 --gid mcp \
         --home-dir /app --shell /usr/sbin/nologin mcp
@@ -72,9 +74,8 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 COPY --chown=mcp:mcp mcp_servers/*.py /app/mcp_servers/
 COPY --chown=mcp:mcp mcp_servers/${MCP_NAME}/ /app/mcp_servers/${MCP_NAME}/
 
-# Domain schema SoT only — stubs need ONLY external_schemas.py and
-# platform_schemas.py. Other files in domain/mcp/ (models, tool_policy,
-# api_redaction, argument_policy) are not imported by stubs and stay out.
+# Domain SoT for lean MCP images — only modules the adapters import.
+# Other files in domain/mcp/ (models, tool_policy, api_redaction, …) stay out.
 COPY --chown=mcp:mcp src/palatium_ai/__init__.py /app/src/palatium_ai/__init__.py
 COPY --chown=mcp:mcp src/palatium_ai/domain/__init__.py /app/src/palatium_ai/domain/__init__.py
 COPY --chown=mcp:mcp src/palatium_ai/domain/mcp/__init__.py /app/src/palatium_ai/domain/mcp/__init__.py
@@ -82,6 +83,12 @@ COPY --chown=mcp:mcp src/palatium_ai/domain/mcp/external_schemas.py \
     /app/src/palatium_ai/domain/mcp/external_schemas.py
 COPY --chown=mcp:mcp src/palatium_ai/domain/mcp/platform_schemas.py \
     /app/src/palatium_ai/domain/mcp/platform_schemas.py
+# Closed RU lexicon for tool description binding (server.py).
+COPY --chown=mcp:mcp src/palatium_ai/domain/mcp/edms_lexicon.py \
+    /app/src/palatium_ai/domain/mcp/edms_lexicon.py
+# Lean eval case table for edms://playbook (no tool_policy / domain.types).
+COPY --chown=mcp:mcp src/palatium_ai/domain/mcp/edms_eval_cases.py \
+    /app/src/palatium_ai/domain/mcp/edms_eval_cases.py
 
 USER mcp
 

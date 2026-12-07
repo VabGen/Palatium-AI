@@ -29,6 +29,7 @@ from palatium_ai.application.agents.formatter.parsing import align_formatter_met
 from palatium_ai.core.logging import get_logger
 from palatium_ai.domain.agents.formatter import FormatterInput
 from palatium_ai.domain.content import ContentDocument
+from palatium_ai.domain.policies.grounded_answer import GroundedAnswerDecision
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
 from palatium_ai.domain.policies.untrusted_envelope import UntrustedEnvelopePolicy
 
@@ -58,12 +59,14 @@ _MAX_JSON_LEAD_IN_CHARS = 120
 
 RenderReason = Literal[
     "rendered",
+    "authored",
     "empty_source",
     "low_confidence",
     "composition_required",
     "truncated",
     "locale_mismatch",
     "no_blocks",
+    "missing_copy",
     "untrusted_envelope",
 ]
 
@@ -118,6 +121,90 @@ def render_worker_document(
         update={"meta": document.meta.model_copy(update={"confidence": confidence})},
     )
     return WorkerRenderDecision(document=align_formatter_meta(document, task_input), reason="rendered")
+
+
+def render_authored_document(
+    task_input: FormatterInput,
+    *,
+    decision: GroundedAnswerDecision,
+    confidence: float,
+) -> WorkerRenderDecision:
+    """The worker's own answer with its measured anchors — never a quote list.
+
+    On a worker-owned turn the draft *is* the answer: the Researcher wrote it and the
+    user watched it (I11). The grounded projection is that answer's *evidence*, and
+    this renderer writes the evidence into it — ``[n]`` where a measured claim or quote
+    is literally present, ``meta.citations`` for the panel — instead of replacing the
+    answer with a list of quotes.
+
+    This is not a shape test (055): ``document_analysis``, ``inventory``, ``prose`` and
+    ``auto`` all ship their draft, and a skill that prefers fewer headings can no longer
+    demote the answer. Every guard of ``render_worker_document`` still applies: an
+    envelope, a wire payload, a truncated draft or a foreign locale is not paint-able,
+    and the caller keeps the measured projection (thin but true) instead.
+    """
+    from palatium_ai.application.agents.formatter.grounded_render import (
+        anchor_draft_source,
+        missing_block,
+    )
+    from palatium_ai.domain.policies.worker_prose import WorkerProsePolicy
+
+    source = WorkerProsePolicy.user_visible(task_input.worker_summary or "").strip()
+    if not source:
+        return WorkerRenderDecision(document=None, reason="empty_source")
+    if UntrustedEnvelopePolicy.carries_envelope(source):
+        return WorkerRenderDecision(document=None, reason="untrusted_envelope")
+    if _looks_like_wire_payload(source):
+        return WorkerRenderDecision(document=None, reason="composition_required")
+    if _is_truncated(source):
+        return WorkerRenderDecision(document=None, reason="truncated")
+    if not ReplyLocalePolicy.prose_matches_locale(source, task_input.response_locale):
+        return WorkerRenderDecision(document=None, reason="locale_mismatch")
+
+    locale = ReplyLocalePolicy.normalize(task_input.response_locale) or "und"
+    user_text = task_input.context_packet.user_text or ""
+    marked, citations = anchor_draft_source(source, task_input, locale=locale, user_text=user_text)
+    document = markdown_to_content_document(marked, task_input)
+    if not document.blocks:
+        return WorkerRenderDecision(document=None, reason="no_blocks")
+    # I7: a partial answer that names no gap is a silent gap; with no localized copy the
+    # renderer declines the whole draft instead of publishing the limits away (F4).
+    gaps = missing_block(decision, locale=locale, user_text=user_text)
+    if decision.missing and gaps is None:
+        return WorkerRenderDecision(document=None, reason="missing_copy")
+    if gaps is not None:
+        document = document.model_copy(update={"blocks": (*document.blocks, gaps)})
+
+    requires_review = task_input.requires_review or decision.outcome == "partial"
+    # A measured answer whose text carries none of the measured claims is still the
+    # answer (the draft is the writer, I11), but it is not an evidence-backed one:
+    # flag it for review instead of swapping in a quote list (I7: say it once, honestly).
+    unanchored = bool(task_input.worker_result and task_input.worker_result.findings) and not citations
+    if unanchored:
+        requires_review = True
+        logger.info(
+            "formatter.worker_writer.authored_unanchored",
+            task_id=str(task_input.task_id),
+            findings=len(task_input.worker_result.findings) if task_input.worker_result else 0,
+        )
+    aligned = align_formatter_meta(document, task_input)
+    # Measurements, not presentation (same rule as ``render_grounded_document``): every
+    # value below is computed server-side and must survive the boundary unchanged.
+    return WorkerRenderDecision(
+        document=aligned.model_copy(
+            update={
+                "meta": aligned.meta.model_copy(
+                    update={
+                        "confidence": min(max(float(confidence), 0.0), 1.0),
+                        "requires_review": requires_review,
+                        "source_refs": tuple(dict.fromkeys(citation.source_ref for citation in citations)),
+                        "citations": citations,
+                    }
+                )
+            }
+        ),
+        reason="authored",
+    )
 
 
 def _is_truncated(source: str) -> bool:

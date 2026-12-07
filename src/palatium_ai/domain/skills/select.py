@@ -1,16 +1,21 @@
 # src/palatium_ai/domain/skills/select.py
 
-"""Select procedural skills from a level-1 catalog by description overlap."""
+"""Select procedural skills from a level-1 catalog by answer axis, then description overlap."""
 
 from __future__ import annotations
 
 import re
 
 from collections.abc import Sequence
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
-_CATALOG_LINE = re.compile(r"^- (?P<name>[a-z0-9][a-z0-9_-]{0,63})(?: \[\+ref\])?: (?P<desc>.+)$")
+_CATALOG_LINE = re.compile(
+    r"^- (?P<name>[a-z0-9][a-z0-9_-]{0,63})"
+    r"(?: \[shapes: (?P<shapes>[a-z_,]+)\])?"
+    r"(?: \[\+ref\])?: (?P<desc>.+)$"
+)
 # Unicode word characters: the catalog is read by a Russian-language product, and a
 # Latin-only class made every Cyrillic ask invisible to the selector (2026-11-20) —
 # skills were indexed, shown in the catalog, and never hydrated for RU traffic.
@@ -44,33 +49,56 @@ def catalog_overflow_count(catalog_text: str) -> int:
     return 0
 
 
-def parse_skill_catalog_entries(catalog_text: str) -> tuple[tuple[str, str], ...]:
-    """Parse ``format_catalog`` lines into ``(name, description)`` pairs."""
-    entries: list[tuple[str, str]] = []
+class SkillEntry(NamedTuple):
+    """One level-1 row: id, description and the answer shapes it declares."""
+
+    name: str
+    description: str
+    #: Frontmatter ``shapes`` as rendered into the catalog line. Empty = no axis claim.
+    shapes: tuple[str, ...] = ()
+
+
+def parse_skill_catalog_entries(catalog_text: str) -> tuple[SkillEntry, ...]:
+    """Parse ``format_catalog`` lines into ``(name, description, shapes)`` entries."""
+    entries: list[SkillEntry] = []
     for line in catalog_text.splitlines():
         match = _CATALOG_LINE.match(line.strip())
         if match is None:
             continue
-        entries.append((match.group("name"), match.group("desc").strip()))
+        shapes_raw = match.group("shapes") or ""
+        shapes = tuple(part.strip() for part in shapes_raw.split(",") if part.strip())
+        entries.append(
+            SkillEntry(
+                name=match.group("name"),
+                description=match.group("desc").strip(),
+                shapes=shapes,
+            )
+        )
     return tuple(entries)
 
 
 def select_skills_by_overlap(
     user_text: str,
-    entries: Sequence[tuple[str, str]],
+    entries: Sequence[SkillEntry],
     *,
     limit: int = 2,
+    response_shape: str | None = None,
 ) -> tuple[str, ...]:
-    """Rank catalog entries by token overlap with ``user_text``; return up to ``limit`` names.
+    """Rank catalog entries by answer axis, then token overlap; return up to ``limit`` names.
 
     Pure retrieval gate for progressive disclosure (not phrase-list routing, 055).
+    ``response_shape`` is the turn's closed-vocabulary answer shape: a skill that declares
+    that shape is reachable without sharing a single word with the ask — «сделай полный
+    разбор файла» must reach ``answer-formatting`` even though none of its triggers say
+    «разбор». A skill with no declared shape falls back to description overlap.
+
     Cyrillic tokens are compared at a two-character stem ("статью" ~ "статья");
     Latin tokens are compared exactly. Requires at least one overlapping token of
     length ≥ 4, or two shorter tokens.
     """
     if limit <= 0:
         return ()
-    ranked = rank_skill_entries(user_text, entries)
+    ranked = rank_skill_entries(user_text, entries, response_shape=response_shape)
     return tuple(entry.name for entry in ranked if entry.qualified)[:limit]
 
 
@@ -93,8 +121,13 @@ class SkillRank(BaseModel):
     qualified: bool
 
 
-def rank_skill_entries(user_text: str, entries: Sequence[tuple[str, str]]) -> tuple[SkillRank, ...]:
-    """Rank *every* entry: qualified by specificity, then alphabetically.
+def rank_skill_entries(
+    user_text: str,
+    entries: Sequence[SkillEntry],
+    *,
+    response_shape: str | None = None,
+) -> tuple[SkillRank, ...]:
+    """Rank *every* entry: declared axis, then specificity, then alphabetical.
 
     One scorer for two consumers — the selector and the catalog assembler (which spends
     the prompt budget on the entries the selector would actually reach). Two copies of
@@ -102,21 +135,33 @@ def rank_skill_entries(user_text: str, entries: Sequence[tuple[str, str]]) -> tu
     would compress the wrong skills.
     """
     query = _tokens(user_text)
+    shape = (response_shape or "").strip()
     ranked: list[SkillRank] = []
-    for name, description in entries:
-        desc_tokens = _tokens(description)
+    on_axis: dict[str, bool] = {}
+    for entry in entries:
+        desc_tokens = _tokens(entry.description)
         overlap = query & desc_tokens
         ratio = len(overlap) / len(desc_tokens) if desc_tokens else 0.0
+        on_axis[entry.name] = bool(shape) and shape in entry.shapes
         ranked.append(
             SkillRank(
-                name=name,
+                name=entry.name,
                 shared=len(overlap),
                 score=ratio,
-                qualified=_overlap_qualifies(overlap),
+                qualified=on_axis[entry.name] or _overlap_qualifies(overlap),
             )
         )
-    # Qualified first, then most shared concepts; ratio and name keep two runs equal.
-    ranked.sort(key=lambda entry: (not entry.qualified, -entry.shared, -entry.score, entry.name))
+    # Declared axis first, then qualified, then most shared concepts; ratio and name keep
+    # two runs equal.
+    ranked.sort(
+        key=lambda rank: (
+            not on_axis[rank.name],
+            not rank.qualified,
+            -rank.shared,
+            -rank.score,
+            rank.name,
+        )
+    )
     return tuple(ranked)
 
 

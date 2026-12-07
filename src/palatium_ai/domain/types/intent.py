@@ -19,6 +19,7 @@ from .axes import (
     ATTACHMENT_SCOPE_DEFAULT,
     FILE_REFERENCE_DEFAULT,
     GROUNDING_DEFAULT,
+    IDENTITY_ASK_AXIS_DEFAULT,
     MEMORY_MUTATION_DEFAULT,
     RESPONSE_SHAPE_DEFAULT,
     TRANSFORMATION_DEFAULT,
@@ -27,6 +28,7 @@ from .axes import (
     AttachmentScope,
     FileReferenceKind,
     GroundingMode,
+    IdentityAskAxisKind,
     MemoryMutationKind,
     ResolvedUncertaintyDisposition,
     ResponseShape,
@@ -95,6 +97,15 @@ class IntentClassifierOutput(BaseModel):
             "none | thread_file. 'thread_file' when the ask operates on a file already "
             "uploaded in this dialog (re-read it from storage) rather than on content "
             "fenced into the current turn. Identity is resolved in code, not by the model."
+        ),
+    )
+    identity_ask_axis: IdentityAskAxisKind = Field(
+        default=IDENTITY_ASK_AXIS_DEFAULT,
+        description=(
+            "none | user.preferred_name | user.location | user.locale | user.org. "
+            "Which single profile slot an identity_question asks for. Must be none "
+            "unless task_kind is identity_question; unlabeled / compound / broad "
+            "«about me» stays none and Continuity routes to the living writer (I8)."
         ),
     )
     attachment_scope: AttachmentScope = Field(

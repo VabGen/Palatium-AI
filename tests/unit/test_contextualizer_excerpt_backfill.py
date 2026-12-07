@@ -69,3 +69,22 @@ def test_new_topic_does_not_backfill_excerpt() -> None:
     )
     out = parse_contextualizer_output(raw, dialog_window=_dialog())
     assert out.prior_assistant_excerpt is None
+
+
+def test_ungrounded_llm_excerpt_replaced_from_dialog_on_answer() -> None:
+    """C9 / sprint B: invented excerpt must not stick; dialog quote wins."""
+    raw = json.dumps(
+        {
+            "rewritten_query": "почему такой вывод?",
+            "continuation_kind": "answer",
+            "confidence": 0.9,
+            "refers_to_prior": True,
+            "prior_assistant_excerpt": "модель выдумала этот фрагмент которого нет в диалоге",
+            "reasoning": "meta",
+        },
+        ensure_ascii=False,
+    )
+    out = parse_contextualizer_output(raw, dialog_window=_dialog())
+    assert out.prior_assistant_excerpt is not None
+    assert "выдумала" not in out.prior_assistant_excerpt
+    assert "Доброе" in out.prior_assistant_excerpt or "тезисный" in out.prior_assistant_excerpt.lower()

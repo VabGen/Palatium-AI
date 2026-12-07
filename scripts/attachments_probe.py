@@ -57,6 +57,9 @@ _SILO_INIT_SERVICE = "silo-init"
 #: The promote/retention loop. Part of the default launch, but on its own profile, so its
 #: absence is invisible from API behaviour and has to be probed explicitly (060).
 _MEMORY_JOBS_SERVICE = "memory-consolidate"
+#: Local knowledge Infinity @1536. Same default-launch class as memory-jobs: without it,
+#: knowledge env pointing at 127.0.0.1:8085 is a dead URL (runbook §3.17d).
+_KNOWLEDGE_EMBEDDINGS_SERVICE = "knowledge-embeddings"
 
 # Compose files a full-stack `up` must name explicitly. `docker-compose.override.yml`
 # carries the dev profile split (api behind docker-api, MCP behind docker-mcp), and
@@ -66,6 +69,7 @@ _BASE_COMPOSE_FILE = "docker-compose.yml"
 _PROFILE_COMPOSE_FILE = "docker-compose.override.yml"
 _AV_COMPOSE_FILE = "docker-compose.attachments-av.yml"
 _S3_COMPOSE_FILE = "docker-compose.attachments-s3.yml"
+_CODE_EXECUTE_COMPOSE_FILE = "docker-compose.code-execute.yml"
 
 
 # Mirror `core/config/attachments.py` when the key is absent from the env file: these are
@@ -195,6 +199,8 @@ def _checks(
     # Always: the promote loop is part of the default stack, and `--skip-s3` (rebuild-app)
     # recreates the worker too, so its verdict is never stale.
     checks.append(lambda: check_memory_jobs(env_file))
+    # Always: knowledge TEI is part of `make up`; absence is otherwise a silent FTS-only.
+    checks.append(lambda: check_knowledge_embeddings(env_file))
     return checks
 
 
@@ -413,6 +419,48 @@ def check_memory_jobs(env_file: Path) -> Probe:
     )
 
 
+def check_knowledge_embeddings(env_file: Path) -> Probe:
+    """Verify local knowledge Infinity is part of the launch.
+
+    Knowledge ANN is fail-closed on dim=1536 (060). ``make up`` wires OpenAI-compatible
+    env at the published Infinity port; without the container that URL is dead and the app
+    silently stays on FTS-only. We only require ``State=running`` here — first boot may
+    spend minutes downloading HF weights (health ``start_period``), which is longer than
+    the attachments ``--wait`` budget and must not fail a healthy cold start.
+    """
+    name = _KNOWLEDGE_EMBEDDINGS_SERVICE
+    queried, record = _compose_service_state(env_file, name)
+    if not queried:
+        return Probe(name=name, ok=True, detail="not checked: docker compose unavailable")
+    if record is None:
+        return Probe(
+            name=name,
+            ok=False,
+            detail=f"{name} not created (profile `embeddings-local` was not part of this launch)",
+            hint=(
+                "knowledge vector path needs Infinity @1536: launch with `make up` "
+                "(profile embeddings-local is part of the default stack), or "
+                "`make knowledge-embed-up`"
+            ),
+        )
+    state = str(record.get("State", "")).strip().lower()
+    status = str(record.get("Status", "")).strip() or state
+    container = str(record.get("Name") or record.get("Names") or name)
+    if state == "running":
+        return Probe(name=name, ok=True, detail=f"{container} -> running (knowledge Infinity @1536)")
+    return Probe(
+        name=name,
+        ok=False,
+        detail=f"{container} -> {status}",
+        hint=(
+            "knowledge embedder is not running: "
+            "`docker compose --profile embeddings-local logs knowledge-embeddings`; "
+            "cold start downloads HF weights into volume palatium_knowledge_embeddings; "
+            "TEI cpu-* cannot run this Qwen2 model without CUDA"
+        ),
+    )
+
+
 def check_clamav(host: str, port: int, *, timeout: float = 5.0) -> Probe:
     """Send the documented ``zPING`` command and require ``PONG`` back.
 
@@ -537,9 +585,31 @@ def full_launch(image: str) -> FullLaunch:
     keeps answering from ``memory.entries`` while L3 stays silently empty — the tier
     looks implemented and dead at the same time. The loop is out-of-band (interval-based,
     dry-run retention), so it does not sit on the request hot path.
+
+    ``embeddings-local`` is likewise default: knowledge ANN needs a native-1536 embedder
+    (060); without Infinity, ``KNOWLEDGE_EMBEDDING_PROVIDER=openai`` pointing at loopback
+    is a dead URL and the vector path degrades to FTS-only while looking configured
+    (runbook §3.17d). Cold start downloads HF weights into a volume — not on the request
+    hot path. (TEI cpu-* cannot run this Qwen2 model without CUDA.)
+
+    ``code-execute`` is default too (ADR 0029): the overlay mounts docker.sock for the
+    API Engine client and builds ``palatium-code-execute-dev``. Without the profile the
+    kill-switch stays off and Python Run cards mint then fail closed.
     """
-    profiles = ["docker-mcp", "docker-api", "attachments", "memory-jobs"]
-    compose_files = [_BASE_COMPOSE_FILE, _PROFILE_COMPOSE_FILE, _AV_COMPOSE_FILE]
+    profiles = [
+        "docker-mcp",
+        "docker-api",
+        "attachments",
+        "memory-jobs",
+        "embeddings-local",
+        "code-execute",
+    ]
+    compose_files = [
+        _BASE_COMPOSE_FILE,
+        _PROFILE_COMPOSE_FILE,
+        _AV_COMPOSE_FILE,
+        _CODE_EXECUTE_COMPOSE_FILE,
+    ]
     probe = preflight_image(image)
     if probe.ok:
         profiles.append("attachments-s3")

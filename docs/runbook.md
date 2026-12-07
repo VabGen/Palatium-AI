@@ -77,7 +77,7 @@ docker compose --env-file env/.env --profile docker-mcp --profile docker-api dow
 |---|---|---|
 | **Host** | `docker compose up -d postgres redis neo4j litellm` + `dev-up.ps1` | Ежедневная разработка (hot-reload) |
 | **Docker** | `docker compose --profile docker-mcp --profile docker-api up -d` | CI, демо, prod-like (без вложений) |
-| **Docker + вложения** | `make up` (меню: STACK → *Start stack*) | Дефолтный запуск: AV/S3-путь вложений «из коробки» (§16.8) + promote-петля `memory-jobs` (иначе L3 не наполняется). Обязателен при `ATTACHMENTS_BLOB_BACKEND=minio` — без store API падает на boot |
+| **Docker + вложения** | `make up` (меню: STACK → *Start stack*) | Дефолтный запуск: AV/S3 (§16.8) + `memory-jobs` + knowledge Infinity @1536 (`embeddings-local`). Нужен Docker VM ≥16 GiB (TEI CPU не тянет Qwen2 без CUDA). Обязателен при `ATTACHMENTS_BLOB_BACKEND=minio` — без store API падает на boot |
 | **Docker + вложения + observability** | `make up-full` (меню: STACK → *Start full stack*) | Langfuse v3 (трассы) + Prometheus/Grafana/Loki (метрики и логи); бюджет памяти VM сверяется на старте (§16.10) |
 | **Gateway** | `.\scripts\dev-up.ps1 -WithGateway` | Тест политик MCP |
 
@@ -829,9 +829,35 @@ cool-down и AV обязателен в prod. Сканы на устаревши
 **Причина:** `EMBEDDING_DEFAULT_PROVIDER=qwen` (4096) и пустой
 `KNOWLEDGE_EMBEDDING_PROVIDER` / нет провайдера с dim=1536 и API key.
 Corporate embedding gateway — native 4096 без MRL; обрезать до 1536 на клиенте
-запрещено (060).
+запрещено (060). Ollama `nomic-embed-text` @768 и `Qwen3-Embedding-0.6B` @1024
+к схеме knowledge не биндятся.
 
-**Фикс:** задать провайдер @1536 с ключом, например:
+**Фикс A — local Infinity (часть `make up`):** модель
+`Alibaba-NLP/gte-Qwen2-1.5B-instruct` (native 1536) через Infinity torch CPU,
+профиль `embeddings-local` (включается `attachments_probe.full_launch`).
+
+Почему не TEI cpu-*: Candle для Qwen2 требует CUDA+flash-attn; без GPU контейнер
+crash-loop'ится с `Qwen2 is only supported on Cuda devices…`.
+
+```powershell
+make up
+# cold start: download HF weights into volume palatium_knowledge_embeddings
+make knowledge-embed-smoke   # /health + embed len==1536 (после healthy)
+```
+
+```env
+KNOWLEDGE_EMBEDDING_PROVIDER="openai"
+OPENAI_EMBEDDING_API_KEY="not-needed"
+OPENAI_EMBEDDING_MODEL="text-embedding-3-small"
+OPENAI_EMBEDDING_DIMENSION=1536
+OPENAI_EMBEDDING_BASE_URL="http://127.0.0.1:8085"
+OPENAI_EMBEDDING_BASE_URL_DOCKER="http://knowledge-embeddings:8080"
+```
+
+Сервис: `knowledge-embeddings` (`michaelf34/infinity:*-cpu`, `--served-model-name
+text-embedding-3-small`). Memory остаётся на corporate qwen @4096.
+
+**Фикс B — cloud OpenAI:**
 
 ```env
 KNOWLEDGE_EMBEDDING_PROVIDER="openai"
@@ -839,11 +865,13 @@ OPENAI_EMBEDDING_API_KEY="…"
 OPENAI_EMBEDDING_MODEL="text-embedding-3-small"
 OPENAI_EMBEDDING_DIMENSION=1536
 OPENAI_EMBEDDING_BASE_URL="https://api.openai.com/v1"
+OPENAI_EMBEDDING_BASE_URL_DOCKER=""
 ```
 
 Не ставьте `OPENAI_EMBEDDING_MODEL=generative-model` — это chat, не embedding.
 Без 1536-эндпоинта knowledge остаётся на FTS-only (осознанный degrade, не баг
-рантайма).
+рантайма). После смены embedder'а сделайте knowledge reindex (`mode=index`),
+иначе ANN смешает векторы разных моделей.
 
 ### 3.17e. MinIO: `taking drive /data offline` / `all drives are offline`
 
@@ -1288,6 +1316,27 @@ docker compose exec postgres psql -U postgres -c "CREATE DATABASE langfuse;"
 > `ingest_document` / attachment `mode=index` + approve. `mode=attach` (чат-вложение)
 > в knowledge **не** пишет. Векторный путь требует провайдера с dim=1536
 > (`KNOWLEDGE_EMBEDDING_PROVIDER`); qwen dim=4096 — только memory.
+>
+> **Неверные SELECT при «память не работает».** SoT для фактов ассистента —
+> `memory.entries` (`profile:user.*`, `add-*`), не `palatium_ai.memory_items`
+> (legacy, писателей нет). Цитаты DOCX в чате идут из `palatium_ai.attachments` +
+> blob OCR, не из `knowledge.chunks`. Thumbs → `palatium_ai.message_feedback`
+> (под RLS: `SELECT set_config('palatium.user_id', '<uid>', true);` затем count);
+> HITL Confirm/Rework **не** пишет в эту таблицу. Neo4j `:MemoryFact` без рёбер
+> после первого promote — ожидаемо (только `SUPERSEDES` при смене текста; entity-
+> edges — ADR 0027, отдельная волна).
+
+```powershell
+# Один скрипт вместо ручных COUNT (host → :5434)
+uv run python scripts/check_ops_sot_tables.py
+# Канонический SQL для docker compose exec:
+uv run python scripts/check_ops_sot_tables.py --sql
+
+# Живой smoke ассистента + дельта palatium_answer_path_total
+uv run python scripts/smoke_alive_assistant.py
+# Метрика видна только после rebuild api с этим PR:
+# curl -s http://127.0.0.1:8000/metrics | Select-String answer_path
+```
 
 ### 6.1. Изоляция БД LiteLLM (отдельная БД, не `POSTGRES_DB`)
 

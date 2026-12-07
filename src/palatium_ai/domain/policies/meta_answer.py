@@ -16,8 +16,10 @@ when the model disobeys.
 
 The check is *shape*, not wording (055): no phrase list, no keyword matching. A spoken
 reply has no document chrome — no title, no headings, no callouts, no lists, no tables
-— and stays short. Anything richer on a phatic turn is a report by construction, and
-the caller replaces it with the deterministic greeting (``writer.render_social_greeting``).
+— and stays short. Anything richer on a phatic turn is a report by construction: the
+caller keeps the body under ``requires_review`` (drop title chrome) and **never**
+swaps it for a canned greeting (ADR 0020 / alive 2026-12-01 — I20 is observable, not
+a second writer).
 
 Scope is deliberately one kind. ``identity_question`` and ``clarification_needed`` are
 already deterministic rows in ``orchestration/policy.yaml`` (``memory_lookup`` / card),

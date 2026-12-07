@@ -321,3 +321,42 @@ def test_stream_result_frame_carries_the_declared_shape_like_the_persisted_paylo
     assert "response_shape" not in without
     assert with_shape["response_shape"] == "prose"
     assert coerced["response_shape"] == "auto"
+
+
+def test_turn_payload_and_stream_frame_carry_answer_source_chrome_axes() -> None:
+    """ADR 0032 composer chrome: live frame and hydrate share Continuity world axes."""
+    document = _doc("Из СЭД.")
+    payload = assistant_turn_payload(
+        _result(document),
+        answer_source="edms_corpus",
+        clarify_answer_source=True,
+        attachment_scope="all",
+    )
+    omit = assistant_turn_payload(_result(document))
+    frame = stream_result_frame(
+        _result(document),
+        task_id="t1",
+        thread_id="th1",
+        answer_source="thread_attachments",
+        attachment_scope="all",
+    )
+    coerced = stream_result_frame(
+        _result(document),
+        task_id="t1",
+        thread_id="th1",
+        answer_source="not-a-world",
+        attachment_scope="weird",
+    )
+
+    assert payload is not None
+    assert payload["answer_source"] == "edms_corpus"
+    assert payload["clarify_answer_source"] is True
+    assert payload["attachment_scope"] == "all"
+    assert omit is not None
+    assert "answer_source" not in omit
+    assert "clarify_answer_source" not in omit
+    assert frame["answer_source"] == "thread_attachments"
+    assert frame["attachment_scope"] == "all"
+    assert "clarify_answer_source" not in frame
+    assert coerced["answer_source"] == "none"
+    assert coerced["attachment_scope"] == "auto"

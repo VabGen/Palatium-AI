@@ -73,6 +73,8 @@ def _classification(task_kind: TaskKind = "identity_question") -> IntentTaskResu
         requires_mcp=False,
         confidence=0.9,
         reasoning="test",
+        # Alive B: unlabeled identity is fail-closed ``none``; name asks must label the axis.
+        identity_ask_axis="user.preferred_name" if task_kind == "identity_question" else "none",
     )
     return IntentTaskResult(
         task_id="task-1",
@@ -124,6 +126,30 @@ def _recall(port: _FakeMemoryPort | None) -> TurnRecallContext:
 
 def test_the_table_routes_identity_without_a_pipeline() -> None:
     assert nodes.route_after_intent(_state()) == "identity_reply"  # type: ignore[arg-type]
+
+
+def test_profile_slot_answer_beats_memory_mutation_hitl() -> None:
+    """Alive A: stated/slot capture confirms via identity_reply — never mem-save HITL."""
+    save = IntentClassifierOutput(
+        task_kind="tool_execution",
+        requires_mcp=True,
+        confidence=0.9,
+        reasoning="test",
+        memory_mutation="save",
+        memory_text="я живу в Минске",
+        memory_key="location",
+    )
+    state = _state(
+        classification=IntentTaskResult(
+            task_id="task-1",
+            agent_role="intent_classifier",
+            status="success",
+            confidence=0.9,
+            output=save,
+        ),
+        profile_slot_answer={"slot": "user.location", "value": "Минске"},
+    )
+    assert nodes.route_after_intent(state) == "identity_reply"  # type: ignore[arg-type]
 
 
 def test_a_normal_question_keeps_the_pipeline() -> None:

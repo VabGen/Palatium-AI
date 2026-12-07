@@ -150,19 +150,28 @@ def test_the_pinned_ceilings_are_the_pre_fix_table() -> None:
 
 
 def test_the_shipped_table_alone_would_rewrite_the_baseline() -> None:
-    """Proof the pin is load-bearing: two edits to the shipped table moved the verdicts.
+    """Proof the pin is load-bearing: shipped-table edits move the verdicts.
 
     ADR 0020 raised ``social_conversation`` 1 → 2, so ``social_01..03`` are no longer over
     the call ceiling. D11 raised ``capability_discovery`` 1 → 4 (its writer was unreachable
-    by construction), so ``capability_01`` stops failing as well. The §8 headline silently
-    drops to 7/18 over calls. That is the drift the pin absorbs — and this test is what
-    makes it visible instead of hidden by the pin.
+    by construction), so ``capability_01`` stops failing as well. Alive expand-перепривязка
+    tightened base ``knowledge_request`` to 4/15s (expand overlay keeps 6/25s), so
+    ``doc_03..05`` also drift vs the pre-fix pin. That drift is absorbed by the pin —
+    and this test is what makes it visible instead of hidden.
     """
     shipped = evaluate_cases(_FIXTURE.cases)
     rewritten = summarize(shipped)
 
-    assert rewritten.mismatched == ("social_01", "social_02", "social_03", "capability_01")
-    assert rewritten.failed_by_axis["calls"] == 7
+    assert rewritten.mismatched == (
+        "social_01",
+        "social_02",
+        "social_03",
+        "capability_01",
+        "doc_03",
+        "doc_04",
+        "doc_05",
+    )
+    assert rewritten.failed_by_axis["calls"] == 9
 
 
 def test_a_snapshot_without_pinned_ceilings_is_judged_by_the_shipped_table() -> None:

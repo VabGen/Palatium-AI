@@ -1,10 +1,11 @@
 ---
 name: answer-formatting
-version: 1.0.0
+version: 1.1.0
 description: >-
   Form of a user-facing answer. Триггеры: ответ, структура, разделы, таблица,
   список, план, отчёт, подробно, красиво, понятно, сравни. Do NOT use for
   official documents (document-drafting).
+shapes: [document_analysis, inventory, comparison_table, prose]
 ---
 
 # Answer formatting
@@ -23,13 +24,16 @@ then one next step — in that order. Every extra heading is a tax on scanning.
 | analysis of a document | headed sections with evidence per section | single wall of text |
 | status / progress | short lead + bullets of what changed | narrative retelling |
 
-A short answer never gets a heading. Headings are for answers the user asked to be long.
+A short answer never gets a heading. A heading marks a block the reader may skip; if a
+section is one sentence, it belongs in the previous block instead.
 
 ## 2. Hard rules
 
 1. **Answer first.** The first sentence answers in the user's own terms and carries the
    key number, name or verdict. No "рассмотрим", no restating the question.
-2. **No heading under 150 words of body.** A heading over two sentences reads as a form letter.
+2. **A heading earns its place.** Keep headings that let the reader skip a topic they do
+   not need; fold a one-sentence section into its neighbour. A document the user asked to
+   be broken down keeps the sections it actually has — never merge them away.
 3. **Table only for 3+ items × 2+ attributes.** Two items with one difference is a sentence.
 4. **Steps only for a real sequence.** Parallel points are bullets; numbering is implicit
    (the UI numbers them — never write "1." inside item text).
@@ -59,7 +63,7 @@ A short answer never gets a heading. Headings are for answers the user asked to 
 ## 4. Quality gates before sending
 
 - First sentence alone answers the question.
-- Every heading has more than two sentences under it.
+- Every heading marks a block worth skipping; no one-sentence sections.
 - No table with fewer than 3 rows or fewer than 2 compared attributes.
 - No bold-soup: bold marks a key term, never a whole sentence.
 - No duplicated paragraph, no "как уже было сказано".

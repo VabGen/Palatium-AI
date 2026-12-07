@@ -18,12 +18,19 @@ from palatium_ai.application.services.intent_turn_helpers import FinalizedTurn
 from palatium_ai.application.services.kill_switch import KillSwitchEngagedError
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.formatter import FormatterTaskResult
-from palatium_ai.domain.content import ContentDocument, DocumentMeta, DocumentRevision, ParagraphBlock
+from palatium_ai.domain.content import (
+    CodeBlock,
+    ContentDocument,
+    DocumentMeta,
+    DocumentRevision,
+    ParagraphBlock,
+)
 from palatium_ai.domain.hitl.cards import HITLCardView, HITLResolveRequest, HITLResolveResult
 from palatium_ai.domain.sessions.errors import SessionOwnershipError
 
 if TYPE_CHECKING:
     from palatium_ai.application.services.attachment_service import AttachmentService
+    from palatium_ai.application.services.code_execute_service import CodeExecuteService
     from palatium_ai.application.services.document_ingest_service import DocumentIngestService
     from palatium_ai.application.services.hitl_service import HitlService
     from palatium_ai.application.services.intent_service import IntentService
@@ -46,6 +53,7 @@ _OFF_GRAPH_TOOL_PREFIXES: tuple[str, ...] = (
     "att-index-",
     "att-restore-",
     "att-analyze-",
+    "code-exec-",
 )
 
 
@@ -63,6 +71,7 @@ _OFF_GRAPH_DEFAULT_SUMMARY: tuple[tuple[str, str], ...] = (
     ("mem-verify-", "off_graph_memory_verified"),
     ("skill-manage-", "off_graph_skill_managed"),
     ("mem-extract-", "off_graph_memory_extraction_queued"),
+    ("code-exec-", "off_graph_code_executed"),
 )
 
 
@@ -124,9 +133,19 @@ def _formatter_from_off_graph_payload(
     2. ``summary_code`` (+ optional ``summary_params``) — chrome for a closed outcome. The
        service names the fact, the registry owns the sentence, so a Russian turn gets Russian.
     3. the task-prefix default — the card was approved but the service said nothing.
+
+    ``code-exec-*`` builds status + stdout/stderr ``CodeBlock``s; the UNTRUSTED fence stays
+    in ``fenced_output`` for tool/LLM paths and never enters chat blocks (ADR 0029 / Kimi UX).
     """
     if not payload:
         return None
+    if task_id.startswith("code-exec-"):
+        return _formatter_from_code_execute_payload(
+            task_id=task_id,
+            payload=payload,
+            locale=locale,
+            prose_hint=prose_hint,
+        )
     summary = str(payload.get("summary", "")).strip()
     if not summary:
         code = str(payload.get("summary_code", "")).strip()
@@ -151,6 +170,87 @@ def _formatter_from_off_graph_payload(
         locale=doc_locale,
         title=None,
         blocks=(ParagraphBlock(type="paragraph", text=summary[:8000]),),
+        meta=DocumentMeta(confidence=1.0, requires_review=False, source_refs=(), interaction="none"),
+    )
+    return FormatterTaskResult(
+        task_id=task_id,
+        agent_role="formatter",
+        status="success",
+        confidence=1.0,
+        requires_review=False,
+        error=None,
+        output=doc,
+        hitl_cards=(),
+    )
+
+
+def _formatter_from_code_execute_payload(
+    *,
+    task_id: str,
+    payload: dict[str, object],
+    locale: str,
+    prose_hint: str,
+) -> FormatterTaskResult | None:
+    """User-facing Python Run document: status line + optional stdout/stderr code fences."""
+    from palatium_ai.domain.policies.locale import ReplyLocalePolicy
+
+    ran = any(key in payload for key in ("outcome", "stdout", "stderr", "fenced_output", "summary_code"))
+    outcome = str(payload.get("outcome") or "").strip() or "error"
+    exit_raw = payload.get("exit_code")
+    detail = f" (exit {exit_raw})" if isinstance(exit_raw, int) else ""
+    if ran:
+        raw_params = payload.get("summary_params")
+        params: dict[str, object]
+        if isinstance(raw_params, dict):
+            params = {str(key): value for key, value in raw_params.items()}
+        else:
+            params = {"outcome": outcome, "detail": detail}
+        status = _render_summary_code(
+            str(payload.get("summary_code") or "off_graph_code_execute_result").strip() or "off_graph_code_execute_result",
+            locale=locale,
+            params=params,
+            prose_hint=prose_hint,
+        )
+    else:
+        status = ""
+    if not status:
+        status = _render_summary_code(
+            "off_graph_code_executed",
+            locale=locale,
+            prose_hint=prose_hint,
+        )
+    if not status:
+        status = f"Python Run: {outcome}{detail}"
+
+    # Legacy payloads may still carry a fenced summary — never paint markers in chat.
+    if "UNTRUSTED_TOOL_OUTPUT" in status:
+        status = (
+            _render_summary_code(
+                "off_graph_code_executed",
+                locale=locale,
+                prose_hint=prose_hint,
+            )
+            or f"Python Run: {outcome}{detail}"
+        )
+
+    blocks: list[ParagraphBlock | CodeBlock] = [
+        ParagraphBlock(type="paragraph", text=status[:8000]),
+    ]
+    stdout = str(payload.get("stdout") or "").strip()
+    if stdout:
+        blocks.append(CodeBlock(type="code", language="text", filename="stdout", content=stdout[:50_000]))
+    stderr = str(payload.get("stderr") or "").strip()
+    if stderr:
+        blocks.append(CodeBlock(type="code", language="text", filename="stderr", content=stderr[:50_000]))
+    denied = str(payload.get("denied_reason") or "").strip()
+    if denied and not stdout and not stderr:
+        blocks.append(ParagraphBlock(type="paragraph", text=denied[:8000]))
+
+    doc_locale = ReplyLocalePolicy.normalize(locale) or ReplyLocalePolicy.resolve(user_text=status)
+    doc = ContentDocument(
+        locale=doc_locale,
+        title=None,
+        blocks=tuple(blocks),
         meta=DocumentMeta(confidence=1.0, requires_review=False, source_refs=(), interaction="none"),
     )
     return FormatterTaskResult(
@@ -193,6 +293,9 @@ class HitlRespondOutcome(BaseModel):
     ``response_shape`` rides here for the same reason (C2b): the resumed answer is a new
     answer body, and the artifact affordance must judge it by the form the server declared
     rather than by block mass alone.
+
+    Continuity ``answer_source`` axes ride for composer chrome (ADR 0032) — same live
+    and hydrated parity as the SSE ``result`` frame.
     """
 
     model_config = {"frozen": True}
@@ -201,6 +304,9 @@ class HitlRespondOutcome(BaseModel):
     resumed: FormatterTaskResult | None = None
     revision: DocumentRevision | None = None
     response_shape: str | None = None
+    answer_source: str | None = None
+    clarify_answer_source: bool = False
+    attachment_scope: str | None = None
 
 
 class HitlRespondFacade:
@@ -219,6 +325,7 @@ class HitlRespondFacade:
         skill_manage_service: SkillManageService | None = None,
         memory_consolidate_service: MemoryConsolidateService | None = None,
         attachment_index_service: AttachmentService | None = None,
+        code_execute_service: CodeExecuteService | None = None,
         session_service: SessionService | None = None,
     ) -> None:
         self._hitl = hitl_service
@@ -231,6 +338,7 @@ class HitlRespondFacade:
         self._skill_manage = skill_manage_service
         self._memory_consolidate = memory_consolidate_service
         self._attachment_index = attachment_index_service
+        self._code_execute = code_execute_service
         self._session_service = session_service
 
     async def respond(
@@ -273,6 +381,9 @@ class HitlRespondFacade:
             resumed=resumed.result,
             revision=resumed.revision,
             response_shape=resumed.response_shape,
+            answer_source=resumed.answer_source,
+            clarify_answer_source=resumed.clarify_answer_source,
+            attachment_scope=resumed.attachment_scope,
         )
 
     async def _assert_pending_mutation_available(
@@ -394,6 +505,8 @@ class HitlRespondFacade:
             return self._memory_consolidate
         if task_id.startswith(("att-index-", "att-restore-", "att-analyze-")):
             return self._attachment_index
+        if task_id.startswith("code-exec-"):
+            return self._code_execute
         return None
 
     async def _perform_resume(
@@ -435,6 +548,7 @@ class HitlRespondFacade:
                 thread_id=card.thread_id,
                 task_id=card.task_id,
                 action_id=body.action_id,
+                card_id=card.card_id,
                 user_id=resume_user_id,
                 org_id=resume_org_id,
                 is_admin=is_admin,
@@ -447,6 +561,7 @@ class HitlRespondFacade:
                 user_id=resume_user_id,
                 org_id=resume_org_id,
                 is_admin=is_admin,
+                action_ids=body.action_ids or None,
             )
         if card.purpose == "quality_review":
             return await self._resume_quality_review(

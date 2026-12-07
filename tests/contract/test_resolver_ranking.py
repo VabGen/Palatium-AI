@@ -56,7 +56,12 @@ def _cfg() -> ResolverConfig:
 
 
 def _weights(**overrides: float) -> ResolverWeights:
-    base = {"name_exact": 1.0, "name_token_overlap": 0.6, "active_document": 0.35}
+    base = {
+        "name_exact": 1.0,
+        "name_token_overlap": 0.6,
+        "content_overlap": 0.65,
+        "active_document": 0.35,
+    }
     return ResolverWeights(**{**base, **overrides})
 
 
@@ -126,7 +131,9 @@ def test_scores_stay_in_range_and_summarise_an_ambiguous_set(
 
     assert len(scores) == count
     assert all(0.0 <= item.score <= 1.0 for item in scores)
-    assert all(item.score <= max(item.name_exact, item.name_overlap, item.active_document) for item in scores)
+    assert all(
+        item.score <= max(item.name_exact, item.name_overlap, item.content_overlap, item.active_document) for item in scores
+    )
     if count == 0:
         assert (top, margin) == (0.0, None)
     elif count == 1:
@@ -279,12 +286,54 @@ def test_config_refuses_a_margin_wider_than_the_name_evidence_gap() -> None:
         )
 
 
+def test_config_refuses_content_overlap_outranking_an_exact_name() -> None:
+    with pytest.raises(ValidationError, match="content_overlap cannot exceed"):
+        ResolverConfig(
+            weights=_weights(name_exact=0.9, content_overlap=1.0),
+            match_threshold=0.55,
+            ambiguity_margin=0.15,
+            recency_decay_days=7,
+        )
+
+
+def test_search_text_content_overlap_ranks_without_deciding_identity() -> None:
+    """Sprint E: lexical OCR overlap lifts score_top; status stays structural."""
+    items = (
+        FileRefCandidate(
+            attachment_id=uuid4(),
+            filename="ht_1-5.webp",
+            search_text="Иван-чай: оптовые цены выросли за квартал",
+            created_at=_NOW,
+        ),
+        FileRefCandidate(
+            attachment_id=uuid4(),
+            filename="скан_2.png",
+            search_text="Заявление об увеличении исковых требований",
+            created_at=_NOW - timedelta(days=1),
+        ),
+    )
+    mention = "дай информацию из текста файла про иван-чай"
+    cfg = _cfg()
+
+    resolution = _resolve(items, mention=mention, active=None, cfg=cfg)
+    scores = score_candidates(items, cfg=cfg, mention=mention, now=_NOW)
+    top, _margin = ranking_summary(scores)
+
+    assert resolution.status == "resolved"
+    assert resolution.reason == "content_in_turn_text"
+    assert scores[0].filename == "ht_1-5.webp"
+    assert scores[0].content_overlap > 0.0
+    assert top == scores[0].content_overlap
+    assert scores[0].score == scores[0].content_overlap
+
+
 def test_shipped_table_carries_the_documented_ranking() -> None:
     """The numbers live in ``policy.yaml`` and are pinned here so a silent retune is visible."""
     cfg = resolver_config()
 
     assert cfg.weights.name_exact == 1.0
     assert cfg.weights.name_token_overlap == 0.6
+    assert cfg.weights.content_overlap == 0.65
     assert cfg.weights.active_document == 0.35
     assert cfg.match_threshold == 0.55
     assert cfg.ambiguity_margin == 0.15

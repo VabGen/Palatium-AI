@@ -54,6 +54,7 @@ _IDENTITY_JSON = json.dumps(
         "requires_mcp": False,
         "candidate_capabilities": [],
         "grounding": "none",
+        "identity_ask_axis": "user.preferred_name",
         "confidence": 0.93,
         "reasoning": "the user asks what the assistant knows about them",
     }
@@ -187,7 +188,7 @@ async def test_verified_name_is_stated_without_any_llm_writer() -> None:
 
     assert result.output is not None
     text = result.output.plain_text()
-    assert text == "Тебя зовут Анна."
+    assert text == "Вас зовут Анна."
     assert "Palatium" not in text
 
 
@@ -208,8 +209,9 @@ async def test_inferred_name_is_asked_back_not_asserted() -> None:
     assert result.output is not None
     text = result.output.plain_text()
     assert "Борис" in text
-    assert text != "Тебя зовут Борис."
-    assert text.rstrip().endswith("это ты.")
+    assert text != "Вас зовут Борис."
+    assert text.rstrip().endswith("?"), "inferred name is «Вас зовут X?», never a period claim"
+    assert text.startswith("Вас зовут")
 
 
 @pytest.mark.integration()
@@ -221,7 +223,7 @@ async def test_empty_profile_asks_exactly_one_question() -> None:
 
     assert result.output is not None
     text = result.output.plain_text()
-    assert text == "Как к тебе обращаться?"
+    assert text == "Как к вам обращаться?"
     assert "Palatium" not in text
 
 
@@ -247,7 +249,7 @@ async def test_the_same_identity_question_twice_is_answered_twice_not_blamed() -
 
     for result in (first, second):
         assert result.output is not None
-        assert result.output.plain_text() == "Тебя зовут Анна."
+        assert result.output.plain_text() == "Вас зовут Анна."
     assert "сбой" not in second.output.plain_text(), "a truthful repeat is not a fault report"
 
 
@@ -272,5 +274,5 @@ async def test_a_direct_fact_ask_is_still_answered_by_the_profile_path() -> None
     result = await stack.ask("как меня зовут?")
 
     assert result.output is not None
-    assert result.output.plain_text() == "Тебя зовут Геннадий."
+    assert result.output.plain_text() == "Вас зовут Геннадий."
     assert "Обращаюсь по имени" not in result.output.plain_text()

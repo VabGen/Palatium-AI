@@ -100,6 +100,12 @@ web/.playwright/
 # Кадры визуальной сверки тем (`npm run test:shots`) — материал для глаз, не артефакт релиза
 web/.shots/
 
+# EDMS browser capture (raw PII / stand responses — never commit)
+tests/fixtures/edms/_raw/
+tests/fixtures/edms/_raw/**
+**/_denylist.txt
+edms_capture_*.json
+
 # Local JavaEdms checkout (read-only reference; do not commit)
 JavaEdms/
 mcp_servers/edms/JavaEdms/

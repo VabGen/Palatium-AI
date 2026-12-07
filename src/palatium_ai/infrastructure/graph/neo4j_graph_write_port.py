@@ -204,6 +204,15 @@ WHERE f.user_id = $user_id
   AND f.thread_id = $thread_id{_ACTIVE_FACT_FILTER}{_ACTIVE_FACT_RETURN}
 """.strip()
 
+# User-scoped promotes store ``thread_id=""`` (memory_promotion). A hot-path recall
+# always passes the live thread id, so a second *indexed equality* seek on the empty
+# string reunites user-profile facts with the thread without an OR disjunction (080).
+_LIST_ACTIVE_USER_SCOPED_CYPHER = f"""
+MATCH (f:MemoryFact)
+WHERE f.user_id = $user_id
+  AND f.thread_id = ''{_ACTIVE_FACT_FILTER}{_ACTIVE_FACT_RETURN}
+""".strip()
+
 
 def _row_int(value: object, *, default: int) -> int:
     """Coerce Neo4j row cell to int; non-numeric → default."""
@@ -459,38 +468,24 @@ class Neo4jGraphWritePort:
             "as_of": as_of_iso,
             "limit": safe_limit,
         }
-        cypher = _LIST_ACTIVE_CYPHER
         if scope_thread:
-            cypher = _LIST_ACTIVE_THREAD_CYPHER
-            params["thread_id"] = scope_thread
-        rows = await self._transport.run_write(cypher=cypher, params=params)
+            thread_params = {**params, "thread_id": scope_thread}
+            thread_rows = await self._transport.run_write(
+                cypher=_LIST_ACTIVE_THREAD_CYPHER,
+                params=thread_params,
+            )
+            user_rows = await self._transport.run_write(
+                cypher=_LIST_ACTIVE_USER_SCOPED_CYPHER,
+                params=params,
+            )
+            rows = _merge_active_fact_rows(thread_rows, user_rows, limit=safe_limit)
+        else:
+            rows = await self._transport.run_write(cypher=_LIST_ACTIVE_CYPHER, params=params)
         out: list[GraphFactRecord] = []
         for row in rows:
-            text = str(row.get("text", "") or "").strip()
-            node_id = str(row.get("node_id", "") or "").strip()
-            entry_key = str(row.get("entry_key", "") or "").strip()
-            if not text or not node_id or not entry_key:
-                continue
-            importance = _row_float(row.get("importance"), default=0.0)
-            confidence = _row_float(row.get("confidence"), default=0.0)
-            version = _row_int(row.get("version"), default=1)
-            out.append(
-                GraphFactRecord(
-                    node_id=node_id,
-                    user_id=str(row.get("user_id", user_id)),
-                    entry_key=entry_key,
-                    text=text[:2000],
-                    kind=str(row.get("kind", "fact") or "fact")[:32],
-                    importance=max(0.0, min(1.0, importance)),
-                    confidence=max(0.0, min(1.0, confidence)),
-                    version=max(1, version),
-                    source_type=str(row.get("source_type", "promote") or "promote")[:32],
-                    contains_pii=bool(row.get("contains_pii", False)),
-                    # A node written before the field existed is an explicit ``inferred``,
-                    # never a guess about what the response shape means (ADR 0008).
-                    trust=GraphFactPolicy.resolve_trust(explicit=row.get("trust"), inherited=None),
-                )
-            )
+            record = _graph_fact_from_row(row, fallback_user_id=user_id)
+            if record is not None:
+                out.append(record)
         return out
 
     async def aclose(self) -> None:
@@ -507,3 +502,67 @@ def _row_node_id(rows: list[dict[str, object]], *, fallback: str) -> str:
         if isinstance(returned, str) and returned.strip():
             return returned.strip()
     return fallback
+
+
+def _graph_fact_from_row(row: dict[str, object], *, fallback_user_id: str) -> GraphFactRecord | None:
+    text = str(row.get("text", "") or "").strip()
+    node_id = str(row.get("node_id", "") or "").strip()
+    entry_key = str(row.get("entry_key", "") or "").strip()
+    if not text or not node_id or not entry_key:
+        return None
+    importance = _row_float(row.get("importance"), default=0.0)
+    confidence = _row_float(row.get("confidence"), default=0.0)
+    version = _row_int(row.get("version"), default=1)
+    return GraphFactRecord(
+        node_id=node_id,
+        user_id=str(row.get("user_id", fallback_user_id)),
+        entry_key=entry_key,
+        text=text[:2000],
+        kind=str(row.get("kind", "fact") or "fact")[:32],
+        importance=max(0.0, min(1.0, importance)),
+        confidence=max(0.0, min(1.0, confidence)),
+        version=max(1, version),
+        source_type=str(row.get("source_type", "promote") or "promote")[:32],
+        contains_pii=bool(row.get("contains_pii", False)),
+        # A node written before the field existed is an explicit ``inferred``,
+        # never a guess about what the response shape means (ADR 0008).
+        trust=GraphFactPolicy.resolve_trust(explicit=row.get("trust"), inherited=None),
+    )
+
+
+def _merge_active_fact_rows(
+    *batches: list[dict[str, object]],
+    limit: int,
+) -> list[dict[str, object]]:
+    """Union thread-scoped and user-scoped seeks; prefer higher importance, then confidence."""
+    by_key: dict[str, dict[str, object]] = {}
+    for batch in batches:
+        for row in batch:
+            entry_key = str(row.get("entry_key", "") or "").strip()
+            node_id = str(row.get("node_id", "") or "").strip()
+            if not entry_key or not node_id:
+                continue
+            # One lineage per entry_key: keep the stronger scored row.
+            existing = by_key.get(entry_key)
+            if existing is None:
+                by_key[entry_key] = row
+                continue
+            new_score = (
+                _row_float(row.get("importance"), default=0.0),
+                _row_float(row.get("confidence"), default=0.0),
+            )
+            old_score = (
+                _row_float(existing.get("importance"), default=0.0),
+                _row_float(existing.get("confidence"), default=0.0),
+            )
+            if new_score > old_score:
+                by_key[entry_key] = row
+    ranked = sorted(
+        by_key.values(),
+        key=lambda row: (
+            _row_float(row.get("importance"), default=0.0),
+            _row_float(row.get("confidence"), default=0.0),
+        ),
+        reverse=True,
+    )
+    return ranked[: max(1, limit)]

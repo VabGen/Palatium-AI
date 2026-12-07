@@ -1,10 +1,12 @@
-"""Worker-owned turns render the measured answer first, the draft second (A2, ADR-0014).
+"""Worker-owned turns render the measured answer, the draft only when it cannot be measured.
 
-``_try_worker_owned_document`` has two deterministic renderers and their order is a
-contract: the grounded projection carries measured quotes, so it wins whenever the policy
-allows it, and the GFM render is only the fallback for an unmeasured draft. Pinning the
-order here is what keeps a later "simplify the fallback" change from silently publishing
-the worker's prose without its evidence.
+``_try_worker_owned_document`` has three deterministic renderers and their order is a
+contract. ``document_analysis`` is authored: a structural draft is the answer with the
+measured quotes attached as anchors (ADR-0014 §7, ``test_document_analysis_is_authored``).
+For every other shape the grounded projection carries measured quotes, so it wins
+whenever the policy allows it, and the GFM render is only the fallback for an unmeasured
+draft. Pinning the order here is what keeps a later "simplify the fallback" change from
+silently publishing the worker's prose without its evidence.
 """
 
 from __future__ import annotations
@@ -104,24 +106,62 @@ def _agent() -> MagicMock:
     return agent
 
 
-def test_the_grounded_projection_wins_over_the_gfm_render() -> None:
-    measured = _measured()
-
-    result = nodes._try_worker_owned_document(
+def _render(
+    measured: WorkerResult | None,
+    *,
+    summary: str = "",
+    shape: str = "document_analysis",
+    state: AgentGraphState | None = None,
+) -> tuple[Any, str]:
+    owned = nodes._try_worker_owned_document(
         cast("Any", _agent()),
-        _state(measured),
-        _task_input(measured, summary="## Контракт\n\nВозврат не описан."),
+        state if state is not None else _state(measured),  # type: ignore[arg-type]
+        _task_input(measured, summary=summary, shape=shape),
     )
+    assert owned is not None
+    result, answer_path = owned
+    assert result.output is not None
+    return result, answer_path
 
-    assert result is not None
+
+def test_a_paintable_draft_is_the_answer_not_the_projection() -> None:
+    """Any worker-owned draft answers the turn; the projection is its evidence (ADR-0014 §7)."""
+    measured = _measured()
+    summary = f"## Контракт\n\nВозврат не описан. {_QUOTE}"
+
+    result, _path = _render(measured, summary=summary)
+
     assert result.status == "success"
     document = result.output
-    assert document is not None
-    # The measured claim and its quote — not the GFM draft's sentence.
+    claims = [block.text for block in document.blocks if isinstance(block, ParagraphBlock)]
+    assert any("Возврат не описан" in text for text in claims)
+    # The measured quote is attached to the answer, not published instead of it.
+    assert [citation.quote for citation in document.meta.citations] == [_QUOTE]
+
+
+def test_an_unanchored_draft_still_answers_but_is_partial() -> None:
+    """No measured sentence in the draft → the answer stands, flagged, never swapped (I7)."""
+    measured = _measured()
+
+    result, _path = _render(measured, summary="## Контракт\n\nВозврат не описан, но сроки оплаты соблюдены.")
+
+    assert result.status == "partial"
+    assert result.requires_review is True
+    document = result.output
+    assert document.meta.citations == ()
+    claims = [block.text for block in document.blocks if isinstance(block, ParagraphBlock)]
+    assert any("Возврат не описан" in text for text in claims)
+
+
+def test_an_unpaintable_draft_falls_back_to_the_measured_projection() -> None:
+    """Truncation means the draft cannot be shown; then the measured projection answers."""
+    measured = _measured()
+
+    result, _path = _render(measured, summary="## Контракт\n\nВозврат не опис…")
+
+    document = result.output
     claims = [block.text for block in document.blocks if isinstance(block, ParagraphBlock)]
     assert any(text.startswith(_CLAIM) for text in claims)
-    assert not any("Возврат не описан" in text for text in claims)
-    assert [citation.quote for citation in document.meta.citations] == [_QUOTE]
     headings = [block.text for block in document.blocks if isinstance(block, HeadingBlock)]
     assert headings == ["Пробелы в документе"]
 
@@ -129,10 +169,8 @@ def test_the_grounded_projection_wins_over_the_gfm_render() -> None:
 def test_confidence_comes_from_the_measurement_not_the_worker_report() -> None:
     measured = _measured()
 
-    result = nodes._try_worker_owned_document(cast("Any", _agent()), _state(measured), _task_input(measured))
+    result, _path = _render(measured)
 
-    assert result is not None
-    assert result.output is not None
     assert result.confidence != 0.01
 
 
@@ -140,13 +178,12 @@ def test_an_unmeasured_turn_falls_through_to_the_draft_renderer() -> None:
     """No measurement → the policy forbids projection, and the GFM draft is the fallback."""
     draft = "## Контракт\n\nДоговор заключён на одиннадцать месяцев, возврат не описан.\n"
 
-    result = nodes._try_worker_owned_document(
-        cast("Any", _agent()),
-        _state(_measured(), confidence=0.8),
-        _task_input(None, summary=draft, shape="auto"),
+    result, _path = _render(
+        None,
+        summary=draft,
+        shape="auto",
+        state=_state(_measured(), confidence=0.8),
     )
 
-    assert result is not None
-    assert result.output is not None
     assert any(isinstance(block, HeadingBlock) for block in result.output.blocks)
     assert result.output.meta.citations == ()

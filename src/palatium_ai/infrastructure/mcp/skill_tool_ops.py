@@ -12,7 +12,7 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.domain.mcp.models import MCPToolResult
 from palatium_ai.domain.skills.frontmatter import is_safe_skill_name
 from palatium_ai.domain.skills.lint import lint_skill_markdown
-from palatium_ai.domain.skills.select import rank_skill_entries
+from palatium_ai.domain.skills.select import SkillEntry, rank_skill_entries
 
 if TYPE_CHECKING:
     from palatium_ai.domain.skills.port import SkillCatalogPort, WritableSkillCatalogPort
@@ -68,7 +68,10 @@ async def skill_search(
         return _error_result("Invalid params: query is required")
     limit = _parse_search_limit(arguments.get("limit"))
     summaries = catalog.list_summaries()
-    ranked = rank_skill_entries(query, tuple((summary.name, summary.description) for summary in summaries))
+    ranked = rank_skill_entries(
+        query,
+        tuple(SkillEntry(name=s.name, description=s.description, shapes=tuple(s.shapes)) for s in summaries),
+    )
     qualified = [entry for entry in ranked if entry.qualified]
     by_name = {summary.name: summary for summary in summaries}
     matches = [

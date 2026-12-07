@@ -340,3 +340,81 @@ def test_heading_before_code_gets_document_icon_not_chart() -> None:
     heading = enriched.blocks[0]
     assert isinstance(heading, HeadingBlock)
     assert heading.icon == "document"
+
+
+#: Screenshot 2026-12-01: provider kept the ``def`` break, then flattened the body
+#: with spaces. The flat form still *parses* (everything after the first ``#`` is a
+#: comment), so a parse-only gate would keep the unreadable shape.
+_SPACE_COLLAPSED_PYTHON = (
+    "def clean_and_sort(numbers):\n"
+    "\n"
+    "    '''    Принимает список чисел, удаляет из него дубликаты и сортирует по "
+    "возрастанию.    Args:        numbers (list): Входной список чисел (int или float).    "
+    "Returns:        list: Отсортированный список уникальных чисел.    '''    "
+    "# Преобразуем список в множество (set), чтобы автоматически удалить дубликаты.    "
+    "# Множество хранит только уникальные элементы.    unique_numbers = set(numbers)        "
+    "# Преобразуем множество обратно в список и сортируем его по возрастанию.    "
+    "# Функция sorted() возвращает новый отсортированный список.    "
+    "sorted_numbers = sorted(unique_numbers)    # Возвращаем результат    "
+    "return sorted_numbers# Пример использования:if __name__ == '__main__':    "
+    "my_list = [4, 2, 5, 1, 3, 2, 4, 1, 5]    result = clean_and_sort(my_list)    "
+    "print(f'Исходный список: {my_list}')    print(f'Обработанный список: {result}')"
+)
+
+_SPACE_PADDED_HTML = (
+    "<!DOCTYPE html>\n\n<html lang='ru'>\n\n<head>\n\n"
+    "    <meta charset='UTF-8'>\n\n"
+    "    <meta name='viewport' content='width=device-width, initial-scale=1.0'>\n\n"
+    "    <title>Простая страница</title>\n\n"
+    "    <style>        /* Стили для центрирования содержимого на странице */        "
+    "body {\n\ndisplay: flex;\n\nflex-direction: column;\n"
+    "justify-content: center;\nalign-items: center;\n}\n"
+    "    </style>\n</head>\n<body>\n<h1>Hi</h1>\n</body>\n</html>"
+)
+
+
+def test_space_collapsed_python_body_is_restored() -> None:
+    """Spaces-for-newlines body must grow past the fake three-line parse."""
+    assert len(_SPACE_COLLAPSED_PYTHON.splitlines()) == 3
+    out = normalize_code_content(_SPACE_COLLAPSED_PYTHON, language="python")
+    ast.parse(out)
+    lines = out.splitlines()
+    assert len(lines) > 10
+    assert "    Args:" in lines
+    assert "        numbers (list): Входной список чисел (int или float)." in lines
+    assert "    Returns:" in lines
+    assert "    unique_numbers = set(numbers)" in lines
+    assert "    return sorted_numbers" in lines
+    assert "    if __name__ == '__main__':" in lines
+    assert "        my_list = [4, 2, 5, 1, 3, 2, 4, 1, 5]" in lines
+    # Glued hash / docstring padding must be gone.
+    assert "sorted_numbers#" not in out
+    assert "'''    " not in out
+
+
+def test_space_collapsed_python_repair_is_idempotent() -> None:
+    once = normalize_code_content(_SPACE_COLLAPSED_PYTHON, language="python")
+    assert normalize_code_content(once, language="python") == once
+
+
+def test_space_collapsed_python_does_not_break_valid_multiline() -> None:
+    """Authored PEP 8 source must pass through unchanged."""
+    assert normalize_code_content(_CODE_WITH_DOCSTRING, language="python") == _CODE_WITH_DOCSTRING
+
+
+def test_space_padded_html_style_and_blank_tags_are_cleaned() -> None:
+    out = normalize_code_content(_SPACE_PADDED_HTML, language="html")
+    assert "<style>\n" in out
+    assert "*/\nbody {" in out or "*/\nbody{" in out
+    # No blank line between adjacent tags.
+    assert ">\n\n<" not in out
+    # No blank line between CSS declarations after ``{`` / ``;``.
+    assert "{\n\n" not in out
+    assert ";\n\n" not in out
+
+
+def test_code_block_validator_restores_space_collapsed_python() -> None:
+    block = CodeBlock(language="python", content=_SPACE_COLLAPSED_PYTHON)
+    ast.parse(block.content)
+    assert "    Args:" in block.content.splitlines()
+    assert "sorted_numbers#" not in block.content

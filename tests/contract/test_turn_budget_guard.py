@@ -258,6 +258,7 @@ def _intent(task_kind: str) -> EffectiveRoutingIntent:
         grounding="none",
         grounding_reason="test",
         reasoning="test",
+        identity_ask_axis="user.preferred_name" if task_kind == "identity_question" else "none",
     )
 
 
@@ -399,9 +400,10 @@ def test_honest_exit_without_a_measurement_is_the_zero_of_the_rule() -> None:
     assert rendered.confidence == 0.0
 
 
-def test_a_greeting_stays_a_greeting_and_uses_the_verified_name(
+def test_exhausted_social_exits_honestly_not_with_a_greeting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Alive 2026-12-01: social voice is composed; exhaustion is honest_exit (ADR 0020)."""
     import palatium_ai.application.agents.formatter.answer_delta as answer_delta
 
     monkeypatch.setattr(answer_delta, "emit_content_document", lambda document: None)
@@ -409,9 +411,10 @@ def test_a_greeting_stays_a_greeting_and_uses_the_verified_name(
 
     assert rendered is not None
     text = rendered.output.plain_text()
-    assert "Анна" in text
-    assert "лимит" not in text.lower(), "a greeting must not apologise for a budget the user never spent"
-    assert rendered.status == "success"
+    assert "лимит" in text.lower()
+    assert "Анна" not in text
+    assert "Я на связи." not in text
+    assert rendered.status == "partial"
 
 
 def test_a_formatting_request_is_never_answered_with_a_greeting(
@@ -767,9 +770,9 @@ def test_rebinding_a_turn_keeps_the_first_ceiling() -> None:
     from structlog.testing import capture_logs
 
     with turn_budget_slot(started_at_monotonic=monotonic()) as slot:
-        slot.bind(_budget(calls=2), enforcement="enforce", task_kind="social_conversation")
+        assert slot.bind(_budget(calls=2), enforcement="enforce", task_kind="social_conversation") is True
         with capture_logs() as logs:
-            slot.bind(_budget(calls=99), enforcement="shadow", task_kind="document_analysis")
+            assert slot.bind(_budget(calls=99), enforcement="shadow", task_kind="document_analysis") is False
 
         assert slot.budget is not None
         assert slot.budget.max_llm_calls == 2
@@ -777,6 +780,28 @@ def test_rebinding_a_turn_keeps_the_first_ceiling() -> None:
         assert slot.task_kind == "social_conversation"
 
     assert [entry["event"] for entry in logs] == ["turn.budget.rebound"]
+    assert "turn.budget.bound" not in [entry["event"] for entry in logs]
+
+
+def test_raise_ceilings_lifts_expand_overlay_without_rebind() -> None:
+    """F4: Continuity expand overlay may raise call/latency; never via a second bind."""
+    from structlog.testing import capture_logs
+
+    with turn_budget_slot(started_at_monotonic=monotonic()) as slot:
+        slot.bind(_budget(calls=4, latency_ms=15_000), enforcement="enforce", task_kind="knowledge_request")
+        with capture_logs() as logs:
+            assert slot.raise_ceilings(_budget(calls=6, latency_ms=25_000)) is True
+
+        assert slot.budget is not None
+        assert slot.budget.max_llm_calls == 6
+        assert slot.budget.latency_budget_ms == 25_000
+        assert slot.raise_ceilings(_budget(calls=4, latency_ms=10_000)) is False
+        assert slot.budget.max_llm_calls == 6
+
+    assert [entry["event"] for entry in logs] == ["turn.budget.raised"]
+    raised = logs[0]
+    assert raised["previous_max_llm_calls"] == 4
+    assert raised["max_llm_calls"] == 6
 
 
 def test_the_active_turn_is_visible_to_the_call_site() -> None:

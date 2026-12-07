@@ -8,11 +8,15 @@ import math
 
 from typing import cast
 
+from palatium_ai.core.logging import get_logger
+from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.llm.json_codec import loads_llm_json
 from palatium_ai.domain.memory.contextualizer import ContextualizerOutput, ContinuationKind
 from palatium_ai.domain.memory.turns import DialogTurnWindow
 from palatium_ai.domain.policies import ContinuityPolicy
 from palatium_ai.domain.policies.rewrite_voice import RewriteVoicePolicy
+
+logger = get_logger(__name__)
 
 _EXCERPT_MAX_CHARS = 1500
 _QUERY_MAX_CHARS = 32_000
@@ -110,17 +114,29 @@ def _resolve_excerpt(
     kind: ContinuationKind,
     refers_to_prior: bool,
 ) -> str | None:
-    """Prefer LLM excerpt; backfill dialog prior only when the ask is prior-bound.
+    """Prefer a *grounded* LLM excerpt; backfill dialog prior when the ask is prior-bound.
 
-    Never backfill for ``new_topic`` — an empty LLM excerpt there is intentional
-    independence and must not poison Continuity false-new_topic recovery (055).
+    An ungrounded model quote is dropped (C9) and replaced from the dialog when the
+    continuation is answer/format or refers_to_prior. Never backfill for ``new_topic``
+    without refers — empty there is intentional independence (055).
     """
+    candidate: str | None = None
     if isinstance(excerpt, str) and excerpt.strip():
-        return excerpt.strip()[:_EXCERPT_MAX_CHARS]
-    if excerpt not in (None, "") and not isinstance(excerpt, str):
+        candidate = excerpt.strip()[:_EXCERPT_MAX_CHARS]
+    elif excerpt not in (None, "") and not isinstance(excerpt, str):
         text = str(excerpt).strip()
         if text:
-            return text[:_EXCERPT_MAX_CHARS]
+            candidate = text[:_EXCERPT_MAX_CHARS]
+    if candidate and ContinuityPolicy.excerpt_is_grounded(candidate, dialog_window):
+        return candidate
+    if candidate:
+        # C9: paraphrase dropped here (before nodes see output). Length only — 020.
+        logger.warning(
+            "contextualizer.excerpt_ungrounded",
+            excerpt_chars=len(candidate),
+            dialog_turns=len(dialog_window.turns) if dialog_window is not None else 0,
+        )
+        agent_metrics.record_error("context_enricher", "prior_excerpt_not_verbatim")
     if kind not in _PRIOR_BOUND_KINDS and not refers_to_prior:
         return None
     prior = ContinuityPolicy.prior_assistant_content(None, dialog_window)

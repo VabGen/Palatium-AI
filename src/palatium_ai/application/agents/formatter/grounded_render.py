@@ -120,7 +120,7 @@ def render_grounded_document(
 
     blocks: list[ContentBlock] = [*([verdict] if verdict is not None else []), *content_blocks]
 
-    missing_callout = _missing_block(decision, locale=locale, user_text=user_text)
+    missing_callout = missing_block(decision, locale=locale, user_text=user_text)
     if decision.missing and missing_callout is None:
         # I7: a partial answer that names no gap is a silent gap. The locale has no
         # ``grounded_missing_line``/``grounded_partial_title`` copy, and borrowing English
@@ -132,6 +132,10 @@ def render_grounded_document(
         blocks.append(missing_callout)
 
     requires_review = task_input.requires_review or decision.outcome == "partial"
+    # ``source_refs`` must be present *before* ``align_formatter_meta``: that boundary
+    # runs ``strip_citation_markers(source_count=len(source_refs))``, and a zero count
+    # deletes every ``[n]`` the projection just wrote (P4 / live N3).
+    source_refs = tuple(dict.fromkeys(citation.source_ref for citation in citations))
     document = ContentDocument(
         schema_version=1,
         locale=locale,
@@ -142,10 +146,11 @@ def render_grounded_document(
             confidence=_clamp_confidence(confidence),
             requires_review=requires_review,
             interaction="none",
+            source_refs=source_refs,
         ),
     )
     aligned = align_formatter_meta(document, task_input)
-    # Citations are attached *after* the vocabulary pass, exactly like provider anchors
+    # Citation *payloads* (quote + source_id UUID) attach *after* the vocabulary pass
     # (ADR-0005): ``InternalVocabularyPolicy`` rewrites bare UUIDs in user-visible text to
     # "файл", and a ``source_id`` run through it no longer opens the source. The quote is
     # measured text and must never be scrubbed either (I3). Three values survive ``align``
@@ -157,7 +162,7 @@ def render_grounded_document(
                 update={
                     "confidence": _clamp_confidence(confidence),
                     "requires_review": requires_review,
-                    "source_refs": tuple(dict.fromkeys(citation.source_ref for citation in citations)),
+                    "source_refs": source_refs,
                     "citations": tuple(citations),
                 }
             )
@@ -251,7 +256,7 @@ def _reads_as_catalogue(shape: str, kind: str) -> bool:
     return shape == "inventory" and kind == "fact"
 
 
-def _missing_block(
+def missing_block(
     decision: GroundedAnswerDecision,
     *,
     locale: str,
@@ -288,22 +293,32 @@ def _markers(
     locale: str,
     user_text: str,
 ) -> str:
-    """Assign one stable ``[n]`` per distinct anchor; the source of the marker is the measurement."""
+    """Assign one stable ``[n]`` per attachment (chip), reuse across quotes from that file.
+
+    ``align_formatter_meta`` keeps markers in ``1..len(source_refs)`` only. Numbering by
+    evidence row used to mint ``[2]…[N]`` against a single filename → strip deleted them
+    (P4 / live N3). One number per attachment keeps every claim chip-resolvable.
+    """
     markers: list[str] = []
+    # Rebuild attachment→number from prior evidence so sibling findings share the chip.
+    source_number: dict[str, int] = {}
+    for attachment_id, _page, _quote in marker_by_evidence:
+        source_number.setdefault(attachment_id, marker_by_evidence[(attachment_id, _page, _quote)])
     for evidence in finding.evidence:
         key = (str(evidence.attachment_id), evidence.page, evidence.quote)
         number = marker_by_evidence.get(key)
         if number is None:
+            attachment_id = str(evidence.attachment_id)
+            number = source_number.setdefault(attachment_id, len(source_number) + 1)
             citations.append(
                 _citation(
                     evidence,
                     labels=labels,
-                    number=len(citations) + 1,
+                    number=number,
                     locale=locale,
                     user_text=user_text,
                 )
             )
-            number = len(citations)
             marker_by_evidence[key] = number
         markers.append(f"[{number}]")
     return "".join(markers)
@@ -400,4 +415,128 @@ def iter_findings(worker_result: WorkerResult) -> Iterable[Finding]:
         yield from (finding for finding in worker_result.findings if finding.kind == kind)
 
 
-__all__ = ["iter_findings", "measured_confidence", "render_grounded_document"]
+#: A marker belongs after the sentence it anchors, not inside the next word: these
+#: characters close the sentence the quote was copied from.
+_SENTENCE_END = ".!?;:"
+
+
+def anchor_draft_source(
+    source: str,
+    task_input: FormatterInput,
+    *,
+    locale: str,
+    user_text: str,
+) -> tuple[str, tuple[CitationRef, ...]]:
+    """Put the measured ``[n]`` anchors into an authored draft (I3 without a rewrite).
+
+    A ``Finding.claim`` is "one short sentence of your own summary that this quote
+    supports" (Researcher contract), so the anchor is placed where the draft already
+    says that sentence — never on invented text and never by rewriting a paragraph.
+    Evidence whose claim *and* quote are both absent from the draft gets no citation:
+    a card must point at a sentence the reader can actually see.
+
+    Offsets are collected on the untouched source and applied right-to-left, so one
+    insertion cannot shift another. Fenced code is left alone — a ``[n]`` inside a
+    snippet would be part of the program, not a citation.
+    """
+    worker_result = task_input.worker_result
+    if worker_result is None or not worker_result.findings:
+        return source, ()
+    labels = _source_labels(task_input)
+    fences = _fence_ranges(source)
+    seen: set[tuple[str, int | None, str]] = set()
+    used: list[tuple[int, int]] = []
+    #: ``[n]`` is the *source* chip in the client, so quotes from one attachment share its
+    #: number; the panel still lists every measured quote under that source.
+    source_number: dict[str, int] = {}
+    placements: list[tuple[int, int, CitationRef]] = []
+    for finding in worker_result.findings:
+        for evidence in finding.evidence:
+            key = (str(evidence.attachment_id), evidence.page, evidence.quote)
+            if key in seen:
+                continue
+            seen.add(key)
+            span = _find_anchor(source, (finding.claim, evidence.quote), fences=fences, used=used)
+            if span is None:
+                continue
+            used.append(span)
+            attachment_id = str(evidence.attachment_id)
+            number = source_number.setdefault(attachment_id, len(source_number) + 1)
+            placements.append(
+                (
+                    _sentence_end(source, span[1]),
+                    number,
+                    _citation(
+                        evidence,
+                        labels=labels,
+                        number=number,
+                        locale=locale,
+                        user_text=user_text,
+                    ),
+                )
+            )
+    marked = source
+    for insert_at, number, _ref in sorted(placements, key=lambda item: item[0], reverse=True):
+        marked = f"{marked[:insert_at]} [{number}]{marked[insert_at:]}"
+    return marked, tuple(ref for _at, _number, ref in placements)
+
+
+def _find_anchor(
+    source: str,
+    needles: tuple[str, ...],
+    *,
+    fences: list[tuple[int, int]],
+    used: list[tuple[int, int]],
+) -> tuple[int, int] | None:
+    """First occurrence of the claim (then the quote) outside fences and used spans."""
+    for needle in needles:
+        candidate = (needle or "").strip()
+        if not candidate:
+            continue
+        start = source.find(candidate)
+        while start >= 0:
+            end = start + len(candidate)
+            if not _inside(fences, start) and not any(start < stop and begin < end for begin, stop in used):
+                return start, end
+            start = source.find(candidate, start + 1)
+    return None
+
+
+def _inside(ranges: list[tuple[int, int]], position: int) -> bool:
+    return any(begin <= position < stop for begin, stop in ranges)
+
+
+def _sentence_end(source: str, end: int) -> int:
+    """Where the marker goes: after the sentence's own terminator, never mid-word."""
+    while end < len(source) and source[end] in " \t":
+        end += 1
+    if end < len(source) and source[end] in _SENTENCE_END:
+        end += 1
+    return end
+
+
+def _fence_ranges(source: str) -> list[tuple[int, int]]:
+    """Spans of fenced code blocks (an unterminated fence runs to the end)."""
+    ranges: list[tuple[int, int]] = []
+    opened: int | None = None
+    offset = 0
+    for line in source.splitlines(keepends=True):
+        if line.lstrip().startswith("```"):
+            if opened is None:
+                opened = offset
+            else:
+                ranges.append((opened, offset + len(line)))
+                opened = None
+        offset += len(line)
+    if opened is not None:
+        ranges.append((opened, len(source)))
+    return ranges
+
+
+__all__ = [
+    "anchor_draft_source",
+    "iter_findings",
+    "measured_confidence",
+    "missing_block",
+    "render_grounded_document",
+]

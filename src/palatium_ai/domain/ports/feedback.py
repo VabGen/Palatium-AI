@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from palatium_ai.domain.feedback.models import FeedbackRating, FeedbackUpsertResult
+from palatium_ai.domain.feedback.models import FeedbackRating, FeedbackUpsertResult, MessageFeedback
 
 
 class MessageFeedbackPort(Protocol):
@@ -26,4 +26,13 @@ class MessageFeedbackPort(Protocol):
 
     async def clear(self, *, user_id: str, message_id: str) -> FeedbackUpsertResult:
         """Remove the rating row if present."""
+        ...
+
+    async def list_for_thread(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> list[MessageFeedback]:
+        """All ratings for one thread owned by ``user_id`` (hydrate SoT)."""
         ...

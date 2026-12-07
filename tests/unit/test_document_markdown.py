@@ -173,9 +173,7 @@ def test_a_code_block_keeps_its_language_and_body() -> None:
 
 
 def test_a_code_block_keeps_its_filename() -> None:
-    (parsed,) = _round_trip(
-        CodeBlock(language="python", content="x = 1\ny = 2", filename="demo.py")
-    )
+    (parsed,) = _round_trip(CodeBlock(language="python", content="x = 1\ny = 2", filename="demo.py"))
 
     assert isinstance(parsed, CodeBlock)
     assert (parsed.language, parsed.content, parsed.filename) == (

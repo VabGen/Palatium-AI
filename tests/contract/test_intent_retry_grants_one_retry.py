@@ -194,6 +194,9 @@ async def test_one_invalid_json_classification_costs_exactly_one_retry(
         "the retry must be the classifier's second call and the writer's only call"
     )
     assert len(intent_llm.calls) == 2, "exactly one retry — never a third attempt"
+    # D9-2: the second classifier attempt is +1 llm_calls on the turn meter relative to a
+    # healthy single classification (attempts are counted at the harness request boundary).
+    assert len(intent_llm.calls) - 1 == 1
     assert _metric("palatium_intent_retry_total", {"outcome": "retried"}) == retried_before + 1
     assert _metric("palatium_intent_degraded_total", {"reason": "invalid_json"}) == degraded_before, (
         "a successful retry is not a degradation"

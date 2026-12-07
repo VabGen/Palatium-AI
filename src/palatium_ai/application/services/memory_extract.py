@@ -23,6 +23,7 @@ from palatium_ai.application.orchestration.agent_bridge import (
     memory_keeper_to_agent_input,
 )
 from palatium_ai.core.logging import get_logger
+from palatium_ai.core.logging.context import bind_log_context
 from palatium_ai.core.observability.error_report import sanitize_error
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
@@ -327,7 +328,16 @@ class MemoryExtractService:
             trace_id=f"extract-{job.task_id}",
             thread_id=job.thread_id,
         )
-        agent_output = await self._harness.execute_with_guardrails(self._memory_keeper, agent_input)
+        # CostTracker / harness attribution: bind the job owner, not the ambient HTTP
+        # context (extract is out-of-band; without this, memory_keeper collapses to
+        # anonymous/default — R-07).
+        with bind_log_context(
+            user_id=(job.user_id or "").strip() or "anonymous",
+            org_id=(job.org_id or "").strip() or "default",
+            session_id=job.thread_id,
+            trace_id=f"extract-{job.task_id}",
+        ):
+            agent_output = await self._harness.execute_with_guardrails(self._memory_keeper, agent_input)
         result = memory_keeper_output_to_task_result(
             agent_output,
             task_id=job.task_id,

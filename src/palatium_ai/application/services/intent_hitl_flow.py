@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Literal, cast
 from uuid import UUID
 
@@ -33,10 +33,17 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.hop_timings import turn_hop_timings
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.turn_tokens import turn_token_usage
+from palatium_ai.core.observability.turn_tool_ledger import turn_tool_ledger_scope
 from palatium_ai.domain.agents.formatter import FormatterTaskResult
-from palatium_ai.domain.content import ContentDocument, DocumentMeta, HeadingBlock, ParagraphBlock
+from palatium_ai.domain.content import ActionSpec, CalloutBlock, ContentDocument, DocumentMeta, HeadingBlock, ParagraphBlock
 from palatium_ai.domain.hitl.cards import HITLCardView, clamp_ttl_seconds
-from palatium_ai.domain.hitl.file_choice import FileChoiceCardPolicy
+from palatium_ai.domain.hitl.file_choice import (
+    HITL_FILE_CHOICE_DISMISS_REASON_KEY,
+    HITL_FILE_CHOICE_DISMISSED_N_KEY,
+    HITL_FILE_CHOICE_MAP_KEY,
+    HITL_FILE_CHOICE_REOFFER_KEY,
+    FileChoiceCardPolicy,
+)
 from palatium_ai.domain.mcp.tool_policy import risk_score_for_tier
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
 
@@ -163,9 +170,11 @@ class IntentHitlFlow:
         user_id: str | None = None,
         org_id: str | None = None,
         is_admin: bool = False,
+        action_ids: tuple[str, ...] | list[str] | None = None,
     ) -> FinalizedTurn:
         """Resume after user_choice: action_id-bound text, never raw option.label as intent."""
         from palatium_ai.domain.hitl.choice_resume import ChoiceResumePolicy
+        from palatium_ai.domain.hitl.file_choice import FileChoiceCardPolicy
 
         await self._session_service.assert_thread_access(
             thread_id=thread_id,
@@ -173,14 +182,27 @@ class IntentHitlFlow:
             is_admin=is_admin,
             allow_missing=False,
         )
+        selected_ids = tuple(action_ids or ())
+        if selected_ids and action_id not in selected_ids:
+            selected_ids = (action_id, *selected_ids)
+        if not selected_ids:
+            selected_ids = (action_id,)
+        # Preserve card order for multi-select (ordinal stability / fence budget).
+        order = {option.action_id: index for index, option in enumerate(card.options)}
+        selected_ids = tuple(sorted(dict.fromkeys(selected_ids), key=lambda item: order.get(item, 10_000)))
         selection = ChoiceResumePolicy.selection_from_card(card, action_id)
+        if len(selected_ids) > 1:
+            labels = [next(option.label for option in card.options if option.action_id == selected) for selected in selected_ids]
+            selection = selection.model_copy(update={"label": "; ".join(labels)})
         safe_text = ChoiceResumePolicy.graph_user_text(selection)
-        chosen_file = await self._chosen_attachment(
-            action_id=selection.action_id,
-            label=selection.label,
+        chosen_files = await self._chosen_attachments(
+            action_ids=selected_ids,
+            card=card,
             thread_id=thread_id,
             user_id=user_id,
         )
+        capped = FileChoiceCardPolicy.cap_attachment_ids(chosen_files)
+        attachment_ids = [item for item in capped if item is not None] or None
         # Pending sticky stays in session for SB2 rehydrate only when Continuity
         # trusts a file-bound format/answer — never treat as explicit upload (055).
         await self._session_service.touch_session(
@@ -189,6 +211,7 @@ class IntentHitlFlow:
             context_patch={
                 "hitl_resume_kind": selection.resume_kind,
                 "hitl_action_id": selection.action_id,
+                "hitl_action_ids": ",".join(selected_ids),
                 "last_operation": "hitl_choice",
             },
             status="active",
@@ -199,11 +222,100 @@ class IntentHitlFlow:
             user_id=user_id,
             org_id=org_id,
             is_admin=is_admin,
-            attachment_ids=[chosen_file] if chosen_file is not None else None,
+            attachment_ids=attachment_ids,
             # The envelope is server-minted from the card; sanitizing it would break the
             # machine markers the graph routes on, so this turn opts out explicitly.
             user_typed=False,
         )
+
+    async def _load_file_choice_map(self, thread_id: str) -> dict[str, UUID]:
+        """Mint-time ``filesel_N → uuid`` from session context (empty when absent)."""
+        session = await self._session_service.get_session(thread_id=thread_id)
+        if session is None or not isinstance(session.context, dict):
+            return {}
+        return FileChoiceCardPolicy.parse_choice_map(session.context.get(HITL_FILE_CHOICE_MAP_KEY))
+
+    async def _chosen_attachments(
+        self,
+        *,
+        action_ids: tuple[str, ...],
+        card: HITLCardView,
+        thread_id: str,
+        user_id: str | None,
+    ) -> list[UUID]:
+        """Map one or more file-choice options to owner-scoped attachment ids."""
+        choice_map = await self._load_file_choice_map(thread_id)
+        if any(FileChoiceCardPolicy.is_all_files(action_id) for action_id in action_ids):
+            # Whole-set: every mint-mapped file on the card (explicit uploads on resume).
+            mapped = FileChoiceCardPolicy.ordered_map_ids(choice_map)
+            if mapped:
+                return mapped
+            return await self._resolve_card_file_options(
+                card=card,
+                thread_id=thread_id,
+                user_id=user_id,
+            )
+        if any(
+            FileChoiceCardPolicy.is_none_selected(action_id) or FileChoiceCardPolicy.is_cancel(action_id)
+            for action_id in action_ids
+        ):
+            # Empty selection or cancel: resume without attachments (clarify, no fences).
+            return []
+        resolved: list[UUID] = []
+        for action_id in action_ids:
+            if action_id in choice_map:
+                attachment_id = choice_map[action_id]
+                if attachment_id not in resolved:
+                    resolved.append(attachment_id)
+                    await write_audit(
+                        conversation_id=thread_id,
+                        event="hitl_file_choice",
+                        metadata={
+                            "action_id": action_id,
+                            "attachment_id": str(attachment_id),
+                            "reason": "choice_map",
+                        },
+                    )
+                continue
+            label = next((option.label for option in card.options if option.action_id == action_id), "")
+            attachment_id = await self._chosen_attachment(
+                action_id=action_id,
+                label=label,
+                thread_id=thread_id,
+                user_id=user_id,
+            )
+            if attachment_id is not None and attachment_id not in resolved:
+                resolved.append(attachment_id)
+        return resolved
+
+    async def _resolve_card_file_options(
+        self,
+        *,
+        card: HITLCardView,
+        thread_id: str,
+        user_id: str | None,
+    ) -> list[UUID]:
+        """Fallback for ``filesel_all`` when the mint map is missing: resolve each file option."""
+        resolved: list[UUID] = []
+        for option in card.options:
+            action_id = option.action_id
+            if not FileChoiceCardPolicy.is_file_choice(action_id):
+                continue
+            if (
+                FileChoiceCardPolicy.is_all_files(action_id)
+                or FileChoiceCardPolicy.is_none_selected(action_id)
+                or FileChoiceCardPolicy.is_cancel(action_id)
+            ):
+                continue
+            attachment_id = await self._chosen_attachment(
+                action_id=action_id,
+                label=option.label,
+                thread_id=thread_id,
+                user_id=user_id,
+            )
+            if attachment_id is not None and attachment_id not in resolved:
+                resolved.append(attachment_id)
+        return resolved
 
     async def _chosen_attachment(
         self,
@@ -223,8 +335,8 @@ class IntentHitlFlow:
         if not FileChoiceCardPolicy.is_file_choice(action_id):
             return None
         if FileChoiceCardPolicy.is_all_files(action_id):
-            # The whole-set option is not a single attachment id: ``None`` keeps the
-            # turn's own upload set on the ordinary entry path (never one guessed file).
+            return None
+        if FileChoiceCardPolicy.is_none_selected(action_id) or FileChoiceCardPolicy.is_cancel(action_id):
             return None
         resolver = self._file_reference_resolver
         if resolver is None or not (user_id or "").strip():
@@ -405,6 +517,7 @@ class IntentHitlFlow:
         thread_id: str,
         task_id: str,
         action_id: str,
+        card_id: str | None = None,
         user_id: str | None = None,
         org_id: str | None = None,
         is_admin: bool = False,
@@ -413,6 +526,8 @@ class IntentHitlFlow:
 
         Returns ``None`` when the checkpoint has no pending interrupt (e.g. a
         minted approval card with no Researcher pause) — resolve still stands.
+        ``card_id`` is forwarded in the resume payload so write tools can use it
+        as ``idempotency_key`` (EDMS archive and other schema-declared keys).
         """
         await self._session_service.assert_thread_access(
             thread_id=thread_id,
@@ -444,11 +559,18 @@ class IntentHitlFlow:
                 reason="no_pending_interrupt",
             )
             return None
-        with turn_hop_timings(budget_ms=self._graph_runner.turn_hop_budget_ms) as hops, turn_token_usage() as tokens:
+        resume_payload: dict[str, object] = {"action_id": action_id}
+        if isinstance(card_id, str) and card_id.strip():
+            resume_payload["card_id"] = card_id.strip()
+        with (
+            turn_hop_timings(budget_ms=self._graph_runner.turn_hop_budget_ms) as hops,
+            turn_token_usage() as tokens,
+            turn_tool_ledger_scope(),
+        ):
             final_state = cast(
                 "AgentGraphState",
                 await self._graph_runner.graph.ainvoke(
-                    Command(resume={"action_id": action_id}),
+                    Command(resume=resume_payload),
                     config=config,
                 ),
             )
@@ -495,6 +617,14 @@ class IntentHitlFlow:
         # One resolution of the answer-body form for this resumed turn (C2b): the log
         # line, the persisted payload and the caller's envelope read this value.
         resolved_response_shape = str(graph_selectors.resolved_response_shape(final_state))
+        routing_intent = final_state.get("routing_intent")
+        resolved_answer_source = (
+            str(getattr(routing_intent, "answer_source", "none") or "none") if routing_intent is not None else "none"
+        )
+        resolved_clarify_answer_source = (
+            bool(getattr(routing_intent, "clarify_answer_source", False)) if routing_intent is not None else False
+        )
+        resolved_attachment_scope = str(graph_selectors.resolved_attachment_scope(final_state))
 
         formatted = await self.attach_hitl_cards(
             formatted,
@@ -503,6 +633,13 @@ class IntentHitlFlow:
             user_id=user_id,
             org_id=org_id,
             response_shape=resolved_response_shape,
+        )
+        self._graph_runner._emit_turn_trace(
+            final_state,
+            formatted,
+            text="",
+            thread_id=thread_id,
+            task_id=task_id,
         )
         # W7b: a resumed turn that re-answers a rejected document is a revision; a plain
         # choice resume is a new document (RevisionPolicy). One computation feeds both the
@@ -518,6 +655,9 @@ class IntentHitlFlow:
                     formatted,
                     revision=revision,
                     response_shape=resolved_response_shape,
+                    answer_source=resolved_answer_source,
+                    clarify_answer_source=resolved_clarify_answer_source,
+                    attachment_scope=resolved_attachment_scope,
                 ),
             )
         await self._graph_runner.refresh_scratchpad(thread_id=thread_id, user_id=user_id)
@@ -561,6 +701,9 @@ class IntentHitlFlow:
             result=formatted,
             revision=revision,
             response_shape=resolved_response_shape,
+            answer_source=resolved_answer_source,
+            clarify_answer_source=resolved_clarify_answer_source,
+            attachment_scope=resolved_attachment_scope,
         )
 
     async def system_deny_tool_interrupt(
@@ -772,6 +915,9 @@ class IntentHitlFlow:
         file_reference: str = "none",
         execution_error: str | None = None,
         response_shape: str | None = None,
+        clarify_answer_source: bool = False,
+        answer_source: str = "none",
+        has_thread_files: bool = False,
     ) -> FormatterTaskResult:
         """Сервер создаёт HITL-карточки; LLM actions не являются источником истины.
 
@@ -782,6 +928,9 @@ class IntentHitlFlow:
         ``execution_error=attachment_reference_unresolved``) is upgraded from a plain
         refusal to a card of the thread's actual files, so the user picks one
         deterministically instead of retyping a name (055, 070).
+
+        ``clarify_answer_source`` (ADR 0032 W4): medium corpus vs uploads → source
+        card (СЭД / files / knowledge), never Select files.
         """
         from palatium_ai.application.services.interaction_assembler import (
             InteractionAssembler,
@@ -805,22 +954,57 @@ class IntentHitlFlow:
         document: ContentDocument = formatted.output
         # Heal degraded block types after LangGraph/checkpointer serde.
         document = parse_content_document(document.model_dump(mode="json"))
+        document = await self._apply_pending_file_choice_dismiss_notice(
+            document,
+            thread_id=thread_id,
+            user_id=user_id,
+            user_text=user_text or "",
+        )
         formatted = formatted.model_copy(update={"output": document})
 
         file_card: HITLCardView | None = None
-        minted = await self._mint_file_choice_card(
-            document=document,
-            thread_id=thread_id,
-            task_id=task_id,
-            user_id=user_id,
-            org_id=org_id,
-            file_reference=file_reference,
-            execution_error=execution_error,
-            hint_text=user_text or "",
+        # Source-world clarify preempts local file Select (W4).
+        if clarify_answer_source:
+            minted_source = await self._mint_source_choice_card(
+                document=document,
+                thread_id=thread_id,
+                task_id=task_id,
+                user_id=user_id,
+                org_id=org_id,
+                answer_source=answer_source,
+                has_thread_files=has_thread_files or has_turn_attachments,
+            )
+            if minted_source is not None:
+                file_card, document = minted_source
+                formatted = formatted.model_copy(update={"output": document})
+        reminted = (
+            None
+            if file_card is not None
+            else await self._mint_reoffer_file_choice_card(
+                document=document,
+                thread_id=thread_id,
+                task_id=task_id,
+                user_id=user_id,
+                org_id=org_id,
+            )
         )
-        if minted is not None:
-            file_card, document = minted
+        if reminted is not None:
+            file_card, document = reminted
             formatted = formatted.model_copy(update={"output": document})
+        if file_card is None:
+            minted = await self._mint_file_choice_card(
+                document=document,
+                thread_id=thread_id,
+                task_id=task_id,
+                user_id=user_id,
+                org_id=org_id,
+                file_reference=file_reference,
+                execution_error=execution_error,
+                hint_text=user_text or "",
+            )
+            if minted is not None:
+                file_card, document = minted
+                formatted = formatted.model_copy(update={"output": document})
 
         assembled = InteractionAssembler.assemble(
             document,
@@ -1128,6 +1312,155 @@ class IntentHitlFlow:
             )
         return cards
 
+    async def _apply_pending_file_choice_dismiss_notice(
+        self,
+        document: ContentDocument,
+        *,
+        thread_id: str,
+        user_id: str | None,
+        user_text: str,
+    ) -> ContentDocument:
+        """Prepend a callout when an unanswered file choice was cancelled by a new ask."""
+        from palatium_ai.domain.hitl.copy import HitlCopyPolicy
+
+        session = await self._session_service.get_session(thread_id=thread_id)
+        if session is None or not isinstance(session.context, dict):
+            return document
+        raw = session.context.get(HITL_FILE_CHOICE_DISMISSED_N_KEY)
+        if raw is None or str(raw).strip() == "":
+            return document
+        try:
+            file_count = int(str(raw).strip())
+        except ValueError:
+            file_count = 0
+        dismiss_reason = str(session.context.get(HITL_FILE_CHOICE_DISMISS_REASON_KEY) or "").strip() or None
+        body = HitlCopyPolicy.pending_file_choice_dismissed(
+            locale=document.locale,
+            file_count=file_count,
+            prose_hint=user_text,
+            reason=dismiss_reason,
+        )
+        notice = CalloutBlock(type="callout", tone="info", icon="info", body=body)
+        updated = document.model_copy(update={"blocks": (notice, *document.blocks)})
+        await self._session_service.touch_session(
+            thread_id=thread_id,
+            user_id=user_id,
+            context_patch={HITL_FILE_CHOICE_DISMISSED_N_KEY: "", HITL_FILE_CHOICE_DISMISS_REASON_KEY: ""},
+            status="active",
+        )
+        logger.info(
+            "pending_file_choice.dismiss_notice",
+            thread_id=thread_id,
+            file_count=file_count,
+        )
+        return updated
+
+    async def _mint_reoffer_file_choice_card(
+        self,
+        *,
+        document: ContentDocument,
+        thread_id: str,
+        task_id: str,
+        user_id: str | None,
+        org_id: str | None,
+    ) -> tuple[HITLCardView, ContentDocument] | None:
+        """Remint the open file-choice card when expiry decided ``reoffer``."""
+        session = await self._session_service.get_session(thread_id=thread_id)
+        if session is None or not isinstance(session.context, dict):
+            return None
+        if str(session.context.get(HITL_FILE_CHOICE_REOFFER_KEY) or "").strip() != "1":
+            return None
+        state = project_turn_state(
+            session,
+            thread_id=thread_id,
+            policy_version=shipped_policy_version(),
+        )
+        pending = state.pending_file_choice
+        if pending is None or not FileChoiceCardPolicy.mintable(pending.names):
+            await self._session_service.touch_session(
+                thread_id=thread_id,
+                user_id=user_id,
+                context_patch={HITL_FILE_CHOICE_REOFFER_KEY: ""},
+                status="active",
+            )
+            return None
+        delivered = await self._deliver_named_file_choice_card(
+            document=document,
+            names=pending.names,
+            thread_id=thread_id,
+            task_id=task_id,
+            user_id=user_id,
+            org_id=org_id,
+            reason="pending_reoffer",
+        )
+        await self._session_service.touch_session(
+            thread_id=thread_id,
+            user_id=user_id,
+            context_patch={HITL_FILE_CHOICE_REOFFER_KEY: ""},
+            status="active",
+        )
+        return delivered
+
+    async def _mint_source_choice_card(
+        self,
+        *,
+        document: ContentDocument,
+        thread_id: str,
+        task_id: str,
+        user_id: str | None,
+        org_id: str | None,
+        answer_source: str,
+        has_thread_files: bool,
+    ) -> tuple[HITLCardView, ContentDocument] | None:
+        """Mint closed-world source card (СЭД / uploads / knowledge) — ADR 0032 W4."""
+        from palatium_ai.domain.hitl.option_synthesis import DiscreteChoiceSynthesisPolicy
+        from palatium_ai.domain.hitl.source_choice import SourceChoiceCardPolicy
+        from palatium_ai.domain.types.axes import ANSWER_SOURCES, AnswerSource
+
+        suggested: AnswerSource = answer_source if answer_source in ANSWER_SOURCES else "edms_corpus"  # type: ignore[assignment]
+        actions = SourceChoiceCardPolicy.build_actions(
+            suggested=suggested,
+            has_thread_files=has_thread_files,
+            edms_available=True,
+        )
+        if len(actions) < 2:
+            return None
+        try:
+            card = await self._hitl_service.create_choice_card(
+                thread_id=thread_id,
+                task_id=task_id,
+                title=SourceChoiceCardPolicy.card_title(locale=document.locale),
+                body=None,
+                actions=actions,
+                owner_user_id=user_id,
+                org_id=org_id,
+                locale=document.locale,
+                prose_hint=document.plain_text(limit=400),
+            )
+        except Exception:
+            logger.warning(
+                "hitl.source_choice_card_failed",
+                thread_id=thread_id,
+                task_id=task_id,
+                exc_info=True,
+            )
+            return None
+        merged = DiscreteChoiceSynthesisPolicy.merge_actions_into_document(
+            document,
+            actions,
+            framing_text=SourceChoiceCardPolicy.framing(locale=document.locale),
+            locale=document.locale,
+        )
+        logger.info(
+            "hitl.source_choice_card",
+            thread_id=thread_id,
+            task_id=task_id,
+            actions=len(actions),
+            suggested=suggested,
+        )
+        agent_metrics.record_hitl_choice_cards(promoted_from="source")
+        return card, merged
+
     async def _mint_file_choice_card(
         self,
         *,
@@ -1151,7 +1484,6 @@ class IntentHitlFlow:
         the card wrongly lists every upload (W10.1 P0.3).
         """
         from palatium_ai.domain.agents.researcher import ATTACHMENT_REFERENCE_UNRESOLVED
-        from palatium_ai.domain.hitl.option_synthesis import DiscreteChoiceSynthesisPolicy
         from palatium_ai.domain.policies.file_reference import FileReferencePolicy
 
         if file_reference != "thread_file" or execution_error != ATTACHMENT_REFERENCE_UNRESOLVED:
@@ -1178,32 +1510,119 @@ class IntentHitlFlow:
         names = FileChoiceCardPolicy.distinct_names(resolution.candidates)
         if not FileChoiceCardPolicy.mintable(names):
             return None
-        actions = FileChoiceCardPolicy.build_actions(names)
+        return await self._deliver_named_file_choice_card(
+            document=document,
+            names=names,
+            thread_id=thread_id,
+            task_id=task_id,
+            user_id=user_id,
+            org_id=org_id,
+            reason=resolution.reason,
+        )
+
+    async def _deliver_named_file_choice_card(
+        self,
+        *,
+        document: ContentDocument,
+        names: tuple[str, ...],
+        thread_id: str,
+        task_id: str,
+        user_id: str | None,
+        org_id: str | None,
+        reason: str,
+    ) -> tuple[HITLCardView, ContentDocument] | None:
+        """Create the interactive file card + framing + mint map (shared mint/reoffer)."""
+        from palatium_ai.domain.hitl.option_synthesis import DiscreteChoiceSynthesisPolicy
+
+        # Design: ambiguous thread-file card always offers «все файлы» and
+        # selection_mode=multiple so the user can confirm a subset or the whole set
+        # (SPEC-002 / alive / multi-select-files).
+        actions = FileChoiceCardPolicy.build_actions(
+            names,
+            include_all=True,
+            selection_mode="multiple",
+        )
+        choice_map = await self._build_file_choice_map(
+            actions=actions,
+            thread_id=thread_id,
+            user_id=user_id or "",
+        )
+        # Create the card before framing merge: a failed mint must not leave
+        # «несколько файлов» prose without an interactive file-card (020).
+        try:
+            card = await self._hitl_service.create_choice_card(
+                thread_id=thread_id,
+                task_id=task_id,
+                title=(document.title or FileChoiceCardPolicy.card_title(selection_mode="multiple")).strip(),
+                body=None,
+                actions=actions,
+                owner_user_id=user_id,
+                org_id=org_id,
+                locale=document.locale,
+                prose_hint=document.plain_text(limit=400),
+            )
+        except Exception:
+            logger.warning(
+                "hitl.file_choice_card_failed",
+                thread_id=thread_id,
+                task_id=task_id,
+                reason=reason,
+                exc_info=True,
+            )
+            return None
         merged = DiscreteChoiceSynthesisPolicy.merge_actions_into_document(
             document,
             actions,
-            framing_text=FileChoiceCardPolicy.framing(len(actions)),
+            framing_text=FileChoiceCardPolicy.framing(len(names), selection_mode="multiple"),
             locale=document.locale,
         )
-        card = await self._hitl_service.create_choice_card(
+        await self._session_service.touch_session(
             thread_id=thread_id,
-            task_id=task_id,
-            title=(document.title or FileChoiceCardPolicy.card_title()).strip(),
-            body=None,
-            actions=actions,
-            owner_user_id=user_id,
-            org_id=org_id,
-            locale=document.locale,
-            prose_hint=document.plain_text(limit=400),
+            user_id=user_id,
+            context_patch={HITL_FILE_CHOICE_MAP_KEY: FileChoiceCardPolicy.serialize_choice_map(choice_map)},
+            status="active",
         )
         logger.info(
             "hitl.file_choice_card",
             thread_id=thread_id,
             task_id=task_id,
-            files=len(actions),
-            reason=resolution.reason,
+            files=len(names),
+            actions=len(actions),
+            mapped=len(choice_map),
+            reason=reason,
         )
         return card, merged
+
+    async def _build_file_choice_map(
+        self,
+        *,
+        actions: Sequence[ActionSpec],
+        thread_id: str,
+        user_id: str,
+    ) -> dict[str, UUID]:
+        """Resolve each ``filesel_N`` label to an attachment id at mint time."""
+        resolver = self._file_reference_resolver
+        if resolver is None or not user_id.strip():
+            return {}
+        choice_map: dict[str, UUID] = {}
+        for action in actions:
+            action_id = action.action_id
+            if not FileChoiceCardPolicy.is_file_choice(action_id):
+                continue
+            if (
+                FileChoiceCardPolicy.is_all_files(action_id)
+                or FileChoiceCardPolicy.is_none_selected(action_id)
+                or FileChoiceCardPolicy.is_cancel(action_id)
+            ):
+                continue
+            explicit = await resolver.resolve_explicit(
+                user_id=user_id,
+                thread_id=thread_id,
+                filename=action.label,
+            )
+            if explicit.status == "resolved" and explicit.attachment_id is not None:
+                choice_map[action_id] = explicit.attachment_id
+        return choice_map
 
     async def _active_document_id(self, thread_id: str) -> UUID | None:
         """The dialog's current document from ``TurnState`` (``None`` = unset).

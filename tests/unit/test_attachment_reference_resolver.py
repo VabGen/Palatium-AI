@@ -250,7 +250,9 @@ async def test_unresolved_reference_logs_counts_not_file_names(
 
     assert resolution.status == "ambiguous"
     event, fields = recorder.events[0]
-    assert event == "attachment_reference.resolve_failed"
+    assert event == "attachment_reference.resolve_ambiguous"
+    assert ("info", "attachment_reference.resolve_ambiguous") in recorder.levels
+    assert ("warning", "attachment_reference.resolve_failed") not in recorder.levels
     assert fields["thread_id"] == "thread-1"
     assert fields["reason"] == "several_thread_files"
     assert fields["candidate_count"] == 2
@@ -346,6 +348,43 @@ async def test_ambiguous_turn_logs_the_ranking_spread_not_the_names(
     assert str(fields["policy_version"]).startswith("v")
     assert "a.pdf" not in repr(fields)
     assert "b.pdf" not in repr(fields)
+
+
+@pytest.mark.asyncio()
+async def test_several_content_matches_log_nonzero_score_top(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sprint E: topical OCR tie must surface score_top > 0 (not a silent 0/0)."""
+    import palatium_ai.application.services.attachment_reference_resolver as module
+
+    recorder = _RecordingLogger()
+    monkeypatch.setattr(module, "logger", recorder)
+    tea_a = _attachment("ht_1-5.webp", derived_text_key="derived/tea_a.json")
+    tea_b = _attachment("скан_2.png", derived_text_key="derived/tea_b.json")
+    other = _attachment("Заявление.docx", derived_text_key="derived/claim.json")
+    blob = _FakeBlobStore(
+        {
+            "derived/tea_a.json": _derived_blob("Иван-чай: оптовые цены выросли"),
+            "derived/tea_b.json": _derived_blob("Иван-чай в рознице подорожал"),
+            "derived/claim.json": _derived_blob("Заявление об увеличении исковых требований"),
+        }
+    )
+    resolver = AttachmentReferenceResolver(
+        repository=_FakeRepository([tea_a, tea_b, other]),
+        blob_store=blob,
+    )
+
+    resolution = await resolver.resolve(
+        user_id="user-1",
+        thread_id="thread-1",
+        hint_text="дай информацию из текста файла про иван чай",
+    )
+
+    assert resolution.status == "ambiguous"
+    assert resolution.reason == "several_content_matches"
+    fields = next(payload for event, payload in recorder.events if event == "attachment_reference.resolve")
+    assert fields["score_top"] > 0.0
+    assert fields["score_margin"] == pytest.approx(0.0)
 
 
 @pytest.mark.asyncio()

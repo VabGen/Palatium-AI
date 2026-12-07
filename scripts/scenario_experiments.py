@@ -39,6 +39,7 @@ __all__ = [
     "ExperimentRefusedError",
     "install_cache_bypass",
     "install_formatter_temperature",
+    "install_formatter_tier",
     "install_prior_said",
     "install_prompt_ablation",
     "install_worker_confidence",
@@ -126,6 +127,42 @@ def install_cache_bypass(*, allow: bool = False) -> None:
     _build_params_bypassing_cache._cache_bypass = True  # type: ignore[attr-defined]  # marker that makes it idempotent
     LiteLLMAdapter._build_params = _build_params_bypassing_cache  # type: ignore[method-assign]
     print("[experiment cache-bypass] every LLM request carries cache={no-cache: true} (runner-only)")
+
+
+def install_formatter_tier(tier: str, *, allow: bool = False) -> None:
+    """Force Formatter ``model_tier`` for a measurement run (ADR 0028 stage 4 / B).
+
+    Runner-only: product wiring of ``policy.yaml`` ``tier`` stays off until the owner
+    enables it after latency+quality artifacts. Patches ``FORMATTER_CONFIG`` the same way
+    as :func:`install_formatter_temperature` so the live agent actually sends the tier.
+    """
+    _assert_allowed(allow)
+    resolved = (tier or "").strip().lower()
+    if resolved not in {"small", "mid"}:
+        msg = f"formatter tier must be small|mid, got {tier!r}"
+        raise ExperimentRefusedError(msg)
+
+    import sys
+
+    from palatium_ai.application.agents.formatter import config as formatter_config
+
+    patched = formatter_config.FORMATTER_CONFIG.model_copy(update={"model_tier": resolved})
+    formatter_config.FORMATTER_CONFIG = patched
+    for module_name in (
+        "palatium_ai.application.wiring",
+        "palatium_ai.application.agents",
+        "scenario_stack",
+    ):
+        module = sys.modules.get(module_name)
+        if module is not None and hasattr(module, "FORMATTER_CONFIG"):
+            module.__dict__["FORMATTER_CONFIG"] = patched
+    # Scenario stack builds FormatterAgent(harness, FORMATTER_CONFIG) at import/build time:
+    # the agent keeps a reference to the config object — replace on already-built agents too.
+    stack_mod = sys.modules.get("scenario_stack")
+    if stack_mod is not None:
+        build = getattr(stack_mod, "build_scenario_stack", None)
+        _ = build  # kept for discoverability; agents are built after experiments install
+    print(f"[experiment formatter-tier] model_tier={resolved} (runner-only)")
 
 
 def install_formatter_temperature(
@@ -262,15 +299,10 @@ def _ablation_chunks(prompts: Any) -> tuple[str, ...]:
         "  exists yet, `prior` means the thread is already open. Greet only when it is `opening`.\n",
         "- The shape of a spoken reply is: answer, then stop. End on a statement. A closing\n"
         "  question is allowed only when you need a fact from the user to continue; a question\n"
-        "  that offers your services («Чем могу помочь?», «Что ещё сделать?») is the one shape a\n"
-        "  spoken turn never takes.\n",
-        "- Three shapes of a spoken turn, in the turn's locale (`phatic_opening: opening`):\n"
-        "  - bare greeting — «привет» → «Привет! Рад тебя видеть.»\n"
-        "  - replica with content — «привет, как настроение?» → «Привет! Настроение ровное,\n"
-        "    день спокойный.»\n"
-        "  - thanks — «спасибо, помогло» → «Пожалуйста, рад, что пригодилось.»\n",
-        "- When `phatic_opening` is `prior`, the answer carries no greeting at all:\n"
-        "  «как настроение?» → «Настроение ровное, день спокойный.»\n",
+        "  that offers your services is the one shape a spoken turn never takes.\n",
+        "- Match the turn's speech act (greeting / thanks / small-talk / behaviour ask) in the\n"
+        "  response locale — compose the wording yourself; do not copy canned sample replies.\n",
+        "- When `phatic_opening` is `prior`, the answer carries no greeting at all.\n",
     )
     for anchor in anchors:
         if anchor not in block:

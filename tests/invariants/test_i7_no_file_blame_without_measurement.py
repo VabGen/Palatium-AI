@@ -202,13 +202,20 @@ def test_an_ask_about_the_dialog_reaches_the_worker_with_the_transcript() -> Non
     assert task_input.prior_context is None, "the conversation is not a stale 'previous answer'"
 
 
-def test_a_self_contained_ask_still_does_not_receive_the_transcript() -> None:
-    """055 is intact: without a reference to prior, an untrusted window stays hidden."""
+def test_a_self_contained_ask_keeps_user_speech_without_assistant_prose() -> None:
+    """055 + alive: untrusted prior drops assistant answers, not the whole thread.
+
+    Erasing every turn made the worker invent «новый диалог» while dialog_turns still
+    held the asks. User speech stays; assistant prose does not become false evidence.
+    """
     state = _state(trust=False, refers_to_prior=False, window=_window())
     task_input = node_inputs.build_researcher_input(OrchestrationSnapshot.from_state(state), state)  # type: ignore[arg-type]
 
-    assert task_input.dialog_window is None
+    assert task_input.dialog_window is not None
+    assert [turn.role for turn in task_input.dialog_window.turns] == ["user"]
+    assert task_input.dialog_window.turns[0].content == "первый вопрос"
     assert task_input.dialog_withheld is False
+    assert task_input.prior_context is None
 
 
 def test_a_missing_transcript_is_named_instead_of_described() -> None:

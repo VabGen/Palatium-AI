@@ -113,6 +113,15 @@ _PHATIC_TOKENS: frozenset[str] = frozenset(
         "простите",
         "рад",
         "рада",
+        # Affirmation shells around thanks («да то что надо спасибо», «я норм»).
+        "я",
+        "то",
+        "надо",
+        "это",
+        "вот",
+        "именно",
+        "норм",
+        "нормально",
         "hi",
         "hello",
         "hey",
@@ -170,14 +179,14 @@ PROFILE_CAPTURE_REASON_PREFIX = "profile_capture:"
 #: value came from the exchange, and the log must be able to tell the two apart.
 PROFILE_SLOT_REASON_PREFIX = "profile_slot:"
 
-#: Self-identification, stated locale and stated organisation — the three slots of the
-#: profile (SPEC-005). Each pattern is an explicit *act of saying*, never an inference:
-#: «я работаю в X» is a statement; «файл из X» is not.
+#: Self-identification, stated locale, organisation and location — profile slots
+#: (SPEC-005). Each pattern is an explicit *act of saying*, never an inference:
+#: «я работаю в X» / «я живу в X» are statements; «файл из X» is not.
 #:
 #: Third element says whether the pattern carries the value in group 1. Only an act that
-#: puts a name directly after the phrase does: «меня зовут Геннадий» names him, while
-#: «обращайся ко мне по имени» only says the name matters — there is nothing on the page to
-#: store, and inventing it would be a guess (D4).
+#: puts a value directly after the phrase does: «меня зовут Геннадий» / «я живу в Минске»
+#: name the value, while «обращайся ко мне по имени» only says the name matters — there
+#: is nothing on the page to store, and inventing it would be a guess (D4).
 _PROFILE_SIGNAL_PATTERNS: tuple[tuple[ProfileSlot, re.Pattern[str], bool], ...] = (
     (
         # «меня зовут Геннадий» is a statement; «как меня зовут?» is a question and must not
@@ -205,29 +214,92 @@ _PROFILE_SIGNAL_PATTERNS: tuple[tuple[ProfileSlot, re.Pattern[str], bool], ...] 
         True,
     ),
     (
+        # «я живу в Минске» / «живу в городе X» — location statement (not org «мы из»).
+        "user.location",
+        re.compile(
+            r"\b(?:я\s+)?живу\s+(?:в|во)\s+(?:городе\s+|г\.?\s*)?"
+            r"([^\s!?.,;:]+(?:\s+[^\s!?.,;:]+){0,2})",
+            re.IGNORECASE,
+        ),
+        True,
+    ),
+    (
+        "user.location",
+        re.compile(
+            r"\bя\s+из\s+(?:города\s+|г\.?\s*)?"
+            r"([^\s!?.,;:]+(?:\s+[^\s!?.,;:]+){0,2})",
+            re.IGNORECASE,
+        ),
+        True,
+    ),
+    (
+        "user.location",
+        re.compile(
+            r"\b(?:i\s+live\s+in|i'?m\s+from|i\s+am\s+from)\s+"
+            r"([^\s!?.,;:]+(?:\s+[^\s!?.,;:]+){0,2})",
+            re.IGNORECASE,
+        ),
+        True,
+    ),
+    (
+        # Closed language token → locale code in ``stated_profile_fact`` (not free text).
         "user.locale",
         re.compile(
             r"\b(?:пиши|отвечай|говори|общайся)\b[^.!?\n]{0,32}"
-            r"\b(?:по-русски|по-английски|по-белорусски|на русском|на английском|на белорусском)\b",
+            r"\b(по-русски|по-английски|по-белорусски|на русском|на английском|на белорусском)\b",
             re.IGNORECASE,
         ),
-        False,
+        True,
     ),
     (
         "user.locale",
         re.compile(
-            r"\b(?:reply|answer|write|speak|talk)\b[^.!?\n]{0,32}\bin (?:russian|english|belarusian)\b",
+            r"\b(?:reply|answer|write|speak|talk)\b[^.!?\n]{0,32}"
+            r"\bin (russian|english|belarusian)\b",
             re.IGNORECASE,
         ),
-        False,
+        True,
     ),
-    ("user.org", re.compile(r"\b(?:я работаю в|работаю в|наша (?:организация|компания)|мы из)\b", re.IGNORECASE), False),
     (
         "user.org",
-        re.compile(r"\b(?:i work (?:at|for)|our (?:company|organization|organisation))\b", re.IGNORECASE),
-        False,
+        re.compile(
+            r"\b(?:я работаю в|работаю в)\s+([^\s!?.,;:]+(?:\s+[^\s!?.,;:]+){0,2})",
+            re.IGNORECASE,
+        ),
+        True,
+    ),
+    (
+        "user.org",
+        re.compile(
+            r"\b(?:наша (?:организация|компания)|мы из)\s+[—\-]?\s*"
+            r"([^\s!?.,;:]+(?:\s+[^\s!?.,;:]+){0,2})",
+            re.IGNORECASE,
+        ),
+        True,
+    ),
+    (
+        "user.org",
+        re.compile(
+            r"\b(?:i work (?:at|for)|our (?:company|organization|organisation))\s+"
+            r"([^\s!?.,;:]+(?:\s+[^\s!?.,;:]+){0,2})",
+            re.IGNORECASE,
+        ),
+        True,
     ),
 )
+
+#: Closed map from a stated language token to a BCP-47 locale (D4 — no free inference).
+_LOCALE_TOKEN_TO_CODE: dict[str, str] = {
+    "по-русски": "ru-RU",
+    "на русском": "ru-RU",
+    "russian": "ru-RU",
+    "по-английски": "en-US",
+    "на английском": "en-US",
+    "english": "en-US",
+    "по-белорусски": "be-BY",
+    "на белорусском": "be-BY",
+    "belarusian": "be-BY",
+}
 
 #: Words that can follow a stating phrase without being a value: a closed grammatical class
 #: (prepositions, temporals, politeness), not topic vocabulary. «зови меня когда будет
@@ -371,7 +443,13 @@ class ExtractAdmissionPolicy:
             for match in pattern.finditer(text):
                 if not _starts_clause(text, match.start()):
                     continue
-                value = SlotAnswerPolicy.nominal_value(match.group(1))
+                raw = match.group(1)
+                if slot == "user.locale":
+                    mapped = _LOCALE_TOKEN_TO_CODE.get(raw.casefold())
+                    if mapped is None:
+                        continue
+                    return SlotAnswer(slot=slot, value=mapped, reason="stated_profile_fact")
+                value = SlotAnswerPolicy.nominal_value(raw)
                 if value is None or value.casefold() in _NON_VALUE_FUNCTION_WORDS:
                     continue
                 return SlotAnswer(slot=slot, value=value, reason="stated_profile_fact")

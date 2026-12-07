@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Invariant ratchet for I1..I22 (rules 000 / 075 / 077 / 082).
+"""Invariant ratchet for I1..I23 (rules 000 / 075 / 077 / 082).
 
 Why this exists
 ---------------
@@ -15,7 +15,7 @@ pass today; every other invariant is measured and reported, never silently dropp
 Modes
 -----
 ``--check-file`` (default; stdlib only, no pytest)
-    Validate the ratchet file, prove that every invariant I1..I22 has a test module, and
+    Validate the ratchet file, prove that every invariant I1..I23 has a test module, and
     prove that the current tree does not *remove* an invariant that ``--base`` already had.
     Cheap enough for a Cursor hook and for ``pre-commit``.
 ``--run``
@@ -51,7 +51,7 @@ RATCHET_PATH = Path("tests/invariants/ratchet.json")
 TESTS_DIR = Path("tests/invariants")
 
 #: Closed list (000-answer-constitution). Order is display order, not priority.
-INVARIANT_IDS: tuple[str, ...] = tuple(f"I{n}" for n in range(1, 23))
+INVARIANT_IDS: tuple[str, ...] = tuple(f"I{n}" for n in range(1, 24))
 
 #: Tests of the ratchet mechanism itself — not an invariant, always blocking.
 META_TEST_FILES: tuple[str, ...] = ("test_ratchet_monotonic.py",)
@@ -120,7 +120,7 @@ def load_ratchet(path: Path) -> tuple[str, ...]:
         raise RatchetError(msg)
     unknown = sorted({item for item in raw if item not in INVARIANT_IDS})
     if unknown:
-        msg = f"{path}: unknown invariant id(s) {unknown}; the closed list is I1..I22"
+        msg = f"{path}: unknown invariant id(s) {unknown}; the closed list is I1..I23"
         raise RatchetError(msg)
     if len(set(raw)) != len(raw):
         msg = f"{path}: duplicate invariant id(s)"
@@ -301,7 +301,7 @@ def _write_step_summary(runs: list[InvariantRun], ratified: tuple[str, ...], *, 
         return
     pending = [run.invariant for run in runs if not run.ratified]
     lines = [
-        "## Invariant ratchet (I1..I22)",
+        "## Invariant ratchet (I1..I23)",
         "",
         f"- blocking (ratified): {', '.join(ratified)}",
         f"- measured, not blocking: {', '.join(pending) or '—'}",
@@ -320,7 +320,7 @@ def _write_step_summary(runs: list[InvariantRun], ratified: tuple[str, ...], *, 
 
 def main(argv: list[str] | None = None) -> int:
     """Run the static check, and optionally the whole invariant suite."""
-    parser = argparse.ArgumentParser(description="Invariant ratchet for I1..I22 (000 / 077).")
+    parser = argparse.ArgumentParser(description="Invariant ratchet for I1..I23 (000 / 077).")
     parser.add_argument("--check-file", action="store_true", help="static check only: no pytest (default)")
     parser.add_argument("--run", action="store_true", help="static check, then run every invariant's tests")
     parser.add_argument(

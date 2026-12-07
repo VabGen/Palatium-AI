@@ -28,7 +28,7 @@ from .graph_nodes import (
     NODE_RESEARCHER,
     NODE_SUPERVISOR,
 )
-from .model_registry import abstract_tier_for, context_limit_tokens
+from .model_registry import abstract_tier_for, context_limit_tokens, runtime_tier_for
 from .uuid import UUIDv7
 
 __all__ = [
@@ -58,5 +58,6 @@ __all__ = [
     "context_limit_tokens",
     "embedding_dim_for_model",
     "embedding_model_for_schema",
+    "runtime_tier_for",
     "sha256_hex",
 ]

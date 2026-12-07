@@ -69,15 +69,19 @@ SHAPE_RULES: Final[tuple[ShapeRule, ...]] = (
     ShapeRule(
         shape="comparison_table",
         markdown="""- comparison_table → ONE GFM pipe table with an attribute column plus one column per
-  compared item (at least 2 item columns) and at least 2 data rows, plus at most one
+  compared file (at least 2 item columns) and at least 2 data rows, plus at most one
   sentence for the takeaway; a separate verdict or recommendation is its own `##`
-  heading + paragraph, never fused into that takeaway. A comparison is always a
-  table: bullets carry recommendations, not compared attributes.""",
+  heading + paragraph, never fused into that takeaway. Side column headers MUST be
+  the uploaded file basenames from source_refs / fences (never generic Draft / File
+  (docx) / File A/B / draft labels). A comparison is always a table: bullets carry
+  recommendations, not compared attributes.""",
         schema="""- comparison_table → ONE `table` block with an attribute column plus one column per
-  compared item (at least 2 item columns) and at least 2 rows, plus at most one short
+  compared file (at least 2 item columns) and at least 2 rows, plus at most one short
   `paragraph` for the takeaway; a separate verdict or recommendation is its own
-  `heading` + `paragraph`, never fused into that takeaway. A comparison is always a
-  table: `list` blocks carry recommendations, not compared attributes.""",
+  `heading` + `paragraph`, never fused into that takeaway. Side `columns` MUST be
+  uploaded file basenames from source_refs (never generic draft/docx/File A labels).
+  A comparison is always a table: `list` blocks carry recommendations, not compared
+  attributes.""",
     ),
     ShapeRule(
         shape="document_analysis",

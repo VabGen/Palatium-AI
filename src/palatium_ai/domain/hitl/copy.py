@@ -139,6 +139,16 @@ _TOOL_INTENTS: Final[dict[tuple[str, str], _ToolIntent]] = {
         body_ru="Статус доверия к записи в памяти будет обновлён.",
         body_en="The trust status of this memory entry will be updated.",
     ),
+    ("platform", "code_execute"): _ToolIntent(
+        title_ru="Запустить Python?",
+        title_en="Run this Python?",
+        body_ru="Код выполнится в изолированной песочнице без сети. Результат появится после подтверждения.",
+        body_en="The code will run in an isolated offline sandbox. Output appears after you approve.",
+        approve_ru="Запустить",
+        approve_en="Run",
+        deny_ru="Отмена",
+        deny_en="Cancel",
+    ),
     ("platform", "attachment_analyze"): _ToolIntent(
         title_ru="Разобрать файл?",
         title_en="Analyze this file?",
@@ -401,6 +411,72 @@ class HitlCopyPolicy:
             body=(
                 "A high-risk tool call was blocked: the session has no organisation for manager escalation. The tool did not run."
             ),
+        )
+
+    @classmethod
+    def pending_file_choice_dismissed(
+        cls,
+        *,
+        locale: str | None,
+        file_count: int,
+        prose_hint: str | None = None,
+        reason: str | None = None,
+    ) -> str:
+        """Callout when a new ask cancels an unanswered file-choice card (not silent)."""
+        kind = (reason or "new_topic").strip().casefold()
+        if kind == "reoffer_cap":
+            return cls.pending_file_choice_reoffer_exhausted(locale=locale, prose_hint=prose_hint)
+        if kind == "defer_ttl":
+            return cls.pending_file_choice_defer_expired(locale=locale, prose_hint=prose_hint)
+        count = max(0, int(file_count))
+        if _use_cyrillic_copy(locale, prose_hint):
+            if count > 0:
+                return (
+                    f"Выбор файла по предыдущему запросу отменён (был незавершённый выбор "
+                    f"из {count} файлов). Чтобы сравнить или разобрать файлы снова — попросите об этом."
+                )
+            return "Выбор файла по предыдущему запросу отменён. Чтобы сравнить или разобрать файлы снова — попросите об этом."
+        if count > 0:
+            return (
+                f"The previous file choice was cancelled (an unfinished selection among "
+                f"{count} files). Ask again if you still want to compare or review those files."
+            )
+        return "The previous file choice was cancelled. Ask again if you still want to compare or review those files."
+
+    @classmethod
+    def pending_file_choice_reoffer_exhausted(
+        cls,
+        *,
+        locale: str | None,
+        prose_hint: str | None = None,
+    ) -> str:
+        """Callout after too many unanswered remints of the same file-choice card."""
+        if _use_cyrillic_copy(locale, prose_hint):
+            return (
+                "Выбор файла так и не был подтверждён (несколько напоминаний подряд). "
+                "Назовите файл по имени или нажмите кнопку на карточке — иначе разбор по файлу не продолжу."
+            )
+        return (
+            "The file choice was never confirmed after several reminders. "
+            "Name the file or tap a card button — otherwise I will not continue the file review."
+        )
+
+    @classmethod
+    def pending_file_choice_defer_expired(
+        cls,
+        *,
+        locale: str | None,
+        prose_hint: str | None = None,
+    ) -> str:
+        """Callout when a deferred (phatic-held) file choice timed out."""
+        if _use_cyrillic_copy(locale, prose_hint):
+            return (
+                "Выбор файла истёк по времени ожидания. "
+                "Если нужно продолжить разбор — снова попросите сравнить или открыть файлы."
+            )
+        return (
+            "The pending file choice expired after the hold window. "
+            "Ask again to compare or open the files if you still need that review."
         )
 
     @classmethod

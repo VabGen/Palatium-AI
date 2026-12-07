@@ -19,6 +19,7 @@ from palatium_ai.domain.attachments.errors import (
 from palatium_ai.domain.attachments.read import AttachmentReadRequest
 from palatium_ai.domain.knowledge.types import IngestDocumentCommand, SearchKnowledgeQuery
 from palatium_ai.domain.mcp.models import MCPToolResult
+from palatium_ai.infrastructure.mcp.code_execute_tool_ops import code_execute
 from palatium_ai.infrastructure.mcp.graph_web_tool_ops import graph_query, web_fallback
 from palatium_ai.infrastructure.mcp.memory_tool_ops import (
     explain_belief,
@@ -33,6 +34,8 @@ from palatium_ai.infrastructure.mcp.skill_tool_ops import skill_manage, skill_re
 
 if TYPE_CHECKING:
     from palatium_ai.application.services.memory_extract import MemoryExtractService
+    from palatium_ai.domain.code_execute.ports import CodeSandboxRunnerPort
+    from palatium_ai.domain.code_execute.staging import AttachmentStagingPort
     from palatium_ai.domain.graph.port import GraphPort
     from palatium_ai.domain.graph.write_port import GraphWritePort
     from palatium_ai.domain.knowledge.port import KnowledgePort
@@ -63,6 +66,8 @@ class PlatformToolHandler:
         skill_catalog: SkillCatalogPort | None = None,
         attachment_read: AttachmentReadPort | None = None,
         skills_self_authored_enabled: bool = False,
+        code_runner: CodeSandboxRunnerPort | None = None,
+        code_attachment_stager: AttachmentStagingPort | None = None,
     ) -> None:
         self._knowledge = knowledge_port
         self._memory = memory_port
@@ -73,6 +78,8 @@ class PlatformToolHandler:
         self._skills = skill_catalog
         self._attachment_read = attachment_read
         self._skills_self_authored_enabled = bool(skills_self_authored_enabled)
+        self._code_runner = code_runner
+        self._code_attachment_stager = code_attachment_stager
 
     async def call_tool(self, tool_name: str, arguments: dict[str, object]) -> MCPToolResult:
         handlers = {
@@ -91,6 +98,7 @@ class PlatformToolHandler:
             "skill_manage": self._skill_manage,
             "web_fallback": self._web_fallback,
             "read_attachment": self._read_attachment,
+            "code_execute": self._code_execute,
         }
         handler = handlers.get(tool_name)
         if handler is None:
@@ -119,6 +127,13 @@ class PlatformToolHandler:
 
     async def _web_fallback(self, arguments: dict[str, object]) -> MCPToolResult:
         return await web_fallback(self._web_search, arguments)
+
+    async def _code_execute(self, arguments: dict[str, object]) -> MCPToolResult:
+        return await code_execute(
+            self._code_runner,
+            arguments,
+            attachment_stager=self._code_attachment_stager,
+        )
 
     async def _search_memory(self, arguments: dict[str, object]) -> MCPToolResult:
         if self._memory is None:

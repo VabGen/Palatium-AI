@@ -12,6 +12,8 @@ social_continuation = אני כאן.
 
 identity_name_stated = קוראים לך { $name }.
 
+identity_location_stated = אתה גר ב{ $location }.
+
 provenance_unverified = התשובה אינה מאומתת ממקורות חיצוניים.
 assumption_based_on = התשובה מבוססת על הנחה.
 assumption_basis_optional_retrieval_empty = החיפוש במקורות הזמינים לא העלה דבר.

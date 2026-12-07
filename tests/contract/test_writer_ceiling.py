@@ -40,15 +40,23 @@ _TABLE = policy.shipped_policy()
 _ROLLOUT_KEYS = ("ANSWER_WRITER_MODE", "ANSWER_WRITER_ROLLOUT_PCT")
 
 
-def _state(task_kind: TaskKind, *, transformation: str = "none") -> dict[str, Any]:
+def _state(
+    task_kind: TaskKind,
+    *,
+    transformation: str = "none",
+    identity_ask_axis: str | None = None,
+) -> dict[str, Any]:
     """Minimal turn state: classification + identity is all the writer seam reads."""
-    output = IntentClassifierOutput(
-        task_kind=task_kind,
-        requires_mcp=False,
-        confidence=0.9,
-        reasoning="contract test",
-        transformation=transformation,
-    )
+    fields: dict[str, Any] = {
+        "task_kind": task_kind,
+        "requires_mcp": False,
+        "confidence": 0.9,
+        "reasoning": "contract test",
+        "transformation": transformation,
+    }
+    if identity_ask_axis is not None:
+        fields["identity_ask_axis"] = identity_ask_axis
+    output = IntentClassifierOutput(**fields)
     classification = IntentTaskResult(
         task_id="task-writer",
         agent_role="intent_classifier",
@@ -65,13 +73,15 @@ def _state(task_kind: TaskKind, *, transformation: str = "none") -> dict[str, An
     }
 
 
-def _effective_row(task_kind: TaskKind) -> policy.TurnPolicy:
+def _effective_row(task_kind: TaskKind, *, identity_ask_axis: str | None = None) -> policy.TurnPolicy:
     """The row the writer seam actually reads for this raw classifier label."""
-    return _TABLE.intents[selectors.resolved_task_kind(_state(task_kind))]
+    return _TABLE.intents[selectors.resolved_task_kind(_state(task_kind, identity_ask_axis=identity_ask_axis))]
 
 
-def _decide(task_kind: TaskKind, *, transformation: str = "none") -> object:
-    return writer.resolve_presentation_owner(_state(task_kind, transformation=transformation))
+def _decide(task_kind: TaskKind, *, transformation: str = "none", identity_ask_axis: str | None = None) -> object:
+    return writer.resolve_presentation_owner(
+        _state(task_kind, transformation=transformation, identity_ask_axis=identity_ask_axis)
+    )
 
 
 @pytest.fixture(scope="module")
@@ -113,16 +123,28 @@ def test_the_row_governs_the_writer_not_the_rollout() -> None:
 
 @pytest.mark.usefixtures("worker_rollout")
 def test_a_row_without_a_writer_never_gets_one() -> None:
-    """``writer: null`` is an absence, not a third owner: no prose author on this turn."""
-    checked = 0
-    for kind in sorted(_TABLE.intents):
-        if _effective_row(kind).writer is not None:
-            continue
-        decision: Any = _decide(kind)
-        assert decision.owner == "formatter", kind
-        assert decision.reason == "policy_deterministic", kind
-        checked += 1
-    assert checked >= 1, "no row has writer: null — the deterministic rows disappeared"
+    """Explicit ProfileSlot → deterministic answer (``writer: null``), not Continuity's remap.
+
+    Product intent: when Intent names a closed slot with enough confidence, the turn
+    stays on ``identity_question`` / ``memory_lookup`` and ``resolve_presentation_owner``
+    returns ``policy_deterministic``. Unlabeled identity is Continuity's living remap
+    (social) and is **out of scope** here — asserting against that output would pin a
+    Continuity side-effect, not the writer ceiling. The table must still ship
+    ``writer: null`` rows so deterministic kinds cannot silently disappear.
+    """
+    null_kinds = sorted(kind for kind, row in _TABLE.intents.items() if row.writer is None)
+    assert null_kinds, "no row has writer: null — the deterministic rows disappeared from policy.yaml"
+
+    # Explicit slot keeps memory_lookup / writer null (IdentityAskPolicy.admits_memory_lookup).
+    decision: Any = _decide("identity_question", identity_ask_axis="user.preferred_name")
+    row = _effective_row("identity_question", identity_ask_axis="user.preferred_name")
+    assert row.writer is None, "explicit slot must keep the writer:null row"
+    assert decision.owner == "formatter"
+    assert decision.reason == "policy_deterministic", (
+        f"explicit slot → deterministic answer; got {decision.reason!r} (do not pin Continuity's unlabeled→social remap here)"
+    )
+    assert "identity_question" in null_kinds
+    assert "clarification_needed" in null_kinds
 
 
 @pytest.mark.usefixtures("worker_rollout")

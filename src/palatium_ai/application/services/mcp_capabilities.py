@@ -49,44 +49,35 @@ class MCPCapabilityIndex:
         requested_capabilities: tuple[str, ...],
         *,
         local_retrieval_empty: bool = False,
+        answer_source: str = "none",
     ) -> MCPCapabilityBinding | None:
-        """Pick best binding: Intent tags filter/boost; task text must evidence the tool.
+        """Pick best binding: Continuity world (answer_source) then lexical evidence.
 
         Intent ``candidate_capabilities`` alone must never select a tool — that caused
         false MCP calls on knowledge/rewrite asks that merely tagged ``search``.
+        ``answer_source=edms_corpus`` (ADR 0032) is Continuity SoT — bind EDMS even
+        when RU ask terms do not overlap English tool descriptors.
         """
         discovered = await self.discover()
-        requested = _normalize_terms(requested_capabilities)
-        task_terms = _extract_terms(task_text)
-
-        scored: list[tuple[int, MCPCapabilityBinding]] = []
-        for binding in discovered:
-            if RetrievalPolicy.is_last_resort_tool(binding.tool_name):
-                gate = RetrievalPolicy.may_bind_tool(
-                    tool_name=binding.tool_name,
-                    local_retrieval_empty=local_retrieval_empty,
-                )
-                if not gate.allowed:
-                    continue
-            tool_terms = _binding_terms(binding)
-            overlap = task_terms & tool_terms
-            if not overlap:
-                # No lexical evidence in the user ask → do not bind this tool.
-                continue
-            score = len(overlap)
-            capability = binding.capability.lower()
-            if capability in requested:
-                score += 10
-            elif requested:
-                # Requested tags present but this binding is outside them — deprioritize.
-                score -= 5
-            if score > 0:
-                scored.append((score, binding))
-
+        # Continuity named the EDMS world → prefer that server before lexical noise.
+        if answer_source == "edms_corpus":
+            edms_pick = _pick_edms_for_answer_source(task_text, discovered)
+            if edms_pick is not None:
+                return edms_pick
+        pool = discovered
+        if answer_source == "knowledge_corpus":
+            # Knowledge world must not steal EDMS tools via English descriptor overlap.
+            pool = [binding for binding in discovered if binding.server_name != "edms"]
+        scored = _score_bindings(
+            pool,
+            task_text=task_text,
+            requested_capabilities=requested_capabilities,
+            local_retrieval_empty=local_retrieval_empty,
+        )
         if not scored:
             return None
-        scored.sort(key=lambda item: item[0], reverse=True)
-        return scored[0][1]
+        preferred = _prefer_edms_among_scored(task_text, scored)
+        return preferred if preferred is not None else scored[0][1]
 
     async def discover(self, *, force_refresh: bool = False) -> list[MCPCapabilityBinding]:
         """Build capability -> server/tool from summaries (TTL cache)."""
@@ -179,3 +170,81 @@ def _normalize_terms(capabilities: tuple[str, ...]) -> set[str]:
     for capability in capabilities:
         normalized.update(_extract_terms(capability))
     return normalized
+
+
+def _score_bindings(
+    pool: list[MCPCapabilityBinding],
+    *,
+    task_text: str,
+    requested_capabilities: tuple[str, ...],
+    local_retrieval_empty: bool,
+) -> list[tuple[int, MCPCapabilityBinding]]:
+    """Lexical score bindings; Intent tags boost/penalize, never invent alone."""
+    requested = _normalize_terms(requested_capabilities)
+    task_terms = _extract_terms(task_text)
+    scored: list[tuple[int, MCPCapabilityBinding]] = []
+    for binding in pool:
+        if RetrievalPolicy.is_last_resort_tool(binding.tool_name):
+            gate = RetrievalPolicy.may_bind_tool(
+                tool_name=binding.tool_name,
+                local_retrieval_empty=local_retrieval_empty,
+            )
+            if not gate.allowed:
+                continue
+        overlap = task_terms & _binding_terms(binding)
+        if not overlap:
+            continue
+        score = len(overlap)
+        capability = binding.capability.lower()
+        if capability in requested:
+            score += 10
+        elif requested:
+            score -= 5
+        if score > 0:
+            scored.append((score, binding))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return scored
+
+
+def _prefer_edms_among_scored(
+    task_text: str,
+    scored: list[tuple[int, MCPCapabilityBinding]],
+) -> MCPCapabilityBinding | None:
+    """UUID / archive-write signals pick among already-scored EDMS bindings (no zero-overlap invent)."""
+    from palatium_ai.domain.mcp.edms_lexicon import prefer_edms_tool_name
+
+    edms = [binding for _score, binding in scored if binding.server_name == "edms"]
+    if not edms:
+        return None
+    preferred_name = prefer_edms_tool_name(task_text, {binding.tool_name for binding in edms})
+    if preferred_name is None:
+        return None
+    for binding in edms:
+        if binding.tool_name == preferred_name:
+            return binding
+    return None
+
+
+def _pick_edms_for_answer_source(
+    task_text: str,
+    discovered: list[MCPCapabilityBinding],
+) -> MCPCapabilityBinding | None:
+    """Continuity ``edms_corpus`` → bind an EDMS tool (default ``search_documents``).
+
+    Structural world pick — not Intent invent. ``prefer_edms_tool_name`` still
+    routes UUID / archive / employee among the EDMS catalog.
+    """
+    from palatium_ai.domain.mcp.edms_lexicon import prefer_edms_tool_name
+
+    by_name: dict[str, MCPCapabilityBinding] = {}
+    for binding in discovered:
+        if binding.server_name == "edms" and binding.tool_name not in by_name:
+            by_name[binding.tool_name] = binding
+    if not by_name:
+        return None
+    preferred_name = prefer_edms_tool_name(task_text, set(by_name))
+    if preferred_name is not None and preferred_name in by_name:
+        return by_name[preferred_name]
+    if "search_documents" in by_name:
+        return by_name["search_documents"]
+    return next(iter(by_name.values()))

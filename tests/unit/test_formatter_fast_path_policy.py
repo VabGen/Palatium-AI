@@ -90,3 +90,20 @@ def test_policy_refusal_still_yields_to_user_choice_card() -> None:
     )
     assert decision.skip_llm is False
     assert decision.reason == "requires_user_choice"
+
+
+def test_document_ask_without_attachments_blocks_passthrough() -> None:
+    """Alive: grounding=required + empty fence must not paint inventing worker prose."""
+    decision = FormatterFastPathPolicy.decide(
+        source_content="Стороны договора — Альфа и Бета, как обычно в таких договорах.",
+        passthrough=FormatterPassthroughSignals(
+            source_chars=60,
+            worker_confident=True,
+            source_is_plain_prose=True,
+            locale_matches=True,
+            document_ask_without_attachments=True,
+        ),
+        passthrough_max_chars=200,
+    )
+    assert decision.skip_llm is False
+    assert decision.reason == "document_ask_without_attachments"

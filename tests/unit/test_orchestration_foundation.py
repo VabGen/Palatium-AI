@@ -161,6 +161,7 @@ def test_node_input_builders_use_context_bundle_when_available() -> None:
 
     assert supervisor_input.candidate_capabilities == ("search", "documents")
     assert context_weaver_input.route == "researcher"
+    assert context_weaver_input.answer_source == snapshot.answer_source
     assert researcher_input.context_packet.execution_plan.tool_name == "search_documents"
     assert critic_input.context_packet.execution_plan.strategy == "direct_tool_call"
     assert formatter_input.context_packet.execution_plan.server_name == "edms"

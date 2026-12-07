@@ -21,6 +21,8 @@ from palatium_ai.application.tools.mcp import MCPToolCallParams, call_mcp_tool
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.security.secret_scanner import SecretScanError, scan_text
 from palatium_ai.domain.agents.memory_keeper import MemoryFactCandidate
+from palatium_ai.domain.memory.addressing_profile import preferred_name_from_addressing_fact
+from palatium_ai.domain.memory.profile_facts import PROFILE_SLOT_KEY, profile_entry_key
 from palatium_ai.domain.memory.types import (
     MEMORY_ORIGIN_KEY,
     MEMORY_TRUST_KEY,
@@ -152,7 +154,72 @@ class MemoryFactPersistenceService:
                 error=err_text,
             )
             return False
+        # D4 bridge: addressing preference also upserts the canonical profile key so
+        # identity recall and social hints share one SoT (inferred until confirmation).
+        await self._mirror_addressing_to_profile(job=job, fact=fact)
         return True
+
+    async def _mirror_addressing_to_profile(
+        self,
+        *,
+        job: MemoryExtractJob,
+        fact: MemoryFactCandidate,
+    ) -> None:
+        name = preferred_name_from_addressing_fact(fact)
+        owner = (job.user_id or "").strip()
+        if name is None or not owner:
+            return
+        entry_key = profile_entry_key("user.preferred_name")
+        value = {
+            "text": f"user.preferred_name: {name}",
+            "kind": "preference",
+            "confidence": min(1.0, max(0.0, float(fact.confidence))),
+            "source_task_id": job.task_id,
+            "thread_id": job.thread_id,
+            "user_id": owner,
+            "org_id": job.org_id,
+            "contains_pii": classify_for_write(text=name),
+            PROFILE_SLOT_KEY: "user.preferred_name",
+            "value": name,
+            # Extract ceiling (ADR 0008): never verified from sleep-time alone.
+            MEMORY_ORIGIN_KEY: "extract",
+            MEMORY_TRUST_KEY: "inferred",
+        }
+        outcome = await call_mcp_tool(
+            MCPToolCallParams(
+                server_name=_PLATFORM_SERVER,
+                tool_name=_SAVE_MEMORY_TOOL,
+                arguments={
+                    "user_id": owner,
+                    "namespace_kind": "user",
+                    "scope_id": owner,
+                    "entry_key": entry_key,
+                    "value_json": json.dumps(value, ensure_ascii=False),
+                    "memory_type": "preference",
+                    "org_id": "",
+                },
+                actor_user_id=owner,
+                actor_org_id=(job.org_id or "").strip(),
+                actor_thread_id=job.thread_id.strip(),
+            ),
+            self._mcp_registry,
+            conversation_id=job.thread_id,
+            repository=self._mcp_tool_call_repository,
+        )
+        if outcome.is_error:
+            logger.warning(
+                "memory_fact_persistence.profile_mirror_failed",
+                thread_id=job.thread_id,
+                task_id=job.task_id,
+                entry_key=entry_key,
+            )
+            return
+        logger.info(
+            "memory_fact_persistence.profile_mirrored",
+            thread_id=job.thread_id,
+            task_id=job.task_id,
+            entry_key=entry_key,
+        )
 
 
 def _resolve_fact_scope(*, fact: MemoryFactCandidate, job: MemoryExtractJob) -> tuple[str, str]:

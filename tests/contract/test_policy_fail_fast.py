@@ -93,11 +93,11 @@ def test_worker_row_cannot_exit_with_a_template_when_the_budget_ends() -> None:
     )
 
 
-def test_template_row_cannot_exit_with_a_budget_message() -> None:
-    """A greeting that answers "the budget ended" is the defect §10 п.4 names."""
+def test_social_cannot_exit_with_a_canned_greeting_when_the_budget_ends() -> None:
+    """Alive 2026-12-01: social voice is composed — exhaustion must be honest_exit (ADR 0020)."""
     _rejects(
-        lambda raw: raw["intents"]["social_conversation"].update({"budget_exhausted_writer": "honest_exit"}),
-        mentions="deterministic",
+        lambda raw: raw["intents"]["social_conversation"].update({"budget_exhausted_writer": "deterministic"}),
+        mentions="honest_exit",
     )
 
 
@@ -165,12 +165,13 @@ def test_a_worker_row_cannot_claim_a_deterministic_exit() -> None:
     )
 
 
-def test_the_four_phatic_rows_are_the_only_template_exits() -> None:
-    """The allow-list is a domain decision, not a per-row taste; the shipped table obeys it."""
+def test_the_three_fact_card_rows_are_the_only_template_exits() -> None:
+    """Social is composed (ADR 0020); only identity / capability / clarify stay deterministic."""
     table = policy.shipped_policy()
     template_rows = {kind for kind, row in table.intents.items() if row.budget_exhausted_writer == "deterministic"}
 
     assert template_rows == policy.DETERMINISTIC_EXHAUSTION_KINDS
+    assert "social_conversation" not in template_rows
     assert "response_formatting" not in template_rows
 
 

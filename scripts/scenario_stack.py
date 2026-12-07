@@ -24,7 +24,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 import litellm
@@ -369,8 +369,15 @@ async def build_scenario_stack(
     faults: tuple[FaultRule, ...] = (),
     allow_faults: bool = False,
     checkpointer: BaseCheckpointSaver[str] | None = None,
+    mcp_registry: object | None = None,
+    attachment_service: object | None = None,
+    llm_factory: ScenarioLLMFactory | None = None,
 ) -> ScenarioStack:
-    """Assemble the real graph + real LLM clients over in-memory stores."""
+    """Assemble the real graph + real LLM clients over in-memory stores.
+
+    Optional ``mcp_registry`` / ``attachment_service`` / ``llm_factory`` are runner-only
+    seams (Agent-N live harness): product nodes stay identical; only externals swap.
+    """
     # LiteLLM prints "Provider List: ..." to stdout on every unresolved provider lookup,
     # which would interleave with the dialogue the runner exists to show. Runner-only
     # cosmetic switch: it changes no request, no route and no answer.
@@ -380,9 +387,11 @@ async def build_scenario_stack(
     # only here — is the stub card the runner bills against; it is an estimate, not an
     # invoice (``cost_source="local_card"`` in the report).
     register_tier_costs()
-    factory = ScenarioLLMFactory(settings, ledger=ledger, faults=faults, allow_faults=allow_faults)
+    factory = llm_factory or ScenarioLLMFactory(
+        settings, ledger=ledger, faults=faults, allow_faults=allow_faults
+    )
     harness = Harness(llm_factory=factory)
-    registry = OfflineMcpRegistry()
+    registry = mcp_registry if mcp_registry is not None else OfflineMcpRegistry()
 
     memory = InMemoryMemoryPort()
     dialog = InMemoryDialogTurnStore()
@@ -432,6 +441,7 @@ async def build_scenario_stack(
         hitl_service=hitl,
         memory_port=memory,
         dialog_turn_store=dialog,
+        attachment_service=cast("Any", attachment_service) if attachment_service is not None else None,
         # A cached turn would replay a stored answer and fake both TTFT and cost.
         response_cache=ResponseCacheService(None, enabled=False),
         # Same two-key rollout the API reads (ANSWER_WRITER_MODE / FORMATTER_ROLLOUT_PCT).

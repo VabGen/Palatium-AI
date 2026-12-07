@@ -104,10 +104,18 @@ def test_document_and_legal_labels_are_not_task_kinds() -> None:
 
 
 def test_the_owner_numbers_land_on_the_rows_they_were_quoted_for() -> None:
+    """Reporting labels resolve to base intent rows; expand raises via Continuity overlay.
+
+    ``document_analysis`` → ``knowledge_request`` base (4 / 15s). The former (6 / 25s)
+    pair is the ``transformation_budgets.expand`` overlay Continuity rebinds after remap
+    — not the ordinary file-brief ceiling (alive expand-перепривязка).
+    """
     document = ceilings_for("document_analysis")
     legal = ceilings_for("legal_compliance")
+    expand = policy.turn_policy_for_transformation("knowledge_request", "expand")
 
-    assert (document.max_llm_calls, document.latency_budget_ms) == (6, 25_000)
+    assert (document.max_llm_calls, document.latency_budget_ms) == (4, 15_000)
+    assert (expand.max_llm_calls, expand.latency_budget_ms) == (6, 25_000)
     assert (legal.max_llm_calls, legal.latency_budget_ms) == (8, 30_000)
     assert document.max_cost_usd == legal.max_cost_usd == policy.shipped_policy().budgets.max_cost_usd_per_turn
 

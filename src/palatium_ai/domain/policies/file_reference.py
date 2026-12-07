@@ -110,6 +110,26 @@ _DOC_ROLE_PREFIXES: Final[tuple[str, ...]] = tuple(
     )
 )
 _DOC_ROLE_TOKENS: Final[frozenset[str]] = frozenset(_DOC_ROLE_PREFIXES)
+#: Plural doc-role forms — Continuity ``attachment_scope=all`` for thread compare.
+_PLURAL_DOC_ROLE_TOKENS: Final[frozenset[str]] = frozenset(
+    {
+        "файлы",
+        "файлов",
+        "файлам",
+        "файлами",
+        "файлах",
+        "документы",
+        "документов",
+        "документам",
+        "документами",
+        "документах",
+        "files",
+        "documents",
+        "docs",
+    }
+)
+#: Dual/plural numerals that co-occur with a doc-role («оба файла», «both files»).
+_PLURAL_FILE_NUMERALS: Final[frozenset[str]] = frozenset({"оба", "обе", "both", "two"})
 #: Closed set of *name-pointer* words («с названием 3», «by name 3»). Structural
 #: introducers of a filename token — not an open phrase list (055).
 _NAME_POINTER_TOKENS: Final[frozenset[str]] = frozenset(
@@ -181,6 +201,7 @@ _CONTENT_STOP_TOKENS: Final[frozenset[str]] = frozenset(
         "бы",
         "не",
         "ни",
+        "и",
         "about",
         "with",
         "from",
@@ -191,6 +212,21 @@ _CONTENT_STOP_TOKENS: Final[frozenset[str]] = frozenset(
         "for",
         "into",
         "over",
+    }
+)
+#: Bridges that mark a *corpus attribute* NP after a doc-role («документ с/про/о X»).
+#: Deliberately narrower than ``_CONTENT_STOP_TOKENS``: «файлы и дай сравнение»
+#: must stay a thread-upload ask, not EDMS/knowledge (alive «Знания» chrome).
+_ATTRIBUTIVE_BRIDGE_TOKENS: Final[frozenset[str]] = frozenset(
+    {
+        "с",
+        "со",
+        "про",
+        "о",
+        "об",
+        "обо",
+        "about",
+        "with",
     }
 )
 
@@ -219,6 +255,9 @@ class ResolverWeights(BaseModel):
     #: Share of the name's substantive tokens the ask carries ("заявка" for
     #: "заявка_сведения_СЭД.docx"): suggestive, never conclusive.
     name_token_overlap: float = Field(ge=0.0, le=1.0)
+    #: Share of topical ask tokens found in derived/OCR ``search_text`` (sprint E).
+    #: Lexical only — same gates as ``match_content``; never hosted embeddings.
+    content_overlap: float = Field(ge=0.0, le=1.0)
     #: The file is the dialog's active document — convenience, not proof (055).
     active_document: float = Field(ge=0.0, le=1.0)
 
@@ -255,6 +294,12 @@ class ResolverConfig(BaseModel):
         if self.match_threshold > self.weights.name_exact:
             msg = "resolver: match_threshold cannot exceed weights.name_exact — an exact name must always clear it"
             raise ValueError(msg)
+        if self.weights.content_overlap > self.weights.name_exact:
+            msg = (
+                "resolver: weights.content_overlap cannot exceed weights.name_exact — "
+                "OCR topical overlap must not outrank an exact filename in the ask"
+            )
+            raise ValueError(msg)
         if self.ambiguity_margin > self.weights.name_exact - self.weights.name_token_overlap:
             msg = (
                 "resolver: ambiguity_margin cannot exceed the gap between name_exact and "
@@ -275,6 +320,7 @@ class CandidateScore(BaseModel):
     score: float = Field(ge=0.0, le=1.0)
     name_exact: float = Field(ge=0.0, le=1.0)
     name_overlap: float = Field(ge=0.0, le=1.0)
+    content_overlap: float = Field(ge=0.0, le=1.0)
     active_document: float = Field(ge=0.0, le=1.0)
     #: ``1 - age / recency_decay_days``; tie-break only, never part of ``score``.
     recency: float = Field(ge=0.0, le=1.0)
@@ -415,6 +461,25 @@ class FileReferencePolicy:
 
         if len(scoped) == 1:
             return _resolved(scoped[0], reason="single_thread_file")
+        # «файл заявление» when no candidate carries that stem: honest no_match —
+        # never fall through to sticky active_document / several_thread_files (alive).
+        absent = _doc_role_introduced_absent_stem(scoped, hint_text=hint_text)
+        if absent:
+            return FileReferenceResolution(
+                status="no_match",
+                candidates=names,
+                requested_name=absent,
+                reason="named_file_absent",
+            )
+        # Elliptical deepen («а подробнее») over the dialog's last-mentioned file:
+        # sticky active_document is the referent when the ask names no other file.
+        continued = _resolve_active_document_continue(
+            scoped,
+            hint_text=hint_text,
+            active_document_id=active_document_id,
+        )
+        if continued is not None:
+            return continued
         return FileReferenceResolution(
             status="ambiguous",
             candidates=_ranked_names(
@@ -597,6 +662,11 @@ class FileReferencePolicy:
           корпоративной этики``) counts when it uniquely points at one title.
         Uniqueness is enforced by the caller (``len(matched) == 1``); this method
         only collects candidates that the ask *could* name.
+
+        Exact filename dominance (F1): when the ask carries the full name+ext of
+        exactly one candidate as a bounded token, sibling stem/leading-title hits
+        («договор» among ``Договор*``) must not inflate ``several_names_in_turn_text``.
+        Ranking never decides identity — this is a structural gate on the ask text.
         """
         haystack = _normalize_text(hint_text[:_HINT_SCAN_CHARS])
         if not haystack:
@@ -608,11 +678,14 @@ class FileReferencePolicy:
         # collapse into a false ambiguous card (W10.1 P0.3).
         strong: list[FileRefCandidate] = []
         weak: list[FileRefCandidate] = []
+        exact_filename: list[FileRefCandidate] = []
         for item in candidates:
             name = _normalize_name(item.filename)
             if not name:
                 continue
             stem = _normalize_name(_strip_extension(item.filename))
+            if _occurs_as_bounded_token(haystack, name):
+                exact_filename.append(item)
             if (
                 _occurs_as_bounded_token(haystack, name)
                 or _stem_token_matches(haystack, stem, haystack_words=haystack_words)
@@ -629,6 +702,10 @@ class FileReferencePolicy:
                 strong.append(item)
             else:
                 weak.append(item)
+        # One full name+ext in the ask wins over sibling stem/run hits (alive:
+        # «…(файл Договор оказания услуг.docx)» amid other Договор*).
+        if len(exact_filename) == 1:
+            return exact_filename
         if strong:
             return strong
         # Weak leading-title hits on multi-word titles are ordinary prose
@@ -654,6 +731,52 @@ class FileReferencePolicy:
             return False
         return any(word in _DOC_ROLE_TOKENS or _token_extends_doc_role(word) for word in _name_words(haystack))
 
+    @staticmethod
+    def ask_is_attributive_document_probe(hint_text: str) -> bool:
+        """True for ``документ с/про/о X`` — corpus attribute, not a local filename.
+
+        Structural SoT: doc-role + attributive bridge (``_ATTRIBUTIVE_BRIDGE_TOKENS``:
+        с/про/о/about/with) before content, and not a name-pointer. Ordinary
+        conjunctions («и», «для») are not bridges — «прочитай файлы и сравни»
+        binds thread storage via ``ask_binds_thread_storage``. Continuity must not
+        mint ``thread_file`` for true attributive asks when uploads already exist
+        (alive EDMS loop 2026-12-03).
+        """
+        words = _name_words(_normalize_text(hint_text[:_HINT_SCAN_CHARS]))
+        if not words:
+            return False
+        for index, word in enumerate(words):
+            if word not in _DOC_ROLE_TOKENS and not _token_extends_doc_role(word):
+                continue
+            for nxt in words[index + 1 :]:
+                if nxt in _NAME_POINTER_TOKENS:
+                    return False
+                if nxt in _DOC_ROLE_TOKENS:
+                    continue
+                return nxt in _ATTRIBUTIVE_BRIDGE_TOKENS
+        return False
+
+    @classmethod
+    def ask_binds_thread_storage(cls, hint_text: str) -> bool:
+        """True when the ask targets a thread upload, not an attributive corpus probe."""
+        return cls.ask_engages_file_identity(hint_text) and not cls.ask_is_attributive_document_probe(hint_text)
+
+    @staticmethod
+    def ask_targets_plural_uploads(hint_text: str) -> bool:
+        """True when the ask uses a plural doc-role / dual numeral («файлы», «оба файла»).
+
+        Closed morph set already shipped for name matching — Continuity promotes
+        ``attachment_scope=all`` so MinIO re-reads every thread file (alive compare).
+        """
+        words = _name_words(_normalize_text(hint_text[:_HINT_SCAN_CHARS]))
+        if not words:
+            return False
+        if any(word in _PLURAL_DOC_ROLE_TOKENS for word in words):
+            return True
+        if any(word in _PLURAL_FILE_NUMERALS for word in words):
+            return any(word in _DOC_ROLE_TOKENS or _token_extends_doc_role(word) for word in words)
+        return False
+
 
 def score_candidates(
     candidates: Sequence[FileRefCandidate],
@@ -669,6 +792,10 @@ def score_candidates(
     same rule as ``resolve(hint_text=...)``, because a name that appears in assistant
     prose is not evidence that the user meant that file (055).
 
+    When candidates carry ``search_text`` and the ask engages a file identity, topical
+    OCR/derived overlap contributes ``content_overlap`` (sprint E) so ``score_top`` is
+    not stuck at 0.0 on a content-tied card. Ranking still never decides identity.
+
     Ordering is ``score`` desc, then recency desc, then **registry position** — the index
     the candidate arrived in (``list_for_thread`` yields newest first). The last key makes
     the order total, so a card never reshuffles between identical turns, and a tie never
@@ -677,6 +804,8 @@ def score_candidates(
     scripts, and it silently disagrees with what the upload list shows.
     """
     moment = now or datetime.now(UTC)
+    # Probe once per ask: same gates as ``match_content`` / ``ask_engages_file_identity``.
+    content_probe = _content_probe_tokens(mention) if mention and FileReferencePolicy.ask_engages_file_identity(mention) else ()
     scored = [
         _score_candidate(
             candidate,
@@ -684,6 +813,7 @@ def score_candidates(
             mention=mention,
             active_document_id=active_document_id,
             now=moment,
+            content_probe=content_probe,
         )
         for candidate in candidates
     ]
@@ -725,6 +855,7 @@ def _score_candidate(
     mention: str,
     active_document_id: UUID | None,
     now: datetime,
+    content_probe: tuple[str, ...] = (),
 ) -> CandidateScore:
     haystack = _normalize_text(mention[:_HINT_SCAN_CHARS])
     stem = _normalize_text(_strip_extension(candidate.filename))
@@ -733,18 +864,45 @@ def _score_candidate(
         candidate.filename,
         haystack_words=_name_words(haystack),
     )
+    content_overlap = cfg.weights.content_overlap * _content_hit_fraction(
+        candidate.search_text,
+        content_probe,
+    )
     active_document = (
         cfg.weights.active_document if active_document_id is not None and active_document_id == candidate.attachment_id else 0.0
     )
     return CandidateScore(
         attachment_id=candidate.attachment_id,
         filename=candidate.filename,
-        score=min(1.0, max(name_exact, name_overlap, active_document)),
+        score=min(1.0, max(name_exact, name_overlap, content_overlap, active_document)),
         name_exact=name_exact,
         name_overlap=name_overlap,
+        content_overlap=content_overlap,
         active_document=active_document,
         recency=_recency_factor(candidate.created_at, now=now, decay_days=cfg.recency_decay_days),
     )
+
+
+def _content_hit_fraction(search_text: str, content_probe: Sequence[str]) -> float:
+    """Share of probe tokens found in derived/OCR text; 0 below ``match_content`` gates.
+
+    Sprint E: without this, ``score_top`` stayed 0.0 on topical ``several_content_matches``
+    cards because ranking only looked at filenames. Same structural threshold as identity
+    (``≥2`` hits or one long token) so telemetry does not invent weak near-misses.
+    """
+    if not content_probe or not (search_text or "").strip():
+        return 0.0
+    haystack = _normalize_text(search_text[:_MAX_SEARCH_TEXT_CHARS])
+    if not haystack:
+        return 0.0
+    hit_tokens = [token for token in content_probe if _occurs_as_bounded_token(haystack, token)]
+    hits = len(hit_tokens)
+    if hits == 0:
+        return 0.0
+    long_hit = any(len(token) >= _MIN_SINGLE_CONTENT_TOKEN_CHARS for token in hit_tokens)
+    if not (hits >= 2 or (hits == 1 and long_hit)):
+        return 0.0
+    return hits / float(len(content_probe))
 
 
 def _name_token_overlap(filename: str, *, haystack_words: Sequence[str]) -> float:
@@ -821,6 +979,103 @@ def _resolved(candidate: FileRefCandidate, *, reason: str) -> FileReferenceResol
         candidates=(candidate.filename,),
         reason=reason,
     )
+
+
+#: Closed filler/anaphora class for elliptical deepen — not topic vocabulary.
+#: A new factual ask («сколько стоит лицензия») has ≥3 content tokens and stays ambiguous.
+_ELLIPTICAL_FILLERS: Final[frozenset[str]] = frozenset(
+    {
+        "а",
+        "и",
+        "ну",
+        "да",
+        "ещё",
+        "еще",
+        "же",
+        "то",
+        "это",
+        "про",
+        "о",
+        "об",
+        "по",
+        "пожалуйста",
+        "please",
+        "the",
+        "a",
+        "an",
+        "more",
+        "again",
+    }
+)
+_ELLIPTICAL_MAX_CONTENT_TOKENS: Final = 2
+_ELLIPTICAL_MAX_CHARS: Final = 48
+
+
+def _is_elliptical_active_continue_ask(ask: str) -> bool:
+    """True for short anaphoric deepen/continue — not a self-contained fact question.
+
+    Contract: active_document alone must not decide «сколько стоит лицензия».
+    Alive: «а подробнее» / «продолжай» over sticky active may continue that file.
+    """
+    from palatium_ai.domain.policies.continuity import ContinuityPolicy
+
+    text = " ".join((ask or "").split())
+    if not text or len(text) > _ELLIPTICAL_MAX_CHARS:
+        return False
+    if ContinuityPolicy.is_explicit_continue_ask(text):
+        return True
+    tokens = [tok for tok in _name_words(_normalize_text(text)) if tok]
+    content = [tok for tok in tokens if tok not in _ELLIPTICAL_FILLERS]
+    return 1 <= len(content) <= _ELLIPTICAL_MAX_CONTENT_TOKENS
+
+
+def _resolve_active_document_continue(
+    scoped: Sequence[FileRefCandidate],
+    *,
+    hint_text: str,
+    active_document_id: UUID | None,
+) -> FileReferenceResolution | None:
+    """Resolve elliptical deepen to the sticky active file when no other name is named."""
+    if active_document_id is None or len(scoped) < 2:
+        return None
+    ask = (hint_text or "").strip()
+    if not _is_elliptical_active_continue_ask(ask):
+        return None
+    active = next((item for item in scoped if item.attachment_id == active_document_id), None)
+    if active is None:
+        return None
+    named = FileReferencePolicy.match_names(scoped, hint_text=ask)
+    if named and not all(item.attachment_id == active_document_id for item in named):
+        return None
+    if _names_foreign_document(scoped, hint_text=ask):
+        return None
+    return _resolved(active, reason="active_document_continue")
+
+
+def last_mentioned_attachment_id(
+    candidates: Sequence[FileRefCandidate],
+    user_texts: Sequence[str],
+) -> UUID | None:
+    """Newest user turn that uniquely names one candidate — sticky «last mentioned» file.
+
+    Scans ``user_texts`` newest-first. A turn that names several files or none is skipped.
+    """
+    scoped = list(candidates)
+    if len(scoped) < 2:
+        return scoped[0].attachment_id if len(scoped) == 1 else None
+    for raw in reversed(tuple(user_texts)):
+        ask = (raw or "").strip()
+        if not ask:
+            continue
+        named = FileReferencePolicy.match_names(scoped, hint_text=ask)
+        if len(named) == 1:
+            return named[0].attachment_id
+        by_content = (
+            FileReferencePolicy.match_content(scoped, hint_text=ask) if FileReferencePolicy.ask_engages_file_identity(ask) else []
+        )
+        if len(by_content) == 1:
+            return by_content[0].attachment_id
+    return None
 
 
 def _resolve_explicit_filename(
@@ -1111,6 +1366,87 @@ def _occurs_as_bounded_token(haystack: str, needle: str) -> bool:
     return False
 
 
+def _stem_parts_after_doc_role(words: Sequence[str], *, role_index: int) -> list[str]:
+    """Content tokens immediately after a doc-role introducer (bounded).
+
+    Bare ``файл заявление`` → stem. Attributive ``документ с/про/о X`` (same bridge
+    set as ``ask_is_attributive_document_probe``) is *not* a filename — returning
+    empty refuses inventing ``named_file_absent`` for corpus/EDMS asks
+    (alive 2026-12-03). Name-pointer bridges (``файл с названием X``) still
+    collect the title after the pointer token. Ordinary stops («и», «для») are
+    skipped without marking an attribute NP.
+    """
+    stem_parts: list[str] = []
+    attribute_bridge = False
+    for nxt in words[role_index + 1 :]:
+        if nxt in _NAME_POINTER_TOKENS:
+            if stem_parts:
+                break
+            # Explicit title deixis — not an attribute NP; keep collecting.
+            attribute_bridge = False
+            continue
+        if nxt in _DOC_ROLE_TOKENS:
+            if stem_parts:
+                break
+            continue
+        if nxt in _ATTRIBUTIVE_BRIDGE_TOKENS:
+            if stem_parts:
+                break
+            attribute_bridge = True
+            continue
+        if nxt in _CONTENT_STOP_TOKENS or len(nxt) < _MIN_NAME_MATCH_CHARS:
+            if stem_parts:
+                break
+            if attribute_bridge:
+                # Still inside «документ с …» glue — keep scanning.
+                continue
+            # Role then ordinary glue («файлы а в СЭД») is not a filename stem.
+            return []
+        if attribute_bridge and not stem_parts:
+            return []
+        stem_parts.append(nxt)
+        if len(stem_parts) >= 3:
+            break
+    return stem_parts
+
+
+def _doc_role_introduced_absent_stem(
+    candidates: Sequence[FileRefCandidate],
+    *,
+    hint_text: str,
+) -> str:
+    """Stem after a doc-role («файл заявление») that matches no candidate — else empty.
+
+    Structural: *singular* doc-role introducer + following content token(s). Plural
+    roles («файлы») name the upload set, not a title. When that stem is absent from
+    every candidate filename, the ask named a file the dialog does not hold —
+    sticky active_document must not answer about a different upload (alive).
+    """
+    if not FileReferencePolicy.ask_engages_file_identity(hint_text):
+        return ""
+    words = _name_words(hint_text[:_HINT_SCAN_CHARS])
+    if not words:
+        return ""
+    for index, word in enumerate(words):
+        if word not in _DOC_ROLE_TOKENS and not _token_extends_doc_role(word):
+            continue
+        # Plural doc-role = set deixis, never a missing local title.
+        if word in _PLURAL_DOC_ROLE_TOKENS:
+            continue
+        stem_parts = _stem_parts_after_doc_role(words, role_index=index)
+        if not stem_parts:
+            continue
+        probe = f"файл {' '.join(stem_parts)}"
+        if FileReferencePolicy.match_names(candidates, hint_text=probe):
+            return ""
+        names = {_normalize_name(item.filename) for item in candidates}
+        joined = _normalize_name(" ".join(stem_parts))
+        if any(joined and joined in name for name in names):
+            return ""
+        return " ".join(stem_parts)
+    return ""
+
+
 def _names_foreign_document(candidates: Sequence[FileRefCandidate], *, hint_text: str) -> bool:
     """True when the text names a document the dialog does not hold."""
     return bool(_first_foreign_document_token(candidates, hint_text=hint_text))
@@ -1211,6 +1547,7 @@ __all__ = [
     "FileReferenceStatus",
     "ResolverConfig",
     "ResolverWeights",
+    "last_mentioned_attachment_id",
     "ranking_summary",
     "score_candidates",
 ]

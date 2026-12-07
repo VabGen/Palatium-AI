@@ -361,6 +361,8 @@ def formatter_to_agent_input(
             # Thread fact, not wording: ``opening`` licenses the greeting, ``prior`` says the
             # thread is already open (the meta-leak guard reads the same value back).
             "phatic_opening": task_input.phatic_opening or "",
+            "refers_to_prior": "true" if task_input.refers_to_prior else "false",
+            "raw_user_text": task_input.raw_user_text,
             # Профиль и состояние хода едут раздельными ключами: факт о пользователе — не
             # подсказка памяти, а состояние — не текст документа (I8, SPEC-002 §4).
             "profile_facts_json": json.dumps(
@@ -508,6 +510,12 @@ def researcher_to_agent_input(
                 "revision_feedback": task_input.revision_feedback or "",
                 "dialog_window_json": _dialog_window_json(task_input.dialog_window),
                 "memory_hints_json": json.dumps(list(task_input.memory_hints), ensure_ascii=False),
+                # Continuity expand/shorten/rewrite — must survive AgentInput decode or
+                # ExpandAnswerPolicy repair never runs (formatter surface alone degrades).
+                "transformation": (task_input.transformation or "none").strip() or "none",
+                "refers_to_prior": "true" if task_input.refers_to_prior else "false",
+                # Verbatim ask for expand ranking/gate (rewrite stays on the packet).
+                "raw_user_text": (task_input.raw_user_text or "").strip(),
                 "_task_id": task_input.task_id,
                 "_thread_id": thread_id,
                 "_user_id": user_id,
@@ -662,7 +670,7 @@ def _measured_worker_result(parsed: ResearcherOutput | None) -> WorkerResult | N
 
     if parsed.findings:
         return worker_result_from_claims(
-            ((finding.claim, finding.quote) for finding in parsed.findings),
+            ((finding.claim, finding.quote, finding.kind) for finding in parsed.findings),
             answer=parsed.summary,
             attachment_id=attachment_id,
             source_text=body,

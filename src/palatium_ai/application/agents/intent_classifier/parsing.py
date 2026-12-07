@@ -10,7 +10,9 @@ from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.intent import IntentClassifierOutput, TaskKind, UnderspecificationKind
 from palatium_ai.domain.agents.user_choice_intent import UserChoiceIntentPolicy
 from palatium_ai.domain.llm.json_codec import loads_llm_json
+from palatium_ai.domain.memory.profile_facts import PROFILE_SLOTS
 from palatium_ai.domain.policies.grounding import GroundingPolicy
+from palatium_ai.domain.policies.identity_ask import IdentityAskPolicy
 from palatium_ai.domain.policies.memory_mutation import MemoryMutationPolicy
 from palatium_ai.domain.policies.shape import ShapeRecipePolicy
 from palatium_ai.domain.policies.transform import TransformPolicy
@@ -22,8 +24,14 @@ from palatium_ai.domain.policies.types import (
     AttachmentScope,
     FileReferenceKind,
     GroundingMode,
+    IdentityAskAxisKind,
     MemoryMutationKind,
     TransformationKind,
+)
+
+#: Closed ProfileSlot labels + retired wire aliases (migrated in IdentityAskPolicy).
+_VALID_IDENTITY_ASK_AXES: frozenset[str] = frozenset(
+    {"none", *PROFILE_SLOTS, "name", "location", "name_and_location"},
 )
 
 _VALID_TASK_KINDS: frozenset[str] = frozenset(
@@ -91,6 +99,11 @@ def parse_classifier_output(raw_content: str, *, has_thread_files: bool = False)
             # half: forcing tool_execution there would route the question to a tool.
             task_kind = "tool_execution"
             requires_mcp = True
+    # Axis after final task_kind: a remapped mutation must not keep a location ask.
+    identity_ask_axis = IdentityAskPolicy.coerce_for_task(
+        task_kind=task_kind,
+        identity_ask_axis=_coerce_identity_ask_axis(payload.get("identity_ask_axis")),
+    )
 
     return UserChoiceIntentPolicy.normalize(
         IntentClassifierOutput(
@@ -103,6 +116,7 @@ def parse_classifier_output(raw_content: str, *, has_thread_files: bool = False)
             grounding_reason=grounding_reason,
             transformation=transformation,
             file_reference=file_reference,
+            identity_ask_axis=identity_ask_axis,
             attachment_scope=attachment_scope,
             attachment_kind=attachment_kind,
             attachment_focus=attachment_focus,
@@ -115,6 +129,16 @@ def parse_classifier_output(raw_content: str, *, has_thread_files: bool = False)
             reasoning=str(payload.get("reasoning", "No reasoning provided")),
         ),
     )
+
+
+def _coerce_identity_ask_axis(value: object) -> IdentityAskAxisKind:
+    if not isinstance(value, str):
+        return "none"
+    raw = value.strip()
+    if raw not in _VALID_IDENTITY_ASK_AXES:
+        return "none"
+    # Migrate legacy aliases before the domain model sees them (checkpoints/logs).
+    return IdentityAskPolicy.normalize(raw)
 
 
 def _coerce_memory_mutation(payload: dict[str, object]) -> tuple[MemoryMutationKind, str, str]:

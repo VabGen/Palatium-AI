@@ -8,6 +8,8 @@ Feature flag lives in ObservabilityConfig; callers pass ``enabled``.
 
 from __future__ import annotations
 
+import re
+
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -27,6 +29,8 @@ class GroundingEmptyDecision(BaseModel):
 
 
 _CLARIFY_QUERY_MAX = 120
+#: Machine chrome Continuity keeps in the effective ask for routing — never echo it.
+_SELECTED_OPTION_RE = re.compile(r"\[selected_option\s+[^\]]*\]", re.IGNORECASE)
 
 
 class GroundingPolicy:
@@ -62,11 +66,17 @@ class GroundingPolicy:
         *,
         enabled: bool,
         grounding: GroundingMode | str | None,
+        task_kind: str | None = None,
     ) -> GroundingEmptyDecision:
         """Empty search_knowledge outcome when Adaptive Grounding is on/off."""
         if not enabled:
             return GroundingEmptyDecision(action="stub", reason="adaptive_grounding_off")
         mode = cls.coerce_mode(grounding)
+        kind = (task_kind or "").strip()
+        # Knowledge ask with zero hits must not degrade into LLM small-talk (format_only
+        # chatter). Honest clarify names the miss; social remains free to degrade.
+        if kind in {"knowledge_request", "tool_execution"}:
+            return GroundingEmptyDecision(action="clarify", reason="grounding_knowledge_empty")
         if mode == "required":
             return GroundingEmptyDecision(action="clarify", reason="grounding_required_empty")
         if mode == "none":
@@ -75,9 +85,23 @@ class GroundingPolicy:
         return GroundingEmptyDecision(action="degrade_reason", reason="grounding_optional_empty")
 
     @classmethod
+    def display_query(cls, user_text: str | None) -> str:
+        """User-visible ask for clarify copy — strip HITL machine chrome (I4 / I7).
+
+        Continuity may keep ``[selected_option action_id=…]`` in the effective ask for
+        routing; echoing that chrome into grounding refusals looks like a stack dump
+        and confuses the next turn (alive 2026-12-03).
+        """
+        raw = " ".join((user_text or "").split())
+        if not raw:
+            return ""
+        cleaned = _SELECTED_OPTION_RE.sub(" ", raw)
+        return " ".join(cleaned.split())
+
+    @classmethod
     def required_empty_clarification(cls, user_text: str | None) -> str:
         """Query-aware clarification when required grounding has no retrieval hits."""
-        snippet = " ".join((user_text or "").split())
+        snippet = cls.display_query(user_text)
         if len(snippet) > _CLARIFY_QUERY_MAX:
             snippet = f"{snippet[: _CLARIFY_QUERY_MAX - 1]}…"
         if snippet:
@@ -101,7 +125,7 @@ class GroundingPolicy:
         search *ran* is not evidence about the user (I7), and a count would describe the
         size of their corpus in an answer body.
         """
-        snippet = " ".join((user_text or "").split())
+        snippet = cls.display_query(user_text)
         if len(snippet) > _CLARIFY_QUERY_MAX:
             snippet = f"{snippet[: _CLARIFY_QUERY_MAX - 1]}…"
         if snippet:

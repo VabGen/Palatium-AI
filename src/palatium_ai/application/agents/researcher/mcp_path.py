@@ -21,6 +21,7 @@ from palatium_ai.application.agents.researcher.config import (
     researcher_llm_config,
     researcher_tool_output_budget,
 )
+from palatium_ai.application.agents.researcher.expand_repair import can_afford_expand_repair
 from palatium_ai.application.agents.researcher.outcomes import failure_output, soft_empty_output
 from palatium_ai.application.agents.researcher.parsing import (
     approval_granted,
@@ -35,12 +36,15 @@ from palatium_ai.application.agents.researcher.parsing import (
 )
 from palatium_ai.application.agents.researcher.prompts import (
     RESEARCHER_CHUNK_MAP_PROMPT,
+    RESEARCHER_EDMS_SYSTEM_NOTE,
     RESEARCHER_SYSTEM_PROMPT,
 )
 from palatium_ai.application.agents.researcher.schema import ResearcherSynthesisWire
 from palatium_ai.application.services.evidence_measure import (
     EVIDENCE_MAX_FINDINGS,
     findings_from_answer,
+    mint_absent_gap_finding,
+    worker_result_from_multi_sources,
     worker_result_from_sources,
 )
 from palatium_ai.application.services.tool_argument_builder import (
@@ -57,7 +61,7 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.hop_timings import get_hop_collector
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.contracts import AgentContext
-from palatium_ai.domain.agents.evidence import Finding
+from palatium_ai.domain.agents.evidence import Finding, WorkerResult
 from palatium_ai.domain.agents.messages import AgentOutput
 from palatium_ai.domain.agents.researcher import (
     ATTACHMENT_REFERENCE_UNRESOLVED,
@@ -87,6 +91,10 @@ from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, Pro
 from palatium_ai.domain.policies.researcher_observation import ResearcherObservationPolicy
 from palatium_ai.domain.policies.retrieval import RetrievalPolicy
 from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
+from palatium_ai.domain.policies.value_grounding import (
+    DEFAULT_REQUISITE_FIELDS,
+    ValueGroundingPolicy,
+)
 
 if TYPE_CHECKING:
     from palatium_ai.application.services.attachment_reference_resolver import (
@@ -107,6 +115,10 @@ _PLURAL_READ_SCOPE = "all"
 #: Ceiling on files read in one turn: the evidence still has to fit one prompt, and an
 #: unbounded loop over a long-lived dialog is a latency/cost amplifier (050, 065).
 _MAX_PLURAL_READ_FILES = 4
+#: Floor per file so N-way divide of 12k does not starve every body (P2 living).
+_MIN_PLURAL_PER_FILE_CHARS = 4_000
+#: Shared pool for plural compare (above singular floor so 2–3 files stay readable).
+_PLURAL_READ_POOL_CHARS = 24_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,8 +165,8 @@ async def _plural_read_ids(
         all_requested=True,
         turn_id=task_input.task_id,
     )
-    ids = resolution.attachment_ids[:_MAX_PLURAL_READ_FILES]
-    if len(ids) < 2:
+    total = len(resolution.attachment_ids)
+    if total < 2:
         if resolution.status != "resolved":
             logger.info(
                 "researcher.plural_read_unresolved",
@@ -163,14 +175,16 @@ async def _plural_read_ids(
                 task_id=task_input.task_id,
             )
         return None
-    if len(resolution.attachment_ids) > len(ids):
-        # Silent truncation would answer about "all files" while skipping some (040).
+    if total > _MAX_PLURAL_READ_FILES:
+        # Honest refuse — never silently drop files from an «all» compare (040 / alive).
         logger.warning(
-            "researcher.plural_read_capped",
-            resolved_count=len(resolution.attachment_ids),
-            read_count=len(ids),
+            "researcher.plural_read_over_budget",
+            resolved_count=total,
+            budget=_MAX_PLURAL_READ_FILES,
             task_id=task_input.task_id,
         )
+        return ()
+    ids = resolution.attachment_ids
     logger.info(
         "researcher.plural_read_resolved",
         reason=resolution.reason,
@@ -178,6 +192,40 @@ async def _plural_read_ids(
         task_id=task_input.task_id,
     )
     return ids
+
+
+def _plural_per_file_chars(file_count: int, *, expand: bool = False) -> int:
+    """Per-file max_chars for plural MinIO reads (pool + floor, optional hop expand)."""
+    n = max(1, file_count)
+    pool = _PLURAL_READ_POOL_CHARS * 2 if expand else _PLURAL_READ_POOL_CHARS
+    divided = max(1, pool // n)
+    floor = _MIN_PLURAL_PER_FILE_CHARS
+    # Cap each slice so N×floor cannot silently blow the synthesis contract.
+    return min(max(divided, floor), READ_ATTACHMENT_OUTPUT_MAX_CHARS * 2 if expand else READ_ATTACHMENT_OUTPUT_MAX_CHARS)
+
+
+def _plural_read_over_budget_output(task_uuid: UUID) -> AgentOutput:
+    """User-facing refuse when scope=all exceeds the per-turn attachment budget."""
+    summary = (
+        f"В диалоге слишком много файлов для одного сравнения за ход "
+        f"(лимит {_MAX_PLURAL_READ_FILES}). Уточните, какие именно файлы сравнить "
+        f"(назовите имена или отметьте на карточке), — иначе часть файлов была бы "
+        f"молча пропущена."
+    )
+    return AgentOutput(
+        task_id=task_uuid,
+        status="partial",
+        confidence=0.0,
+        output=ResearcherOutput(
+            summary=summary,
+            confidence=0.0,
+            sources_used=(),
+            grounding_satisfied=False,
+            grounding_degraded=True,
+            cannot_answer_without_source=True,
+        ),
+        error_message="plural_read_over_budget",
+    )
 
 
 async def _execute_plural_read(
@@ -193,17 +241,26 @@ async def _execute_plural_read(
     allow_unpinned: bool = False,
     image_parts: tuple[ImagePart, ...] = (),
     document_parts: tuple[DocumentPart, ...] = (),
+    expand_budget: bool = False,
 ) -> AgentOutput:
     """Read N thread files, then synthesize once over the merged fences.
 
-    The per-file character budget is one document budget *divided* among the files:
-    the synthesis prompt contracts exactly one attachment payload (065), so N full
-    documents would silently truncate the last one. Each read reports ``truncated``
-    itself, which keeps the loss visible to the model instead of silent.
+    The per-file character budget is a shared plural pool with a floor so N-way
+    divide of the singular 12k cap does not starve every body (P2). Each read
+    reports ``truncated`` itself, which keeps the loss visible to the model.
+
+    Measurement keeps ``(attachment_id, body)`` per file so I1/I3 can attribute
+    quotes correctly (P0 compare — never drop ids into unmeasured prose).
     """
+    from palatium_ai.application.agents.researcher.parsing import (
+        parse_read_attachment_output,
+        unwrap_read_attachment_text,
+    )
+
     user_id = (context.user_id or "").strip()
-    per_file_chars = max(1, READ_ATTACHMENT_OUTPUT_MAX_CHARS // len(attachment_ids))
+    per_file_chars = _plural_per_file_chars(len(attachment_ids), expand=expand_budget)
     outcomes: list[MCPToolCallOutcome] = []
+    sources: list[tuple[UUID, str]] = []
     for attachment_id in attachment_ids:
         outcome_or_failure = await invoke_mcp_tool(
             deps,
@@ -230,18 +287,203 @@ async def _execute_plural_read(
             agent_metrics.record_error(deps.agent_role, "plural_read_file_failed")
             continue
         outcomes.append(outcome_or_failure)
+        raw = mcp_joined_text(outcome_or_failure)
+        body = unwrap_read_attachment_text(raw)
+        # Prefer envelope id when present; fall back to the requested id.
+        parsed = parse_read_attachment_output(raw)
+        resolved_id = attachment_id
+        if parsed is not None:
+            try:
+                resolved_id = UUID(parsed.attachment_id)
+            except ValueError:
+                resolved_id = attachment_id
+        sources.append((resolved_id, body))
     if not outcomes:
         return failure_output(task_uuid, summary=None, error=MCP_TOOL_ERROR)
     merged = merge_attachment_read_outcomes(tuple(outcomes))
+    # Unwrap to plain fences for synthesis (same as singular path).
+    merged_text = unwrap_read_attachment_text(mcp_joined_text(merged))
+    if not merged_text.strip():
+        merged_text = "\n\n".join(text for _aid, text in sources if text.strip())
+    outcome = MCPToolCallOutcome(content=[{"type": "text", "text": merged_text}])
+    return await synthesize_mcp_output(
+        deps,
+        task_input,
+        outcome,
+        server_name=server_name,
+        tool_name=tool_name,
+        source=f"mcp:{server_name}.{tool_name}",
+        task_uuid=task_uuid,
+        image_parts=image_parts,
+        document_parts=document_parts,
+        attachment_id=None,
+        attachment_sources=tuple(sources),
+    )
+
+
+def _max_tool_hops_for(task_input: ResearcherInput) -> int:
+    """Per-intent observation ceiling from ``policy.yaml`` (P3 default 4)."""
+    from typing import get_args
+
+    from palatium_ai.application.orchestration.policy import turn_policy
+    from palatium_ai.domain.policies.types import TaskKind
+
+    kind = str(task_input.context_packet.task_kind or "knowledge_request")
+    allowed = set(get_args(TaskKind))
+    resolved: TaskKind = kind if kind in allowed else "knowledge_request"  # type: ignore[assignment]
+    try:
+        row = turn_policy(resolved)
+    except Exception:  # noqa: BLE001 — fail closed to default ceiling
+        return ResearcherObservationPolicy.max_tool_hops
+    return int(row.max_tool_hops)
+
+
+async def _maybe_edms_hydrate_after_search(
+    deps: McpPathDeps,
+    task_input: ResearcherInput,
+    context: AgentContext,
+    task_uuid: UUID,
+    *,
+    server_name: str,
+    tool_name: str,
+    raw_probe: str,
+    image_parts: tuple[ImagePart, ...] = (),
+    document_parts: tuple[DocumentPart, ...] = (),
+) -> AgentOutput | None:
+    """Hydrate a single search hit via get_* when the playbook requires it."""
+    if server_name not in {"edms", "edms_stub"}:
+        return None
+    hydrate = ResearcherObservationPolicy.edms_hydrate_target(
+        prior_tool=tool_name,
+        tool_result=raw_probe,
+        completed_hops=1,
+        max_tool_hops=_max_tool_hops_for(task_input),
+        user_text=task_input.context_packet.user_text,
+    )
+    if hydrate is None:
+        return None
+    next_tool, hydrate_args = hydrate
+    return await _edms_hydrate_hop(
+        deps,
+        task_input,
+        context,
+        task_uuid,
+        server_name=server_name,
+        next_tool=next_tool,
+        arguments=hydrate_args,
+        prior_tool=(server_name, tool_name),
+        image_parts=image_parts,
+        document_parts=document_parts,
+    )
+
+
+async def _maybe_observation_second_hop(
+    deps: McpPathDeps,
+    task_input: ResearcherInput,
+    context: AgentContext,
+    task_uuid: UUID,
+    *,
+    first: AgentOutput,
+    server_name: str,
+    tool_name: str,
+    raw_probe: str,
+    image_parts: tuple[ImagePart, ...] = (),
+    document_parts: tuple[DocumentPart, ...] = (),
+) -> AgentOutput:
+    """Truncated fence re-read or empty-knowledge → attachment world fallback."""
+    hop_ceiling = _max_tool_hops_for(task_input)
+    needs_reread = ResearcherObservationPolicy.needs_tool_reread(
+        attached_files=task_input.context_packet.untrusted_context,
+        tool_result=raw_probe,
+        completed_hops=1,
+        max_tool_hops=hop_ceiling,
+    )
+    needs_world_fallback = ResearcherObservationPolicy.should_attachment_world_fallback(
+        answer_source=task_input.context_packet.answer_source,
+        prior_tool=tool_name,
+        empty_mcp=first.error_message in {MCP_EMPTY_RESULT, MCP_EMPTY_CORPUS_RESULT},
+        completed_hops=1,
+        max_tool_hops=hop_ceiling,
+    )
+    if not needs_reread and not needs_world_fallback:
+        return first
+    if needs_world_fallback:
+        logger.info(
+            "researcher.attachment_world_fallback",
+            task_id=str(task_uuid),
+            prior_tool=f"{server_name}.{tool_name}",
+            answer_source=task_input.context_packet.answer_source,
+        )
+    second = await _observation_reread_hop(
+        deps,
+        task_input,
+        context,
+        task_uuid,
+        prior_tool=(server_name, tool_name),
+        image_parts=image_parts,
+        document_parts=document_parts,
+    )
+    return second if second is not None else first
+
+
+async def _edms_hydrate_hop(
+    deps: McpPathDeps,
+    task_input: ResearcherInput,
+    context: AgentContext,
+    task_uuid: UUID,
+    *,
+    server_name: str,
+    next_tool: str,
+    arguments: dict[str, str],
+    prior_tool: tuple[str, str],
+    image_parts: tuple[ImagePart, ...] = (),
+    document_parts: tuple[DocumentPart, ...] = (),
+) -> AgentOutput | None:
+    """Second hop: get_employee / get_document after a single search hit (playbook)."""
+    mcp_registry = deps.mcp_registry
+    descriptor = await fetch_mcp_descriptor(deps, mcp_registry, server_name, next_tool, task_input.task_id)
+    if descriptor is None:
+        return None
+    approval_failure = ensure_mcp_hitl_approval(
+        deps,
+        task_input,
+        server_name,
+        next_tool,
+        descriptor,
+        arguments,
+        task_uuid,
+    )
+    if approval_failure is not None:
+        return None
+    outcome_or_failure = await invoke_mcp_tool(
+        deps,
+        task_input,
+        context,
+        server_name,
+        next_tool,
+        arguments,
+        mcp_registry,
+        task_uuid,
+        allow_unpinned=resolve_platform_pin(descriptor, server_name=server_name) is None,
+    )
+    if isinstance(outcome_or_failure, AgentOutput):
+        return None
+    logger.info(
+        "researcher.edms_hydrate_hop",
+        task_id=str(task_uuid),
+        prior_tool=f"{prior_tool[0]}.{prior_tool[1]}",
+        next_tool=f"{server_name}.{next_tool}",
+    )
     return await mcp_outcome_to_output(
         deps,
         task_input,
-        merged,
+        outcome_or_failure,
         server_name,
-        tool_name,
+        next_tool,
         task_uuid,
         image_parts=image_parts,
         document_parts=document_parts,
+        clear_attached_files=True,
     )
 
 
@@ -259,11 +501,36 @@ async def _observation_reread_hop(
 
     Tool-result clearing: only the second hop body is synthesized — the first truncated
     payload is dropped (Anthropic tool-result clearing pattern).
+
+    P2: when Continuity asked for every thread file, the repair hop must re-read the
+    whole set with an expanded plural pool — not a singular ``attachment_id`` slice.
     """
     mcp_registry = deps.mcp_registry
     descriptor = await fetch_mcp_descriptor(deps, mcp_registry, _PLATFORM_SERVER, _READ_ATTACHMENT_TOOL, task_input.task_id)
     if descriptor is None:
         return None
+    plural_ids = await _plural_read_ids(deps, task_input, context)
+    if plural_ids is not None and len(plural_ids) >= 2:
+        logger.info(
+            "researcher.observation_reread_hop_plural",
+            task_id=str(task_uuid),
+            prior_tool=f"{prior_tool[0]}.{prior_tool[1]}",
+            file_count=len(plural_ids),
+        )
+        return await _execute_plural_read(
+            deps,
+            task_input,
+            context,
+            _PLATFORM_SERVER,
+            _READ_ATTACHMENT_TOOL,
+            plural_ids,
+            mcp_registry,
+            task_uuid,
+            allow_unpinned=resolve_platform_pin(descriptor, server_name=_PLATFORM_SERVER) is None,
+            image_parts=image_parts,
+            document_parts=document_parts,
+            expand_budget=True,
+        )
     args_or_failure = await _build_file_reread_arguments(deps, task_input, context, _READ_ATTACHMENT_TOOL, task_uuid)
     if isinstance(args_or_failure, AgentOutput):
         return None
@@ -429,6 +696,42 @@ def _hop_blocks_last_resort(tool_name: str, *, agent_role: str) -> bool:
     return True
 
 
+async def _maybe_plural_read_path(
+    deps: McpPathDeps,
+    task_input: ResearcherInput,
+    context: AgentContext,
+    server_name: str,
+    tool_name: str,
+    descriptor: MCPToolDescriptor,
+    mcp_registry: MCPRegistryPort,
+    task_uuid: UUID,
+    *,
+    image_parts: tuple[ImagePart, ...],
+    document_parts: tuple[DocumentPart, ...],
+) -> AgentOutput | None:
+    """Explicit scope=all → one read per file (or honest over-budget refuse)."""
+    if (server_name, tool_name) != (_PLATFORM_SERVER, _READ_ATTACHMENT_TOOL):
+        return None
+    plural_ids = await _plural_read_ids(deps, task_input, context)
+    if plural_ids is None:
+        return None
+    if len(plural_ids) == 0:
+        return _plural_read_over_budget_output(task_uuid)
+    return await _execute_plural_read(
+        deps,
+        task_input,
+        context,
+        server_name,
+        tool_name,
+        plural_ids,
+        mcp_registry,
+        task_uuid,
+        allow_unpinned=resolve_platform_pin(descriptor, server_name=server_name) is None,
+        image_parts=image_parts,
+        document_parts=document_parts,
+    )
+
+
 async def execute_mcp_capability(
     deps: McpPathDeps,
     task_input: object,
@@ -461,26 +764,20 @@ async def execute_mcp_capability(
     if descriptor is None:
         return None
 
-    # Explicit "every file of this dialog" ask → one read per file, one synthesis over
-    # the combined evidence. Resolved here, not by the model: plurality is Intent's
-    # axis, identity stays a policy decision (055, 070).
-    plural_ids: tuple[UUID, ...] | None = None
-    if (server_name, tool_name) == (_PLATFORM_SERVER, _READ_ATTACHMENT_TOOL):
-        plural_ids = await _plural_read_ids(deps, task_input, context)
-    if plural_ids is not None:
-        return await _execute_plural_read(
-            deps,
-            task_input,
-            context,
-            server_name,
-            tool_name,
-            plural_ids,
-            mcp_registry,
-            task_uuid,
-            allow_unpinned=resolve_platform_pin(descriptor, server_name=server_name) is None,
-            image_parts=image_parts,
-            document_parts=document_parts,
-        )
+    plural_out = await _maybe_plural_read_path(
+        deps,
+        task_input,
+        context,
+        server_name,
+        tool_name,
+        descriptor,
+        mcp_registry,
+        task_uuid,
+        image_parts=image_parts,
+        document_parts=document_parts,
+    )
+    if plural_out is not None:
+        return plural_out
 
     args_or_failure = await build_mcp_tool_arguments(deps, task_input, context, server_name, tool_name, descriptor, task_uuid)
     if isinstance(args_or_failure, AgentOutput):
@@ -505,6 +802,22 @@ async def execute_mcp_capability(
     if isinstance(outcome_or_failure, AgentOutput):
         return outcome_or_failure
 
+    # Bounded observation loop (policy.yaml max_tool_hops, default 4): EDMS hydrate / reread.
+    raw_probe = mcp_joined_text(outcome_or_failure)
+    hydrated = await _maybe_edms_hydrate_after_search(
+        deps,
+        task_input,
+        context,
+        task_uuid,
+        server_name=server_name,
+        tool_name=tool_name,
+        raw_probe=raw_probe,
+        image_parts=image_parts,
+        document_parts=document_parts,
+    )
+    if hydrated is not None:
+        return hydrated
+
     first = await mcp_outcome_to_output(
         deps,
         task_input,
@@ -515,24 +828,18 @@ async def execute_mcp_capability(
         image_parts=image_parts,
         document_parts=document_parts,
     )
-    # Bounded observation loop (max 2 hops): truncated fence/tool body → JIT re-read.
-    raw_probe = mcp_joined_text(outcome_or_failure)
-    if not ResearcherObservationPolicy.needs_tool_reread(
-        attached_files=task_input.context_packet.untrusted_context,
-        tool_result=raw_probe,
-        completed_hops=1,
-    ):
-        return first
-    second = await _observation_reread_hop(
+    return await _maybe_observation_second_hop(
         deps,
         task_input,
         context,
         task_uuid,
-        prior_tool=(server_name, tool_name),
+        first=first,
+        server_name=server_name,
+        tool_name=tool_name,
+        raw_probe=raw_probe,
         image_parts=image_parts,
         document_parts=document_parts,
     )
-    return second if second is not None else first
 
 
 async def resolve_mcp_tool_binding(
@@ -674,6 +981,13 @@ def ensure_mcp_hitl_approval(
             }
         )
         if approval_granted(decision):
+            from palatium_ai.domain.mcp.hitl_idempotency import inject_hitl_idempotency_key
+
+            inject_hitl_idempotency_key(
+                arguments,
+                resume=decision,
+                input_schema=descriptor.input_schema,
+            )
             return None
         return failure_output(
             task_uuid,
@@ -850,6 +1164,7 @@ async def mcp_outcome_to_output(
                 task_uuid=task_uuid,
                 confidence_threshold=deps.config.confidence_threshold,
                 attachment_id=read_attachment_id,
+                user_text=task_input.raw_user_text or task_input.context_packet.user_text,
             )
         outcome = MCPToolCallOutcome(content=[{"type": "text", "text": body}])
     if _verbatim_requested(task_input):
@@ -858,6 +1173,7 @@ async def mcp_outcome_to_output(
             source=source,
             task_uuid=task_uuid,
             confidence_threshold=deps.config.confidence_threshold,
+            user_text=task_input.raw_user_text or task_input.context_packet.user_text,
         )
     return await synthesize_mcp_output(
         deps,
@@ -874,7 +1190,7 @@ async def mcp_outcome_to_output(
     )
 
 
-async def synthesize_mcp_output(
+async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share one synthesis seam
     deps: McpPathDeps,
     task_input: ResearcherInput,
     outcome: MCPToolCallOutcome,
@@ -887,14 +1203,20 @@ async def synthesize_mcp_output(
     document_parts: tuple[DocumentPart, ...] = (),
     clear_attached_files: bool = False,
     attachment_id: UUID | None = None,
+    attachment_sources: tuple[tuple[UUID, str], ...] = (),
 ) -> AgentOutput:
     """Second agent-loop step: the tool body stays in the prompt, the model writes summary.
 
     ``attachment_id`` is reader metadata lifted from the ``read_attachment`` envelope before it was
     merged into a fence. Without it the answer's ``findings`` could not be checked against the file
     (I1/I3) — and with it the check is arithmetic, not trust.
+
+    ``attachment_sources`` is the plural-compare SoT: one ``(id, body)`` per successful read.
+    When set, measurement attributes quotes per file instead of leaving the turn unmeasured.
     """
     body = mcp_joined_text(outcome)
+    if attachment_sources and not body.strip():
+        body = "\n\n".join(text for _aid, text in attachment_sources if text.strip())
     budget_chars = researcher_tool_output_budget(
         server_name=server_name,
         tool_name=tool_name,
@@ -916,6 +1238,7 @@ async def synthesize_mcp_output(
         source=source,
         task_uuid=task_uuid,
         attachment_id=attachment_id,
+        attachment_sources=attachment_sources,
     )
     notes = map_evidence.notes if map_evidence is not None else None
     evidence_excerpt = (notes or fenced)[:EVIDENCE_EXCERPT_MAX_CHARS]
@@ -947,31 +1270,122 @@ async def synthesize_mcp_output(
         logger.exception("researcher MCP synthesis failed", task_id=str(task_uuid))
         agent_metrics.record_error(deps.agent_role, "llm_stage_failure")
         return failure_output(task_uuid, summary=None, error="LLM stage failed in researcher agent")
-    sources = output.sources_used or (source,)
+    sources_used = output.sources_used or (source,)
+    verified = map_evidence.findings if map_evidence is not None else ()
+    covered_chunk_ids = map_evidence.covered_chunk_ids if map_evidence is not None else ()
+    user_ask = task_input.raw_user_text or task_input.context_packet.user_text
+    measured = _measure_synthesis(
+        answer=output.summary,
+        body=body,
+        attachment_id=attachment_id,
+        attachment_sources=attachment_sources,
+        verified=verified,
+        claims=tuple((finding.claim, finding.quote, finding.kind) for finding in output.findings),
+        user_text=user_ask,
+        chunks_inspected=len(covered_chunk_ids) or None,
+    )
+    # P4: unread-chunk field search when requisite subgoals still lack findings.
+    if measured is not None and body.strip():
+        unread_pass = await _unread_field_search_pass(
+            deps,
+            task_input,
+            body=body,
+            budget_chars=budget_chars,
+            source=source,
+            task_uuid=task_uuid,
+            attachment_id=attachment_id,
+            attachment_sources=attachment_sources,
+            measured=measured,
+            covered_chunk_ids=covered_chunk_ids,
+            user_ask=user_ask,
+        )
+        if unread_pass is not None:
+            measured, extra_covered, extra_findings = unread_pass
+            covered_chunk_ids = tuple(dict.fromkeys((*covered_chunk_ids, *extra_covered)))
+            sources_used = (*sources_used, *(f"chunk_search:{cid}" for cid in extra_covered[:4]))
+            _ = extra_findings
+            logger.info(
+                "researcher.unread_field_search",
+                task_id=str(task_uuid),
+                covered=len(covered_chunk_ids),
+                findings=len(measured.findings) if measured is not None else 0,
+            )
+    # P0 living: paraphrase-only compare over a real body → one extractive repair pass
+    # that mints verbatim map findings, then reduce again (new evidence, not Critic rewrite).
+    if (
+        measured is not None
+        and ResearcherObservationPolicy.should_evidence_repair(
+            measured_status=measured.status,
+            has_source_body=bool(body.strip()),
+            completed_synthesis_passes=1,
+        )
+        and can_afford_expand_repair()
+    ):
+        repaired = await _evidence_repair_synthesis(
+            deps,
+            task_input,
+            body=body,
+            budget_chars=budget_chars,
+            source=source,
+            task_uuid=task_uuid,
+            attachment_id=attachment_id,
+            attachment_sources=attachment_sources,
+            image_parts=image_parts,
+            document_parts=document_parts,
+            clear_attached_files=clear_attached_files,
+            llm_config=llm_config,
+            fenced=fenced,
+        )
+        if repaired is not None:
+            output, measured, evidence_excerpt = repaired
+            sources_used = output.sources_used or sources_used
+            logger.info(
+                "researcher.evidence_repair_applied",
+                task_id=str(task_uuid),
+                findings=len(measured.findings) if measured is not None else 0,
+            )
+    # P4 N5/N9: after hops, mint honest gap finding instead of empty → FTL dump.
+    if (
+        measured is not None
+        and not measured.findings
+        and body.strip()
+        and ValueGroundingPolicy.classify_ask(user_ask) != "quote_required"
+        and attachment_id is not None
+    ):
+        gap = mint_absent_gap_finding(attachment_id=attachment_id, source_text=body, user_text=user_ask)
+        if gap is not None:
+            measured = _measure_synthesis(
+                answer=gap.claim,
+                body=body,
+                attachment_id=attachment_id,
+                attachment_sources=attachment_sources,
+                verified=(gap,),
+                claims=(),
+                user_text=user_ask,
+                chunks_inspected=len(covered_chunk_ids) or None,
+            )
+            if measured is not None and measured.findings:
+                output = ResearcherOutput(
+                    summary=gap.claim,
+                    confidence=max(float(output.confidence or 0.0), 0.7),
+                    sources_used=sources_used,
+                    findings=(),
+                    grounding_satisfied=True,
+                    evidence_excerpt=evidence_excerpt,
+                    evidence_attachment_id=attachment_id,
+                    measured=measured,
+                )
     output = ResearcherOutput(
         summary=output.summary,
         confidence=output.confidence,
-        sources_used=sources,
+        sources_used=sources_used,
         findings=output.findings,
         grounding_satisfied=True,
         grounding_degraded=False,
         cannot_answer_without_source=False,
         evidence_excerpt=evidence_excerpt,
         evidence_attachment_id=attachment_id,
-        # Measured here and not in the bridge: ``body`` is the whole attachment text, while the
-        # excerpt handed downstream is bounded (or, when chunked, replaced by notes). Checking a
-        # quote against a paraphrase of the document would make I3 decorative.
-        measured=(
-            worker_result_from_sources(
-                answer=output.summary,
-                attachment_id=attachment_id,
-                source_text=body,
-                verified=(map_evidence.findings if map_evidence is not None else ()),
-                claims=((finding.claim, finding.quote) for finding in output.findings),
-            )
-            if attachment_id is not None and body.strip()
-            else None
-        ),
+        measured=measured,
     )
     agent_metrics.record_grounding_satisfied()
     status: Literal["success", "failure", "partial"] = (
@@ -983,6 +1397,153 @@ async def synthesize_mcp_output(
         confidence=output.confidence,
         output=output,
     )
+
+
+def _measure_synthesis(
+    *,
+    answer: str,
+    body: str,
+    attachment_id: UUID | None,
+    attachment_sources: tuple[tuple[UUID, str], ...],
+    verified: tuple[Finding, ...],
+    claims: tuple[tuple[str, str, str], ...],
+    user_text: str = "",
+    chunks_inspected: int | None = None,
+    expected_fields: tuple[str, ...] | None = None,
+) -> WorkerResult | None:
+    """Build measured WorkerResult for singular or plural attachment sources."""
+    fields = expected_fields
+    if fields is None and ValueGroundingPolicy.classify_ask(user_text) == "factual_fields":
+        fields = DEFAULT_REQUISITE_FIELDS
+    if attachment_sources:
+        return worker_result_from_multi_sources(
+            answer=answer,
+            sources=attachment_sources,
+            verified=verified,
+            claims=claims,
+            user_text=user_text,
+            expected_fields=fields,
+            chunks_inspected=chunks_inspected,
+        )
+    if attachment_id is not None and body.strip():
+        return worker_result_from_sources(
+            answer=answer,
+            attachment_id=attachment_id,
+            source_text=body,
+            verified=verified,
+            claims=claims,
+            user_text=user_text,
+            expected_fields=fields,
+            chunks_inspected=chunks_inspected,
+        )
+    return None
+
+
+async def _evidence_repair_synthesis(
+    deps: McpPathDeps,
+    task_input: ResearcherInput,
+    *,
+    body: str,
+    budget_chars: int,
+    source: str,
+    task_uuid: UUID,
+    attachment_id: UUID | None,
+    attachment_sources: tuple[tuple[UUID, str], ...],
+    image_parts: tuple[ImagePart, ...],
+    document_parts: tuple[DocumentPart, ...],
+    clear_attached_files: bool,
+    llm_config: object,
+    fenced: str,
+) -> tuple[ResearcherOutput, WorkerResult, str] | None:
+    """Force extractive map notes, then one reduce — acquires quotes for I3 (P0)."""
+    map_evidence = await _map_evidence_notes(
+        deps,
+        task_input,
+        body,
+        budget_chars=budget_chars,
+        source=source,
+        task_uuid=task_uuid,
+        attachment_id=attachment_id,
+        attachment_sources=attachment_sources,
+        force=True,
+    )
+    if map_evidence is None or not map_evidence.findings:
+        logger.info("researcher.evidence_repair_no_map_findings", task_id=str(task_uuid))
+        return None
+    notes = map_evidence.notes
+    evidence_excerpt = (notes or fenced)[:EVIDENCE_EXCERPT_MAX_CHARS]
+    tool_result = wrap_untrusted_tool_output(notes, source=f"{source}:notes:repair")
+    try:
+        completion = await deps.harness.call_llm(
+            llm_config,  # type: ignore[arg-type]
+            _synthesis_messages(
+                task_input,
+                tool_result=tool_result,
+                source=source,
+                image_parts=image_parts,
+                document_parts=document_parts,
+                clear_attached_files=clear_attached_files,
+            ),
+            response_format="json_schema",
+            response_model=ResearcherSynthesisWire,
+            max_tokens=researcher_completion_budget(task_input.context_packet.candidate_capabilities),
+        )
+        output = parse_researcher_output(completion.content)
+    except BudgetExhaustedError:
+        raise
+    except Exception:
+        logger.warning("researcher.evidence_repair_llm_failed", task_id=str(task_uuid), exc_info=True)
+        return None
+    repair_ask = task_input.raw_user_text or task_input.context_packet.user_text
+    measured = _measure_synthesis(
+        answer=output.summary,
+        body=body,
+        attachment_id=attachment_id,
+        attachment_sources=attachment_sources,
+        verified=map_evidence.findings,
+        claims=tuple((finding.claim, finding.quote, finding.kind) for finding in output.findings),
+        user_text=repair_ask,
+        chunks_inspected=len(map_evidence.covered_chunk_ids) or None,
+    )
+    if measured is None or measured.status == "no_evidence":
+        # Map minted verified findings — answer from those claims alone (extractive).
+        if map_evidence.findings:
+            summary_lines = [f.claim for f in map_evidence.findings[:EVIDENCE_MAX_FINDINGS]]
+            summary = "\n".join(summary_lines) if summary_lines else output.summary
+            measured = _measure_synthesis(
+                answer=summary,
+                body=body,
+                attachment_id=attachment_id,
+                attachment_sources=attachment_sources,
+                verified=map_evidence.findings,
+                claims=(),
+                user_text=repair_ask,
+                chunks_inspected=len(map_evidence.covered_chunk_ids) or None,
+            )
+            if measured is not None and measured.findings:
+                output = ResearcherOutput(
+                    summary=summary,
+                    confidence=max(float(output.confidence or 0.0), 0.7),
+                    sources_used=output.sources_used or (source,),
+                    findings=(),
+                    grounding_satisfied=True,
+                    evidence_excerpt=evidence_excerpt,
+                    evidence_attachment_id=attachment_id,
+                    measured=measured,
+                )
+                return output, measured, evidence_excerpt
+        return None
+    output = ResearcherOutput(
+        summary=output.summary,
+        confidence=output.confidence,
+        sources_used=output.sources_used or (source,),
+        findings=output.findings,
+        grounding_satisfied=True,
+        evidence_excerpt=evidence_excerpt,
+        evidence_attachment_id=attachment_id,
+        measured=measured,
+    )
+    return output, measured, evidence_excerpt
 
 
 def _verbatim_requested(task_input: ResearcherInput) -> bool:
@@ -1002,6 +1563,7 @@ def _verbatim_mcp_output(
     task_uuid: UUID,
     confidence_threshold: float,
     attachment_id: UUID | None = None,
+    user_text: str = "",
 ) -> AgentOutput:
     """Keep the tool body. The envelope stays out of the user-visible summary."""
     body = strip_untrusted_tool_output(raw).strip()
@@ -1012,6 +1574,38 @@ def _verbatim_mcp_output(
             task_id=str(task_uuid),
         )
         return soft_empty_output(task_uuid, error=MCP_EMPTY_RESULT)
+    # P4: factual asks over a sealed attachment → value findings, not a raw dump.
+    if (
+        attachment_id is not None
+        and ValueGroundingPolicy.classify_ask(user_text) == "factual_fields"
+    ):
+        measured = worker_result_from_sources(
+            answer=user_text,
+            attachment_id=attachment_id,
+            source_text=body,
+            user_text=user_text,
+            expected_fields=DEFAULT_REQUISITE_FIELDS,
+            chunks_inspected=1,
+        )
+        if measured.findings:
+            summary = "\n".join(finding.claim for finding in measured.findings)
+            confidence = max(confidence_threshold, 0.85)
+            output = ResearcherOutput(
+                summary=summary[:SUMMARY_MAX_CHARS],
+                confidence=confidence,
+                sources_used=(source, "value_grounding"),
+                grounding_satisfied=True,
+                evidence_excerpt=body[:EVIDENCE_EXCERPT_MAX_CHARS],
+                evidence_attachment_id=attachment_id,
+                measured=measured,
+            )
+            agent_metrics.record_grounding_satisfied()
+            return AgentOutput(
+                task_id=task_uuid,
+                status="partial" if measured.status == "partial" else "success",
+                confidence=confidence,
+                output=output,
+            )
     if len(body) > SUMMARY_MAX_CHARS:
         body = body[:SUMMARY_MAX_CHARS].rstrip() + "…"
     # Sealed attachment body is evidence, not a thin MCP stub — don't partial-gate
@@ -1048,9 +1642,10 @@ class MapEvidence:
 
     notes: str
     findings: tuple[Finding, ...] = ()
+    covered_chunk_ids: tuple[str, ...] = ()
 
 
-async def _map_evidence_notes(
+async def _map_evidence_notes(  # noqa: C901 — map loop + P4 unread preference
     deps: McpPathDeps,
     task_input: ResearcherInput,
     body: str,
@@ -1059,19 +1654,43 @@ async def _map_evidence_notes(
     source: str,
     task_uuid: UUID,
     attachment_id: UUID | None = None,
+    attachment_sources: tuple[tuple[UUID, str], ...] = (),
+    force: bool = False,
+    prefer_pending_fields: tuple[str, ...] = (),
+    already_covered: frozenset[str] = frozenset(),
+    chunk_limit: int | None = None,
 ) -> MapEvidence | None:
     """Read a document longer than one prompt in bounded slices (map step).
 
     ``None`` means "not sharded": the caller keeps the single-pass prompt, so a map
     failure degrades to the previous behaviour instead of failing the turn (035).
+
+    ``force=True`` (evidence repair): always map at least one chunk so verbatim
+    findings can be minted even when the body fits a single synthesis prompt.
+
+    P4: when ``prefer_pending_fields`` is set, unread keyword-relevant chunks are mapped first.
     """
-    if not DocumentSynthesisPolicy.needs_chunking(body_chars=len(body), budget_chars=budget_chars):
+    needs = DocumentSynthesisPolicy.needs_chunking(body_chars=len(body), budget_chars=budget_chars)
+    if not needs and not force and not prefer_pending_fields:
         return None
-    chunks = DocumentSynthesisPolicy.plan(
+    if not body.strip():
+        return None
+    planned = DocumentSynthesisPolicy.plan(
         body,
         budget_chars=budget_chars,
         max_chunks=CHUNKED_SYNTHESIS_MAX_CHUNKS,
     )
+    if prefer_pending_fields:
+        selected = ValueGroundingPolicy.select_unread_chunks(
+            planned,
+            body=body,
+            covered=already_covered,
+            pending=prefer_pending_fields,
+            limit=chunk_limit or min(3, CHUNKED_SYNTHESIS_MAX_CHUNKS),
+        )
+        chunks = selected or planned
+    else:
+        chunks = planned
     llm_config = researcher_llm_config(
         deps.config,
         strategy=task_input.context_packet.execution_plan.strategy,
@@ -1079,12 +1698,16 @@ async def _map_evidence_notes(
     )
     notes: list[str] = []
     findings: list[Finding] = []
+    covered: list[str] = []
     for chunk in chunks:
+        cid = f"chunk:{getattr(chunk, 'index', 0)}"
+        if cid in already_covered and prefer_pending_fields:
+            continue
         payload = json.dumps(
             {
                 "user_ask": task_input.context_packet.user_text,
                 "response_shape": task_input.context_packet.response_shape,
-                "part": f"{chunk.index + 1}/{len(chunks)}",
+                "part": f"{chunk.index + 1}/{len(planned)}",
                 "content": body[chunk.start : chunk.end],
             },
             ensure_ascii=False,
@@ -1111,21 +1734,35 @@ async def _map_evidence_notes(
                 source=source,
             )
             return None
+        covered.append(cid)
         note = completion.content.strip()
         if note:
-            notes.append(f"[part {chunk.index + 1}/{len(chunks)}]\n{note}")
-            if attachment_id is not None and len(findings) < EVIDENCE_MAX_FINDINGS:
-                # The map model read this slice and nothing else, so this slice is the text its
-                # quotes must be found in — checking against the whole body would accept a quote
-                # from a part the model never saw.
+            notes.append(f"[part {chunk.index + 1}/{len(planned)}]\n{note}")
+            slice_text = body[chunk.start : chunk.end]
+            if len(findings) < EVIDENCE_MAX_FINDINGS:
                 findings.extend(
-                    findings_from_answer(
+                    _map_findings_for_slice(
                         note,
+                        slice_text=slice_text,
                         attachment_id=attachment_id,
-                        source_text=body[chunk.start : chunk.end],
+                        attachment_sources=attachment_sources,
                     )
                 )
-    if not notes:
+            # P4: also mint value findings from the unread slice itself (table cells).
+            if attachment_id is not None and prefer_pending_fields:
+                from palatium_ai.application.services.evidence_measure import merge_value_grounded_findings
+
+                findings.extend(
+                    merge_value_grounded_findings(
+                        answer=note,
+                        attachment_id=attachment_id,
+                        source_text=slice_text,
+                        base=(),
+                        user_text=task_input.context_packet.user_text,
+                        expected_fields=prefer_pending_fields,
+                    )
+                )
+    if not notes and not covered:
         return None
     agent_metrics.record_transform(kind="chunked_synthesis")
     logger.info(
@@ -1135,10 +1772,140 @@ async def _map_evidence_notes(
         body_chars=len(body),
         source=source,
         findings=min(len(findings), EVIDENCE_MAX_FINDINGS),
+        force=force,
+        covered=len(covered),
     )
     return MapEvidence(
-        notes="\n\n".join(notes),
+        notes="\n\n".join(notes) if notes else "(unread field search — no new notes)",
         findings=tuple(findings[:EVIDENCE_MAX_FINDINGS]),
+        covered_chunk_ids=tuple(covered),
+    )
+
+
+async def _unread_field_search_pass(
+    deps: McpPathDeps,
+    task_input: ResearcherInput,
+    *,
+    body: str,
+    budget_chars: int,
+    source: str,
+    task_uuid: UUID,
+    attachment_id: UUID | None,
+    attachment_sources: tuple[tuple[UUID, str], ...],
+    measured: WorkerResult,
+    covered_chunk_ids: tuple[str, ...],
+    user_ask: str,
+) -> tuple[WorkerResult, tuple[str, ...], tuple[Finding, ...]] | None:
+    """P4: map unread keyword chunks while requisite fields remain open."""
+    ask_class = ValueGroundingPolicy.classify_ask(user_ask)
+    if ask_class != "factual_fields":
+        return None
+    findings = measured.findings
+    pending = ValueGroundingPolicy.pending_fields(expected=DEFAULT_REQUISITE_FIELDS, findings=findings)
+    planned = DocumentSynthesisPolicy.plan(
+        body,
+        budget_chars=budget_chars,
+        max_chunks=CHUNKED_SYNTHESIS_MAX_CHUNKS,
+    )
+    covered = frozenset(covered_chunk_ids)
+    unread = ValueGroundingPolicy.select_unread_chunks(
+        planned,
+        body=body,
+        covered=covered,
+        pending=pending,
+        limit=3,
+    )
+    hop_ceiling = _max_tool_hops_for(task_input)
+    if not ResearcherObservationPolicy.should_unread_field_search(
+        factual_ask=True,
+        pending_fields=pending,
+        unread_chunks_remain=bool(unread),
+        completed_hops=max(1, len(covered_chunk_ids)),
+        max_tool_hops=hop_ceiling,
+    ):
+        return None
+    # Deterministic value mint over the full body first (covers table cells without another LLM hop).
+    if attachment_id is not None:
+        answer_seed = "\n".join(f.claim for f in findings) if findings else user_ask
+        remasured = _measure_synthesis(
+            answer=answer_seed,
+            body=body,
+            attachment_id=attachment_id,
+            attachment_sources=attachment_sources,
+            verified=findings,
+            claims=(),
+            user_text=user_ask,
+            chunks_inspected=len(covered) or len(planned),
+            expected_fields=DEFAULT_REQUISITE_FIELDS,
+        )
+        if remasured is not None and remasured.findings:
+            still_pending = ValueGroundingPolicy.pending_fields(
+                expected=DEFAULT_REQUISITE_FIELDS,
+                findings=remasured.findings,
+            )
+            if not still_pending:
+                return remasured, tuple(f"chunk:{c.index}" for c in planned), remasured.findings
+            measured = remasured
+            findings = remasured.findings
+            pending = still_pending
+    # Bounded LLM map over remaining unread slices.
+    mapped = await _map_evidence_notes(
+        deps,
+        task_input,
+        body,
+        budget_chars=budget_chars,
+        source=source,
+        task_uuid=task_uuid,
+        attachment_id=attachment_id,
+        attachment_sources=attachment_sources,
+        force=True,
+        prefer_pending_fields=pending,
+        already_covered=covered,
+        chunk_limit=3,
+    )
+    if mapped is None:
+        return (measured, (), findings) if findings else None
+    remasured = _measure_synthesis(
+        answer="\n".join([*(f.claim for f in findings), *(f.claim for f in mapped.findings)]) or user_ask,
+        body=body,
+        attachment_id=attachment_id,
+        attachment_sources=attachment_sources,
+        verified=(*findings, *mapped.findings),
+        claims=(),
+        user_text=user_ask,
+        chunks_inspected=len(covered) + len(mapped.covered_chunk_ids),
+        expected_fields=DEFAULT_REQUISITE_FIELDS,
+    )
+    if remasured is None:
+        return None
+    return remasured, mapped.covered_chunk_ids, mapped.findings
+
+
+def _map_findings_for_slice(
+    note: str,
+    *,
+    slice_text: str,
+    attachment_id: UUID | None,
+    attachment_sources: tuple[tuple[UUID, str], ...],
+) -> list[Finding]:
+    """Mint map findings attributed to the correct attachment (singular or plural)."""
+    if attachment_sources:
+        out: list[Finding] = []
+        for aid, text in attachment_sources:
+            if not text.strip():
+                continue
+            out.extend(findings_from_answer(note, attachment_id=aid, source_text=text))
+            if len(out) >= EVIDENCE_MAX_FINDINGS:
+                break
+        return out[:EVIDENCE_MAX_FINDINGS]
+    if attachment_id is None:
+        return []
+    return list(
+        findings_from_answer(
+            note,
+            attachment_id=attachment_id,
+            source_text=slice_text,
+        )
     )
 
 
@@ -1160,25 +1927,43 @@ def _synthesis_messages(
         else ()
     )
     attached = "" if clear_attached_files else task_input.context_packet.untrusted_context
-    payload = {
+    payload: dict[str, object] = {
         "user_text": task_input.context_packet.user_text,
         "task_kind": task_input.context_packet.task_kind,
+        "response_shape": task_input.context_packet.response_shape,
         "requires_mcp": task_input.context_packet.requires_mcp,
         "candidate_capabilities": list(task_input.context_packet.candidate_capabilities),
         "route_plan": task_input.context_packet.route_plan,
         "context_summary": task_input.context_packet.context_summary,
-        "attached_files": attached,
+        # attached_files → role=tool via tool_contents (I4); mcp result is already fenced.
         "previous_answer": task_input.prior_context,
         "revision_feedback": task_input.revision_feedback,
         "user_facts": memory_hints,
         "mcp_tool_result": tool_result,
         "mcp_source": source,
     }
+    # Code-owned labels for multi-hit search — never invent an id; ask a closed choice.
+    stripped = strip_untrusted_tool_output(tool_result)
+    if source.endswith((".search_employees", ".list_department_employees")):
+        labels = ResearcherObservationPolicy.employee_hit_labels(stripped)
+        if len(labels) >= 2:
+            payload["employee_choice_labels"] = list(labels)
+    if source.endswith(".search_documents"):
+        doc_labels = ResearcherObservationPolicy.document_hit_labels(stripped)
+        if len(doc_labels) >= 2:
+            payload["document_choice_labels"] = list(doc_labels)
     memory_block = "\n".join(f"- {hint}" for hint in memory_hints if str(hint).strip())
+    tool_contents: tuple[str, ...] = ()
+    if not clear_attached_files and attached.strip():
+        tool_contents = (wrap_untrusted_tool_output(attached, source="attached_files"),)
+    system = RESEARCHER_SYSTEM_PROMPT
+    if str(task_input.context_packet.answer_source or "").strip() == "edms_corpus":
+        system = f"{system}\n{RESEARCHER_EDMS_SYSTEM_NOTE}"
     assembled = PromptAssemblyPolicy.assemble(
         PromptAssemblyParts(
-            system_identity=RESEARCHER_SYSTEM_PROMPT,
+            system_identity=system,
             memory_block=memory_block,
+            tool_contents=tool_contents,
             dialog_messages=dialog_messages,
             user_content=json.dumps(payload, ensure_ascii=False),
             image_parts=image_parts,

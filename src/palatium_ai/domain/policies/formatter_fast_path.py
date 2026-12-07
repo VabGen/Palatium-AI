@@ -64,6 +64,9 @@ class FormatterPassthroughSignals(BaseModel):
     # cannot show it: no LLM call means no data contract, so the turn must go to the
     # Formatter LLM even for verbatim / policy-refusal skips (ADR 0025 / V3).
     untrusted_source: bool = False
+    # Document ask (grounding=required / file-bound knowledge) with an empty fence:
+    # passthrough would paint worker prose over no attachment evidence (alive / I2).
+    document_ask_without_attachments: bool = False
 
 
 class FormatterFastPathPolicy:
@@ -115,6 +118,9 @@ class FormatterFastPathPolicy:
         # Placed before every sanctioned skip (including policy refusal) so no bypass.
         if passthrough.untrusted_source:
             return "untrusted_envelope"
+        # Document ask without a fence: never paint worker prose as a finished answer.
+        if passthrough.document_ask_without_attachments and not passthrough.policy_refusal:
+            return "document_ask_without_attachments"
         # Policy refusals are the answer: ignore confidence / locale / length.
         if passthrough.policy_refusal:
             return None

@@ -71,6 +71,7 @@ async def test_a_failed_classification_is_answered_not_interrogated() -> None:
     assert classification.output.requires_mcp is False
     # A degraded answer must not claim its evidence came from a document.
     assert classification.output.grounding == "optional"
+    assert classification.output.attachment_scope == "single"
 
 
 @pytest.mark.asyncio()

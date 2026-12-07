@@ -59,16 +59,20 @@ _MEMORY_RE = re.compile(r"(\d+)([bkmg]?)b?")
 
 _MIB = 1024 * 1024
 
-# `docker info --format '{{.MemTotal}}'` on the 16 GB host that hit this incident, in
-# MiB (Docker Desktop's default VM size). The ceilings are a budget against *this*
-# number, because cgroup limits only help if all containers can peak at once without
-# the VM-wide killer firing — which is what cascaded into the Postgres crash loop.
-DOCKER_VM_TOTAL_MIB = 7884
+# Default `make up` includes knowledge Infinity (~7.5 GiB). Operators need ~16 GiB
+# Docker Desktop / WSL memory (TEI CPU cannot run Qwen2 without CUDA).
+DOCKER_VM_TOTAL_MIB = 16 * 1024
 
-# Ceilings of the default launch (`make up`: data plane + app + attachments) and of MCP.
-# Included in the budget, but their *presence* is only asserted for the profile-independent
-# services above.
-BUDGETED_SERVICES = (*CEILING_REQUIRED, "minio", "mcp-edms", "mcp-analytics")
+# Ceilings of the default launch (`make up`: data plane + app + attachments + knowledge
+# embedder) and of MCP. Included in the budget, but their *presence* is only asserted for
+# the profile-independent services above.
+BUDGETED_SERVICES = (
+    *CEILING_REQUIRED,
+    "minio",
+    "mcp-edms",
+    "mcp-analytics",
+    "knowledge-embeddings",
+)
 
 # Profile-gated observability (Langfuse v3). Deliberately *not* part of the budget above,
 # and the split is asserted below rather than assumed: `make up` must fit the default VM,
@@ -93,11 +97,9 @@ LANGFUSE_HEAP_FLOOR_MIB = {"langfuse-web": 2048, "langfuse-worker": 512}
 # and native buffers; a heap that equals its cgroup dies before the GC can help.
 V8_NON_HEAP_HEADROOM_BYTES = 256 * _MIB
 
-# Docker VM size at which core + Langfuse + the metric stack can peak together; rounded
-# up to the practical `memory=13GB` in %USERPROFILE%\.wslconfig. 13024 MiB of ceilings
-# (12160 + 864) do not fit the 12 GB VM, so the old floor described a stack that could
-# only run without the metric overlay.
-OBSERVABILITY_VM_FLOOR_MIB = 13 * 1024
+# Docker VM size at which core (incl. knowledge embedder) + Langfuse + metrics can peak
+# together; rounded up for %USERPROFILE%\.wslconfig.
+OBSERVABILITY_VM_FLOOR_MIB = 22 * 1024
 
 
 def _compose() -> dict[str, Any]:

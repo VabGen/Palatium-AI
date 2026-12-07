@@ -391,6 +391,7 @@ async def test_respond_resumes_mcp_tool_approval() -> None:
         thread_id="th-1",
         task_id="task-1",
         action_id="approve",
+        card_id="card-1",
         user_id="user-1",
         org_id="org-1",
         is_admin=False,

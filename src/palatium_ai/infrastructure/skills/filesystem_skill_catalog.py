@@ -16,8 +16,9 @@ from palatium_ai.domain.skills.product_lock import (
     upsert_lock_entry,
     write_product_lock,
 )
-from palatium_ai.domain.skills.select import CATALOG_OVERFLOW_MARK, rank_skill_entries
+from palatium_ai.domain.skills.select import CATALOG_OVERFLOW_MARK, SkillEntry, rank_skill_entries
 from palatium_ai.domain.skills.types import SkillReference, SkillSummary
+from palatium_ai.domain.types.axes import ResponseShape
 
 logger = get_logger(__name__)
 
@@ -78,6 +79,7 @@ class FilesystemSkillCatalog:
                 description=entry.description,
                 version=entry.version,
                 has_reference=entry.reference_path is not None,
+                shapes=entry.shapes,
             )
             for name, entry in sorted(index.items(), key=lambda item: item[0])
         )
@@ -214,6 +216,7 @@ class FilesystemSkillCatalog:
             description=parsed.description,
             version=parsed.version,
             has_reference=(skill_dir / "reference.md").is_file(),
+            shapes=tuple(parsed.shapes),
         )
 
     def delete_skill(self, *, name: str) -> bool:
@@ -274,7 +277,10 @@ def _order_for_query(
     if not query.strip():
         return summaries, frozenset()
     by_name = {summary.name: summary for summary in summaries}
-    ranked = rank_skill_entries(query, tuple((s.name, s.description) for s in summaries))
+    ranked = rank_skill_entries(
+        query,
+        tuple(SkillEntry(name=s.name, description=s.description, shapes=tuple(s.shapes)) for s in summaries),
+    )
     relevant = frozenset(entry.name for entry in ranked if entry.qualified)
     if not relevant:
         return summaries, frozenset()
@@ -283,12 +289,18 @@ def _order_for_query(
 
 
 def _catalog_line(summary: SkillSummary, *, cap: int | None) -> str:
-    """One level-1 row: id, reference marker, description (clipped when over budget)."""
+    """One level-1 row: id, declared answer shapes, reference marker, description.
+
+    The shapes tag is what makes axis-first selection possible without a second index:
+    the selector reads the same string the model reads, so a skill cannot be selected
+    from data the catalog does not show (ADR-0016).
+    """
     ref = " [+ref]" if summary.has_reference else ""
+    axes = f" [shapes: {','.join(summary.shapes)}]" if summary.shapes else ""
     description = summary.description
     if cap is not None and len(description) > cap:
         description = description[:cap].rstrip() + "…"
-    return f"- {summary.name}{ref}: {description}"
+    return f"- {summary.name}{axes}{ref}: {description}"
 
 
 def _render_catalog(
@@ -327,7 +339,7 @@ def _render_catalog_with_overflow(summaries: tuple[SkillSummary, ...], *, budget
 
 
 class _SkillFiles:
-    __slots__ = ("description", "reference_path", "skill_path", "version")
+    __slots__ = ("description", "reference_path", "shapes", "skill_path", "version")
 
     def __init__(
         self,
@@ -336,11 +348,13 @@ class _SkillFiles:
         version: str,
         skill_path: Path,
         reference_path: Path | None,
+        shapes: tuple[ResponseShape, ...] = (),
     ) -> None:
         self.description = description
         self.version = version
         self.skill_path = skill_path
         self.reference_path = reference_path
+        self.shapes = shapes
 
 
 def _ingest_skill_md(
@@ -385,6 +399,7 @@ def _ingest_skill_md(
         version=parsed.version,
         skill_path=skill_md,
         reference_path=ref if ref.is_file() else None,
+        shapes=tuple(parsed.shapes),
     )
     if parsed.name in out:
         # G9 lite: curator refuses silent overwrite — keep first, warn.

@@ -534,7 +534,11 @@ def test_the_overlay_files_are_not_auto_loaded() -> None:
     (`ensure_bucket()` at boot) that FULL_FLAGS exists to prevent.
     """
     auto_loaded = {f"{name}.yml" for name in ("docker-compose.override",)}
-    for overlay in ("docker-compose.attachments-av.yml", "docker-compose.attachments-s3.yml"):
+    for overlay in (
+        "docker-compose.attachments-av.yml",
+        "docker-compose.attachments-s3.yml",
+        "docker-compose.code-execute.yml",
+    ):
         assert Path(overlay).is_file()
         assert overlay not in auto_loaded, f"{overlay} would be picked up by every compose run"
 

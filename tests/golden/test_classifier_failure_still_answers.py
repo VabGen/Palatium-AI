@@ -65,3 +65,6 @@ def test_the_failure_stays_visible_in_the_audit() -> None:
     assert classification.requires_review is True
     assert classification.output is not None
     assert classification.output.grounding == "optional", "never claim a document was read"
+    assert classification.output.attachment_scope == "single", (
+        "failed classifier must not whole_set every thread file into the writer"
+    )

@@ -1,18 +1,22 @@
 # src/palatium_ai/domain/skills/frontmatter.py
 
-"""Parse SKILL.md YAML frontmatter (name + description + version)."""
+"""Parse SKILL.md YAML frontmatter (name + description + version + shapes)."""
 
 from __future__ import annotations
 
 import re
 
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import yaml
+
+from palatium_ai.domain.types.axes import ResponseShape
 
 _FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.DOTALL)
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+#: Closed vocabulary of answer shapes a skill may declare (axes, not wording — 055).
+_KNOWN_SHAPES: frozenset[str] = frozenset({"auto", "comparison_table", "document_analysis", "inventory", "plan", "prose"})
 
 
 class ParsedSkillFrontmatter(NamedTuple):
@@ -22,6 +26,9 @@ class ParsedSkillFrontmatter(NamedTuple):
     description: str
     version: str
     body: str
+    #: Answer shapes this skill applies to. Empty = no axis claim (selection falls back
+    #: to description overlap). Declared by the skill, never guessed by the pipeline.
+    shapes: tuple[ResponseShape, ...] = ()
 
 
 def parse_skill_frontmatter(raw: str) -> ParsedSkillFrontmatter:
@@ -52,12 +59,44 @@ def parse_skill_frontmatter(raw: str) -> ParsedSkillFrontmatter:
     if not _VERSION_RE.match(version):
         msg = "SKILL.md frontmatter.version must be semver MAJOR.MINOR.PATCH"
         raise ValueError(msg)
+    shapes = _parse_shapes(meta.get("shapes"))
     return ParsedSkillFrontmatter(
         name=name,
         description=description[:500],
         version=version,
         body=body.strip(),
+        shapes=shapes,
     )
+
+
+def _parse_shapes(raw: object) -> tuple[ResponseShape, ...]:
+    """``shapes: [document_analysis]`` (or a comma string) → closed-vocabulary tuple.
+
+    An unknown shape is a fail-closed error, not a silent no-match: a typo that quietly
+    disables the skill's only axis is unreachable-by-accident, which is the bug class
+    this field exists to fix.
+    """
+    if raw is None:
+        return ()
+    items: list[str] = []
+    if isinstance(raw, str):
+        items = [part.strip() for part in raw.split(",")]
+    elif isinstance(raw, list | tuple):
+        items = [str(part).strip() for part in raw]
+    else:
+        msg = "SKILL.md frontmatter.shapes must be a list or a comma-separated string"
+        raise ValueError(msg)
+    out: list[ResponseShape] = []
+    for item in items:
+        if not item:
+            continue
+        if item not in _KNOWN_SHAPES:
+            msg = f"SKILL.md frontmatter.shapes: unknown shape {item!r}"
+            raise ValueError(msg)
+        shape = cast("ResponseShape", item)
+        if shape not in out:
+            out.append(shape)
+    return tuple(out)
 
 
 def is_safe_skill_name(name: str) -> bool:

@@ -55,6 +55,9 @@ def _decide(text: str, *, task_kind: str = _SOCIAL, strategy: str = "ack_only", 
         ("я работаю в Ромашка", "user.org"),
         ("наша компания — Ромашка", "user.org"),
         ("I work at Romashka", "user.org"),
+        ("я живу в минске", "user.location"),
+        ("живу в городе Гродно", "user.location"),
+        ("I live in Minsk", "user.location"),
     ),
 )
 def test_stated_profile_fact_admits_extract_on_a_denied_turn(text: str, slot: str) -> None:

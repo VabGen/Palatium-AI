@@ -19,6 +19,7 @@ def _settings(
     fallback: str = "openai",
     hitl_step_up_method: str = "idp_acr",
     jwt_algorithm: str = "RS256",
+    jwt_secret: object | None = None,
     cors_origin_list: tuple[str, ...] = ("https://app.palatium.example",),
     hitl_signing_secret: object | None = None,
     notify_channels: tuple[str, ...] = ("webhook",),
@@ -41,6 +42,7 @@ def _settings(
             auth_enabled=auth_enabled,
             hitl_step_up_method=hitl_step_up_method,
             jwt_algorithm=jwt_algorithm,
+            jwt_secret=jwt_secret,
             cors_origin_list=cors_origin_list,
             hitl_signing_secret=hitl_signing_secret,
             hitl_notify_external_channels=notify_channels,
@@ -74,9 +76,21 @@ def test_hardening_requires_auth_budgets_and_fallback() -> None:
     _assert_environment_hardening(_settings(hitl_step_up_method="webauthn"))
 
 
-def test_hardening_rejects_symmetric_jwt_in_production() -> None:
-    with pytest.raises(RuntimeError, match="JWT_ALGORITHM"):
-        _assert_environment_hardening(_settings(jwt_algorithm="HS256"))
+def test_hardening_rejects_weak_hs_issuer_secret() -> None:
+    weak = SimpleNamespace(get_secret_value=lambda: "change-me-dev-only-min-32-chars!!")
+    with pytest.raises(RuntimeError, match="lab placeholder"):
+        _assert_environment_hardening(_settings(jwt_algorithm="HS256", jwt_secret=weak))
+
+
+def test_hardening_rejects_short_hs_issuer_secret() -> None:
+    short = SimpleNamespace(get_secret_value=lambda: "short-secret")
+    with pytest.raises(RuntimeError, match="at least 32"):
+        _assert_environment_hardening(_settings(jwt_algorithm="HS256", jwt_secret=short))
+
+
+def test_hardening_accepts_palatium_hs_issuer() -> None:
+    strong = SimpleNamespace(get_secret_value=lambda: "palatium-issuer-" + ("x" * 40))
+    _assert_environment_hardening(_settings(jwt_algorithm="HS256", jwt_secret=strong))
 
 
 def test_hardening_rejects_loopback_cors_in_production() -> None:

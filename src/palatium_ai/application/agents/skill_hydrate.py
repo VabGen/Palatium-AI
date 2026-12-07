@@ -45,8 +45,13 @@ async def hydrate_skill_references(
     mcp_registry: MCPRegistryPort | None,
     context: AgentContext,
     repository: McpToolCallRecorderPort | None = None,
+    response_shape: str | None = None,
 ) -> str:
-    """Select skills from the level-1 catalog and load bodies via ``skill_reference``."""
+    """Select skills from the level-1 catalog and load bodies via ``skill_reference``.
+
+    ``response_shape`` is the turn's answer shape: a skill that declares it is reachable
+    without sharing a word with the ask (axes, not phrase lists — 055).
+    """
     if mcp_registry is None or not catalog_text.strip():
         return ""
     if catalog_text.strip() == "(no procedural skills)":
@@ -55,6 +60,7 @@ async def hydrate_skill_references(
         user_text,
         parse_skill_catalog_entries(catalog_text),
         limit=_MAX_SKILLS,
+        response_shape=response_shape,
     )
     if not names:
         names = await _search_omitted_skills(

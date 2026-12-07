@@ -14,12 +14,15 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from palatium_ai.domain.agents.evidence import FindingKind
+
 
 class ResearcherFindingWire(BaseModel):
     """One claim tied to the exact text that proves it."""
 
     claim: str
     quote: str
+    kind: FindingKind
 
 
 class ResearcherSynthesisWire(BaseModel):

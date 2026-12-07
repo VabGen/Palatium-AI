@@ -106,6 +106,39 @@ def test_measured_data_outranks_the_chrome() -> None:
     assert text == "Договор от 01.03.2026, стороны: ООО «Ромашка» и ИП Сидоров."
 
 
+def test_code_execute_chat_doc_hides_untrusted_fence_and_shows_stdout() -> None:
+    """ADR 0029: fence is for tools/LLM; chat gets status + stdout CodeBlock (Kimi UX)."""
+    payload = {
+        "summary_code": "off_graph_code_execute_result",
+        "summary_params": {"outcome": "ok", "detail": " (exit 0)"},
+        "outcome": "ok",
+        "exit_code": 0,
+        "stdout": "hello-sandbox\n4",
+        "stderr": "",
+        "fenced_output": (
+            "<<<UNTRUSTED_TOOL_OUTPUT source=code_execute:job-x>>>\n"
+            "stdout:\nhello-sandbox\n4\n"
+            "stderr:\n<<<END_UNTRUSTED_TOOL_OUTPUT>>>"
+        ),
+    }
+    result = _formatter_from_off_graph_payload(
+        task_id="code-exec-abc",
+        payload=payload,
+        locale="ru-RU",
+    )
+    assert result is not None
+    assert result.output is not None
+    plain = result.output.plain_text()
+    assert "UNTRUSTED_TOOL_OUTPUT" not in plain
+    assert "hello-sandbox" in plain
+    assert "4" in plain
+    assert _CYRILLIC.search(result.output.preview_text())
+    code_blocks = [b for b in result.output.blocks if getattr(b, "type", None) == "code"]
+    assert len(code_blocks) == 1
+    assert code_blocks[0].filename == "stdout"
+    assert "hello-sandbox" in code_blocks[0].content
+
+
 def test_a_missing_placeholder_falls_back_instead_of_printing_braces() -> None:
     """Fail-closed: no guessed skill name, no ``{skill}`` on screen — the prefix default."""
     text = _render(

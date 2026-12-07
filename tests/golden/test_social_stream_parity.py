@@ -213,13 +213,14 @@ async def test_a_title_on_a_social_answer_is_stripped_not_the_answer() -> None:
     assert gated.output.title is None
     assert gated.output.plain_text() == _STREAMED
     assert gated.status == "success"
+    assert gated.requires_review is False, "title-only chrome must not put a greeting under review"
 
 
 @pytest.mark.asyncio()
-async def test_a_report_on_a_greeting_is_still_replaced_by_the_template(
+async def test_a_report_on_a_greeting_is_kept_under_review_not_templated(
     no_profile: None,
 ) -> None:
-    """The tripwire keeps its teeth: structure/length are still a report, not a reply."""
+    """Tripwire still flags the leak; repair keeps the body — never «Я на связи.» (ADR 0020)."""
     document = ContentDocument(
         locale="ru",
         blocks=(
@@ -236,19 +237,22 @@ async def test_a_report_on_a_greeting_is_still_replaced_by_the_template(
         output=document,
     )
 
+    verdict = MetaAnswerPolicy.evaluate(task_kind="social_conversation", document=document)
+    assert verdict.leaked is True
+
     gated = await nodes._gate_meta_answer(result, _state())  # type: ignore[arg-type]
 
-    assert gated is not result, "a structured report is still a leak"
     assert gated.output is not None
-    assert "Ситуация" not in gated.output.plain_text()
-    assert "Я на связи." in gated.output.plain_text()
+    assert gated.requires_review is True
+    assert "Пользователь ожидает приветствия" in gated.output.plain_text()
+    assert "Я на связи." not in gated.output.plain_text()
 
 
 @pytest.mark.asyncio()
-async def test_the_swap_is_counted_when_the_preview_already_painted_the_discarded_answer(
+async def test_a_painted_body_is_kept_instead_of_swapping_to_the_template(
     no_profile: None,
 ) -> None:
-    """Metric: discarding an answer the preview already showed is a visible inconsistency (040)."""
+    """Live 2026-12-01: preview painted the answer → gate must not replace it with «Я на связи.»."""
     discarded = "Пользователь ожидает приветствия."
     document = ContentDocument(
         locale="ru",
@@ -273,8 +277,12 @@ async def test_the_swap_is_counted_when_the_preview_already_painted_the_discarde
     with turn_sse_bridge(bridge):
         gated = await nodes._gate_meta_answer(result, _state())  # type: ignore[arg-type]
 
-    assert gated is not result
-    assert agent_metrics.sse_answer_mismatch_count("meta_answer_replaced") == before + 1
+    assert gated.output is not None
+    assert discarded in gated.output.plain_text()
+    assert "Я на связи." not in gated.output.plain_text()
+    assert gated.requires_review is True
+    # No discard happened — the mismatch counter must stay quiet.
+    assert agent_metrics.sse_answer_mismatch_count("meta_answer_replaced") == before
 
 
 @pytest.mark.asyncio()

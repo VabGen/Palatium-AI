@@ -194,7 +194,12 @@ async def test_the_formatter_renders_the_terminal_answer_without_a_model(
 
 @pytest.mark.asyncio()
 async def test_a_greeting_turn_answers_even_when_its_only_call_is_gone() -> None:
-    """A greeting is a template row: loss of one call must not turn it into an apology."""
+    """Exhausted social owes an honest exit: no canned greeting, still a terminal answer (I13).
+
+    ADR 0020 / 0028: the live greeting is composed by the writer. When that one call is
+    gone, the turn names the spent budget instead of shipping a template that pretends
+    the model answered.
+    """
     from palatium_ai.application.orchestration import writer
 
     state = _state(
@@ -205,8 +210,10 @@ async def test_a_greeting_turn_answers_even_when_its_only_call_is_gone() -> None
     rendered = writer.render_budget_exhausted(state)
 
     assert rendered is not None
-    assert rendered.status == "success"
-    assert rendered.output.plain_text().strip(), "I13: the user still gets an answer"
+    assert rendered.status == "partial"
+    text = rendered.output.plain_text().strip()
+    assert text, "I13: the user still gets an answer"
+    assert "лимит" in text.lower()
 
 
 class _RaisingAgent(BaseAgent):

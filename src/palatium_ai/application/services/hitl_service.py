@@ -149,6 +149,7 @@ class HitlService:
                 kind=action.kind,
                 style=action.style,
                 icon=action.icon,
+                selection_mode=action.selection_mode,
             )
             for action in options_src
         )
@@ -514,6 +515,31 @@ class HitlService:
             require_manager_subject=True,
         )
 
+    @staticmethod
+    def _assert_multi_action_ids(
+        card: HITLCardView,
+        request: HITLResolveRequest,
+        *,
+        allowed: set[str],
+    ) -> None:
+        """Fail-closed: extra ``action_ids`` must be on-card and multi-selectable."""
+        extra_ids = tuple(request.action_ids or ())
+        if not extra_ids:
+            return
+        if request.action_id not in extra_ids:
+            agent_metrics.record_hitl_deny("invalid_action")
+            raise HitlInvalidActionError(f"action_ids must include primary action_id for card {card.card_id}")
+        unknown = [item for item in extra_ids if item not in allowed]
+        if unknown:
+            agent_metrics.record_hitl_deny("invalid_action")
+            raise HitlInvalidActionError(f"action_ids not allowed for card {card.card_id}: {unknown[0]}")
+        by_id = {option.action_id: option for option in card.options}
+        for item in extra_ids:
+            option = by_id[item]
+            if option.selection_mode != "multiple" and item != request.action_id:
+                agent_metrics.record_hitl_deny("invalid_action")
+                raise HitlInvalidActionError(f"action_id '{item}' is not multi-selectable on card {card.card_id}")
+
     async def _finalize_resolve(
         self,
         card: HITLCardView,
@@ -531,6 +557,7 @@ class HitlService:
         if request.action_id not in allowed:
             agent_metrics.record_hitl_deny("invalid_action")
             raise HitlInvalidActionError(f"action_id '{request.action_id}' is not allowed for card {card.card_id}")
+        self._assert_multi_action_ids(card, request, allowed=allowed)
 
         if require_manager_subject:
             # Token is bound to role:manager; actor must be a real principal (checked by router).
@@ -600,12 +627,22 @@ class HitlService:
             payload={
                 "card_id": card.card_id,
                 "action_id": request.action_id,
+                "action_ids": ",".join(request.action_ids) if request.action_ids else "",
                 "idempotency_key": request.idempotency_key,
                 "risk_score": str(card.risk_score),
                 "from_status": expected_status,
                 "actor_subject": actor_subject.strip()[:128],
                 "content_sha256": (card.content_sha256 or "")[:64],
             },
+        )
+        # H1: human decision count — closed labels only (no card/tool/user text).
+        matched = next((option for option in card.options if option.action_id == request.action_id), None)
+        agent_metrics.record_hitl_decision(
+            outcome=agent_metrics.hitl_decision_outcome_for_action(
+                action_id=request.action_id,
+                action_kind=matched.kind if matched is not None else None,
+            ),
+            purpose=card.purpose,
         )
         return HITLResolveResult(
             card=resolved.without_secrets(),

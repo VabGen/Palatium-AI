@@ -103,6 +103,9 @@ def test_resolve_provider_for_schema_returns_none_when_dim_mismatch(
         # ollama=768 / openai without key / qwen 768 → no 4096 or 1536 match.
         ollama=OllamaEmbeddingConfig(dimension=768),
         openai=OpenAIEmbeddingConfig(api_key=None, dimension=1536),
+        # Explicit None: working env/.env may set schema providers for local TEI.
+        memory_provider=None,
+        knowledge_provider=None,
     )
 
     assert config.resolve_provider_name_for_schema("memory") is None

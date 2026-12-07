@@ -129,8 +129,9 @@ def _parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help=(
             "runner-only substitution (needs PALATIUM_SCENARIO_EXPERIMENTS=1): "
-            "prior-said (retired no-op), ablate-social-rule, formatter-temperature=0.4 "
-            "(social scenarios/probe only — document turns stay at 0.0), "
+            "prior-said (retired no-op), ablate-social-rule, cache-bypass, "
+            "formatter-tier=small|mid (writer tier measure, ADR 0028), "
+            "formatter-temperature=0.4 (social only), "
             "judged-turn=0.6 (capability only — forces the Critic gate, D10 judge measurement)"
         ),
     )
@@ -551,6 +552,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ExperimentRefusedError,
             install_cache_bypass,
             install_formatter_temperature,
+            install_formatter_tier,
             install_prior_said,
             install_prompt_ablation,
             install_worker_confidence,
@@ -569,6 +571,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     cache_bypass = CACHE_BYPASS_MARKER
                 elif name == "ablate-social-rule":
                     install_prompt_ablation(allow=True)
+                elif name.startswith("formatter-tier="):
+                    install_formatter_tier(name.split("=", 1)[1], allow=True)
                 elif name.startswith("formatter-temperature="):
                     install_formatter_temperature(
                         float(name.split("=", 1)[1]),
@@ -587,7 +591,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else:
                     print(
                         f"unknown experiment {name!r}: prior-said|ablate-social-rule|cache-bypass|"
-                        "formatter-temperature=<float>|judged-turn=<float>"
+                        "formatter-tier=small|mid|formatter-temperature=<float>|judged-turn=<float>"
                     )
                     return _EXIT_USAGE
             except (ExperimentRefusedError, ValueError) as exc:

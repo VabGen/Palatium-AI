@@ -73,6 +73,21 @@ class ExecutionPlanner:
 
     async def _build_research_step(self, task_input: ContextWeaverInput) -> ToolExecutionPlan:
         """Knowledge/MCP path without analytics/code short-circuit (parallel half)."""
+        # Same Continuity world gate as primary: fence must not suppress plural/thread
+        # re-read when chrome says «Вложения» (alive compare / P0).
+        if (
+            not _corpus_source_preferred(task_input)
+            and _file_reread_requested(task_input)
+            and is_file_reread_enabled(user_id_var.get())
+        ):
+            return _file_reread_plan(
+                plural=task_input.attachment_scope == "all",
+                seal=FileReferencePolicy.seals_thread_file_body(
+                    candidate_capabilities=task_input.candidate_capabilities,
+                    response_shape=task_input.response_shape,
+                ),
+            )
+
         discovered = await self._try_discovered_mcp(task_input)
         if discovered is not None:
             return discovered
@@ -94,6 +109,8 @@ class ExecutionPlanner:
                 "Parallel research half: Continuity trusts dialog prior; answer without search_knowledge."
             )
         if task_input.requires_mcp:
+            if task_input.answer_source == "edms_corpus":
+                return _mcp_unresolved_plan()
             return _unresolved_mcp_or_knowledge_plan(
                 grounding=task_input.grounding,
                 executable_kind=executable_kind,
@@ -119,7 +136,13 @@ class ExecutionPlanner:
         # Route is set from the same fact (Supervisor collapses the kind), so a re-read
         # never reaches a worker that cannot call tools; the gate documents that the
         # plan and the route are one decision, not two (055).
-        if task_input.route == "researcher" and _file_reread_requested(task_input) and is_file_reread_enabled(user_id_var.get()):
+        # AnswerSource (ADR 0032 W3): corpus worlds discover MCP before local reread.
+        if (
+            not _corpus_source_preferred(task_input)
+            and task_input.route == "researcher"
+            and _file_reread_requested(task_input)
+            and is_file_reread_enabled(user_id_var.get())
+        ):
             return _file_reread_plan(
                 plural=task_input.attachment_scope == "all",
                 seal=FileReferencePolicy.seals_thread_file_body(
@@ -135,6 +158,7 @@ class ExecutionPlanner:
         discovered = await self._try_discovered_mcp(task_input)
         if discovered is not None:
             return discovered
+        # Corpus without a binding: never fall back to local read_attachment.
 
         cap_plan = _capability_hint_plan(task_input.candidate_capabilities)
         if cap_plan is not None:
@@ -159,6 +183,7 @@ class ExecutionPlanner:
         binding = await self._capability_index.resolve_best(
             task_text=task_input.user_text,
             requested_capabilities=task_input.candidate_capabilities,
+            answer_source=task_input.answer_source,
         )
         if binding is None:
             return None
@@ -168,20 +193,37 @@ class ExecutionPlanner:
             server_name=binding.server_name,
             tool_name=binding.tool_name,
             requires_tool_call=True,
-            rationale="Matching MCP capability was discovered from registered tool descriptors.",
+            rationale=(
+                "Matching MCP capability was discovered from registered tool descriptors"
+                + (f" (answer_source={task_input.answer_source})." if task_input.answer_source not in {"none", ""} else ".")
+            ),
         )
 
 
 def _file_reread_requested(task_input: ContextWeaverInput) -> bool:
-    """True when Continuity set ``file_reference=thread_file`` (storage re-read).
+    """True when Continuity bound a thread storage re-read (ADR 0032 W3).
 
     Sticky SB2 rehydrate can set ``has_attachment_context`` from a *prior* fence
     without a fresh upload; that used to suppress ``read_attachment`` and the
     model answered «файл не приложен» after a successful unique-name re-read
-    (W10.2 att_partial_name). The thread_file axis is the SoT for storage reads:
-    Continuity already prefers a true this-turn fence over a stale re-read.
+    (W10.2 att_partial_name). Corpus worlds never reread.
+
+    P1 living: ``answer_source=thread_attachments`` alone owns storage tools even
+    when Intent left ``file_reference`` unset (sticky clear / partial Continuity) —
+    never fall through to empty ``search_knowledge`` over real uploads.
     """
-    return task_input.file_reference == "thread_file"
+    source = task_input.answer_source
+    if source in {"edms_corpus", "knowledge_corpus", "dialog_transcript", "memory_facts"}:
+        return False
+    if source == "thread_attachments":
+        return True
+    # Legacy builders that only set ``file_reference`` without AnswerSource world.
+    return task_input.file_reference == "thread_file" and source == "none"
+
+
+def _corpus_source_preferred(task_input: ContextWeaverInput) -> bool:
+    """True when Continuity named a corpus world — discovery before local reread."""
+    return task_input.answer_source in {"edms_corpus", "knowledge_corpus"}
 
 
 def _file_reread_plan(*, plural: bool = False, seal: bool = False) -> ToolExecutionPlan:
@@ -213,6 +255,7 @@ def _file_reread_plan(*, plural: bool = False, seal: bool = False) -> ToolExecut
             + seal_note
             + (
                 " The ask covers the whole set: read every file, one call per file, and answer over the combined evidence."
+                " Outcome checklist: ≥1 verbatim quote per attachment before success."
                 if plural
                 else ""
             )
@@ -284,12 +327,27 @@ def _knowledge_or_tool_plan(
         return _attachment_grounded_plan(
             "Turn already carries fenced attachment text; ground the answer on upload OCR without search_knowledge."
         )
+    # Thread file bound but fence empty (sticky clear / follow-up): prefer storage
+    # re-read over empty-corpus search_knowledge («нет прикреплённого документа»).
+    # Corpus worlds (ADR 0032) never fall back to local uploads.
+    if _file_reread_requested(task_input) and is_file_reread_enabled(user_id_var.get()):
+        return _file_reread_plan(
+            plural=task_input.attachment_scope == "all",
+            seal=FileReferencePolicy.seals_thread_file_body(
+                candidate_capabilities=task_input.candidate_capabilities,
+                response_shape=task_input.response_shape,
+            ),
+        )
     if task_input.has_trusted_prior and GroundingPolicy.allows_prior_grounded_skip(
         enabled=adaptive_on,
         grounding=task_input.grounding,
     ):
         return _prior_grounded_plan("Continuity trusts dialog prior; answer from prior_context without search_knowledge.")
     if task_input.requires_mcp:
+        # EDMS world without a binding must not fall through to platform knowledge
+        # (wrong corpus — alive misroute class after AnswerSource W3).
+        if task_input.answer_source == "edms_corpus":
+            return _mcp_unresolved_plan()
         return _unresolved_mcp_or_knowledge_plan(
             grounding=task_input.grounding,
             executable_kind=executable_kind,

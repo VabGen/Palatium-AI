@@ -7,12 +7,12 @@
 # ==============================================================================
 # 1. применить лимит памяти VM: Quit Docker Desktop (трей) ->
 #    wsl --shutdown
-# 2. сверить лимит (ожидаемо ~13 GB: потолки up-full = 13024 MiB)
+# 2. сверить лимит (ожидаемо ≥16 GiB для `make up` с knowledge Infinity; up-full ~22 GiB)
 #    docker info --format "{{.MemTotal}}"
 # 3. снять остатки проекта + старые orphan-контейнеры
 #    make down
 #    docker compose --env-file env/.env down --remove-orphans
-# 4. поднять ВЕСЬ стек (api + MCP + AV + S3 + memory jobs + Langfuse + Prometheus/Grafana/Loki)
+# 4. поднять ВЕСЬ стек (api + MCP + AV + S3 + memory jobs + knowledge TEI + Langfuse + metrics)
 #    make up-full
 # 5. проверка
 #    make ps
@@ -64,7 +64,8 @@ LITELLM_MASTER_KEY ?= $(shell $(PY_HELPER) scripts/make_helpers.py env-get LITEL
 .PHONY: help init install up up-full rebuild-app obs-up obs-down down reset ps logs \
         logs-api logs-litellm verify require-key models test-tier validate list-dbs \
         migrate shell swagger litellm-ui attach-build attach-up attach-down \
-        attach-s3-up attach-s3-down attach-probe perf supply-chain
+        attach-s3-up attach-s3-down attach-probe knowledge-embed-up knowledge-embed-down \
+        knowledge-embed-smoke perf supply-chain
 
 # ──────────────────────────────────────────────────────────────────────────────
 help:  ## Показать эту справку
@@ -85,11 +86,11 @@ install: ## uv sync --frozen (dev groups from [tool.uv] default-groups)
 # perfectly healthy launch. Readiness is decided by the checks below, which retry only
 # what is not answering yet — clamd needs up to 5 min to load its signatures, and
 # `make up` used to print "FAIL clamav" for a stack that was working as designed.
-up: ## Собрать и запустить всё, КРОМЕ observability (API + MCP + AV + S3 + memory jobs)
+up: ## Собрать и запустить всё, КРОМЕ observability (API + MCP + AV + S3 + memory jobs + knowledge TEI + code-execute)
 	docker compose --env-file $(ENV_FILE) $(FULL_FLAGS) up -d --build
 	@$(PY_HELPER) scripts/attachments_probe.py --mode --full --env-file $(ENV_FILE)
 	@$(PY_HELPER) scripts/attachments_probe.py --wait 420 --env-file $(ENV_FILE)
-	@echo "✓ http://localhost:8000/docs"
+	@echo "✓ http://localhost:8000/docs · knowledge embed http://localhost:8085/health · code-execute on"
 
 # Память проверяется, а не объявляется: помощник сравнивает сумму `mem_limit` из того же
 # compose-набора, что пойдёт в `up`, с фактическим размером Docker VM (`docker info`) и
@@ -200,6 +201,18 @@ attach-s3-down: ## Остановить S3 (volume palatium_minio_data сохр�
 
 attach-probe: ## Диагностика вложений: API + clamd + S3 (что именно лежит)
 	$(PY_HELPER) scripts/attachments_probe.py
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Knowledge embeddings (local TEI @1536) — already in `make up`; helpers for ops
+# ──────────────────────────────────────────────────────────────────────────────
+knowledge-embed-up: ## Поднять/пересоздать только knowledge TEI (уже в make up)
+	docker compose --env-file $(ENV_FILE) $(FULL_FLAGS) up -d knowledge-embeddings
+
+knowledge-embed-down: ## Остановить knowledge TEI (volume с весами сохраняется)
+	docker compose --env-file $(ENV_FILE) --profile embeddings-local -f docker-compose.yml stop knowledge-embeddings
+
+knowledge-embed-smoke: ## Smoke: /health + embed len==1536 (после первого download HF)
+	$(PY_HELPER) scripts/knowledge_embed_smoke.py
 
 # ──────────────────────────────────────────────────────────────────────────────
 # UI

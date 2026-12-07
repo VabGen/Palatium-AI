@@ -12,9 +12,9 @@
   "max_subagent_depth_global": 2,
   "context_ratios": {
     "context_enricher->researcher": {
-      "actual_context_ratio": 1.38,
-      "max_context_ratio": 1.38,
-      "notes": "measured 2026-11-17 via agent_bridge+minimal ContextPacket (reason_only) after composer_mode joined the packet schema; ratio=size regression guard (isolation=allow-list assert)"
+      "actual_context_ratio": 1.41,
+      "max_context_ratio": 1.41,
+      "notes": "[baseline-refresh] measured 2026-12-02 after Continuity transformation scalar joined researcher handoff allow-list (expand repair gate); ratio=size regression guard (isolation=allow-list assert)"
     },
     "context_enricher->coder": {
       "actual_context_ratio": 1.23,

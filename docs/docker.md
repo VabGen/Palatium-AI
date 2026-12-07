@@ -39,6 +39,7 @@ docker compose --profile docker-mcp --profile docker-api up -d --build
 | `mcp-analytics` | 8081 | MCP stub Analytics (профиль `docker-mcp`) |
 | `api` | 8000 | FastAPI + agents (профиль `docker-api`) |
 | `/ui/` | 8000 | Production chat UI, собранный из `web/` перед build |
+| `knowledge-embeddings` | 8085 | Local knowledge Infinity @1536 (профиль `embeddings-local`, часть `make up`) |
 | `langfuse` | 3000 | Observability: Langfuse v3 UI (профиль `observability`) |
 | `grafana` | 3001 | Observability: дашборды (`up-full` / `make obs-up`) |
 | `prometheus` | 9090 | Observability: метрики и правила алертов |

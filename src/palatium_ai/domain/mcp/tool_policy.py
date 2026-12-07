@@ -36,10 +36,44 @@ from pydantic import BaseModel, Field
 from palatium_ai.domain.mcp.external_schemas import (
     ANALYTICS_SALES_METRICS_SCHEMA,
     EDMS_ARCHIVE_DOCUMENT_SCHEMA,
+    EDMS_ATTACH_DOCUMENT_FILE_SCHEMA,
+    EDMS_BPMN_START_AFTER_SCHEMA,
+    EDMS_BPMN_START_BEFORE_SCHEMA,
+    EDMS_CREATE_CORRESPONDENT_SCHEMA,
+    EDMS_CREATE_DOCUMENT_SCHEMA,
+    EDMS_DOWNLOAD_DOCUMENT_ATTACHMENT_SCHEMA,
+    EDMS_FREE_REGISTER_DOCUMENT_SCHEMA,
+    EDMS_GET_CURRENT_USER_SCHEMA,
+    EDMS_GET_DIRECTORY_ITEM_SCHEMA,
+    EDMS_GET_DOCUMENT_PROCESS_SUMMARY_SCHEMA,
+    EDMS_GET_DOCUMENT_SCHEMA,
+    EDMS_GET_EMPLOYEE_SCHEMA,
+    EDMS_GET_MY_QUEUE_COUNTS_SCHEMA,
+    EDMS_GET_MY_WORK_STATS_SCHEMA,
+    EDMS_GET_SAVED_SEARCH_FILTER_SCHEMA,
+    EDMS_GET_TASK_SCHEMA,
+    EDMS_LIST_CUSTOM_VIEWS_SCHEMA,
+    EDMS_LIST_DEPARTMENT_EMPLOYEES_SCHEMA,
+    EDMS_LIST_DIRECTORIES_SCHEMA,
+    EDMS_LIST_DOCUMENT_ADDITIONAL_DOCUMENTS_SCHEMA,
+    EDMS_LIST_DOCUMENT_ATTACHMENTS_SCHEMA,
+    EDMS_LIST_DOCUMENT_COMMENTS_SCHEMA,
+    EDMS_LIST_DOCUMENT_FACETS_SCHEMA,
+    EDMS_LIST_DOCUMENT_INTRODUCTIONS_SCHEMA,
+    EDMS_LIST_DOCUMENT_RECIPIENTS_SCHEMA,
+    EDMS_LIST_DOCUMENT_TASKS_SCHEMA,
+    EDMS_LIST_RECENT_DOCUMENTS_SCHEMA,
+    EDMS_LIST_RELATED_DOCUMENTS_SCHEMA,
+    EDMS_LIST_SAVED_SEARCH_FILTERS_SCHEMA,
+    EDMS_REGISTER_DOCUMENT_SCHEMA,
+    EDMS_SEARCH_DIRECTORY_SCHEMA,
     EDMS_SEARCH_DOCUMENTS_SCHEMA,
+    EDMS_SEARCH_EMPLOYEES_SCHEMA,
+    EDMS_SEARCH_TASKS_SCHEMA,
 )
 from palatium_ai.domain.mcp.models import MCPToolDescriptor
 from palatium_ai.domain.mcp.platform_schemas import (
+    PLATFORM_CODE_EXECUTE_SCHEMA,
     PLATFORM_EXPLAIN_BELIEF_SCHEMA,
     PLATFORM_EXTRACT_TRANSCRIPT_MEMORIES_SCHEMA,
     PLATFORM_FORGET_MEMORY_SCHEMA,
@@ -82,15 +116,220 @@ class PlatformToolPin(BaseModel):
 # Platform-pinned tools. MCP server self-attestation is never trusted
 # to lower risk. Pin applies only when discovered inputSchema fingerprint matches.
 _PLATFORM_SIDE_EFFECTS: dict[str, PlatformToolPin] = {
+    "mcp:edms.get_current_user": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_GET_CURRENT_USER_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
     "mcp:edms.search_documents": PlatformToolPin(
         side_effect="read",
         schema_fingerprint=schema_fingerprint(EDMS_SEARCH_DOCUMENTS_SCHEMA),
         risk_tier="low",
         requires_hitl=False,
     ),
+    "mcp:edms.get_document": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_GET_DOCUMENT_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.search_employees": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_SEARCH_EMPLOYEES_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.get_employee": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_GET_EMPLOYEE_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_directories": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_DIRECTORIES_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.search_directory": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_SEARCH_DIRECTORY_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.get_directory_item": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_GET_DIRECTORY_ITEM_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_document_attachments": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_DOCUMENT_ATTACHMENTS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.download_document_attachment": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_DOWNLOAD_DOCUMENT_ATTACHMENT_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.search_tasks": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_SEARCH_TASKS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.get_task": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_GET_TASK_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_document_facets": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_DOCUMENT_FACETS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_recent_documents": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_RECENT_DOCUMENTS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_saved_search_filters": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_SAVED_SEARCH_FILTERS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_custom_views": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_CUSTOM_VIEWS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_department_employees": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_DEPARTMENT_EMPLOYEES_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_document_recipients": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_DOCUMENT_RECIPIENTS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_document_introductions": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_DOCUMENT_INTRODUCTIONS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_document_additional_documents": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_DOCUMENT_ADDITIONAL_DOCUMENTS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_document_comments": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_DOCUMENT_COMMENTS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.get_saved_search_filter": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_GET_SAVED_SEARCH_FILTER_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.get_my_work_stats": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_GET_MY_WORK_STATS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.get_my_queue_counts": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_GET_MY_QUEUE_COUNTS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_document_tasks": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_DOCUMENT_TASKS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.list_related_documents": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_LIST_RELATED_DOCUMENTS_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
+    "mcp:edms.get_document_process_summary": PlatformToolPin(
+        side_effect="read",
+        schema_fingerprint=schema_fingerprint(EDMS_GET_DOCUMENT_PROCESS_SUMMARY_SCHEMA),
+        risk_tier="low",
+        requires_hitl=False,
+    ),
     "mcp:edms.archive_document": PlatformToolPin(
         side_effect="write",
         schema_fingerprint=schema_fingerprint(EDMS_ARCHIVE_DOCUMENT_SCHEMA),
+        risk_tier="high",
+        requires_hitl=True,
+        irreversible=True,
+    ),
+    "mcp:edms.create_correspondent": PlatformToolPin(
+        side_effect="write",
+        schema_fingerprint=schema_fingerprint(EDMS_CREATE_CORRESPONDENT_SCHEMA),
+        risk_tier="high",
+        requires_hitl=True,
+        irreversible=False,
+    ),
+    "mcp:edms.create_document": PlatformToolPin(
+        side_effect="write",
+        schema_fingerprint=schema_fingerprint(EDMS_CREATE_DOCUMENT_SCHEMA),
+        risk_tier="high",
+        requires_hitl=True,
+        irreversible=False,
+    ),
+    "mcp:edms.attach_document_file": PlatformToolPin(
+        side_effect="write",
+        schema_fingerprint=schema_fingerprint(EDMS_ATTACH_DOCUMENT_FILE_SCHEMA),
+        risk_tier="high",
+        requires_hitl=True,
+        irreversible=False,
+    ),
+    "mcp:edms.register_document": PlatformToolPin(
+        side_effect="write",
+        schema_fingerprint=schema_fingerprint(EDMS_REGISTER_DOCUMENT_SCHEMA),
+        risk_tier="high",
+        requires_hitl=True,
+        irreversible=True,
+    ),
+    "mcp:edms.free_register_document": PlatformToolPin(
+        side_effect="write",
+        schema_fingerprint=schema_fingerprint(EDMS_FREE_REGISTER_DOCUMENT_SCHEMA),
+        risk_tier="high",
+        requires_hitl=True,
+        irreversible=True,
+    ),
+    "mcp:edms.bpmn_start_before": PlatformToolPin(
+        side_effect="write",
+        schema_fingerprint=schema_fingerprint(EDMS_BPMN_START_BEFORE_SCHEMA),
+        risk_tier="high",
+        requires_hitl=True,
+        irreversible=True,
+    ),
+    "mcp:edms.bpmn_start_after": PlatformToolPin(
+        side_effect="write",
+        schema_fingerprint=schema_fingerprint(EDMS_BPMN_START_AFTER_SCHEMA),
         risk_tier="high",
         requires_hitl=True,
         irreversible=True,
@@ -192,6 +431,12 @@ _PLATFORM_SIDE_EFFECTS: dict[str, PlatformToolPin] = {
         risk_tier="low",
         requires_hitl=False,
     ),
+    "mcp:platform.code_execute": PlatformToolPin(
+        side_effect="write",
+        schema_fingerprint=schema_fingerprint(PLATFORM_CODE_EXECUTE_SCHEMA),
+        risk_tier="high",
+        requires_hitl=True,
+    ),
 }
 
 
@@ -247,6 +492,7 @@ _PLATFORM_INPUT_SCHEMAS: dict[str, dict[str, object]] = {
     "skill_manage": PLATFORM_SKILL_MANAGE_SCHEMA,
     "web_fallback": PLATFORM_WEB_FALLBACK_SCHEMA,
     "read_attachment": PLATFORM_READ_ATTACHMENT_SCHEMA,
+    "code_execute": PLATFORM_CODE_EXECUTE_SCHEMA,
 }
 
 _PLATFORM_TOOL_DESCRIPTIONS: dict[str, str] = {
@@ -281,6 +527,10 @@ _PLATFORM_TOOL_DESCRIPTIONS: dict[str, str] = {
         "On-demand read of a user-owned attachment (lazy Tesseract/Vision OCR with "
         "write-through cache; call when the attached file list is empty but the user "
         "refers to a document from the dialog)."
+    ),
+    "code_execute": (
+        "Run Python in an isolated one-shot sandbox (stdlib+numpy/pandas; write; HITL; ADR 0029). "
+        "Not available to coder agent — user Run / HITL service path only."
     ),
 }
 

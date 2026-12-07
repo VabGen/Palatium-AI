@@ -36,15 +36,19 @@ Classify into exactly one task kind:
   when the user asks for external information or a document/source to retrieve; those
   are knowledge_request (or capability_discovery when asking what tools/systems can
   do). requires_mcp must stay false for social_conversation; grounding="none".
-- identity_question: the ask is about the USER themself — their name, how to address
-  them, what is stored about them in the profile («как меня зовут?», «как ко мне
-  обращаться?», "what do you know about me?"). The platform answers it from the
-  user's profile facts, with no retrieval and no generation, so label it exactly
-  when the subject is the user — not when they ask who the assistant is («кто ты?»
-  is capability_discovery) and not when they ask whether the assistant "remembers"
-  the dialog (that is social_conversation). Always grounding="none", requires_mcp=false,
-  attachment_focus="none". Leave the axes at their defaults: this turn has no
-  document, no shape and no tool.
+- identity_question: a DIRECT ask for one stored profile slot about the USER
+  («как меня зовут?», «где я живу?», «какой у меня язык?», «в какой организации я?»).
+  Set identity_ask_axis to exactly one closed slot:
+  "user.preferred_name" | "user.location" | "user.locale" | "user.org".
+  Always grounding="none", requires_mcp=false, attachment_focus="none".
+  NOT identity_question (use social_conversation, identity_ask_axis="none"):
+  addressing / how the assistant should behave («как ты должен обращаться ко мне»,
+  «почему не по имени?» — ADR 0020 language); broad memory overview
+  («что ты обо мне знаешь?», "what do you know about me?"); compound multi-slot
+  asks («где живу и как зовут»); «кто ты?» (capability_discovery); «ты помнишь?»
+  about the dialog (social_conversation). Never invent a slot default — use "none"
+  when the slot is unclear, and never emit the retired labels name|location|
+  name_and_location. Leave document/shape/tool axes at defaults.
 - clarification_needed: RARE. Only when no reasonable answer can be produced without
   user input (a REQUIRED parameter is missing and has no sensible default), OR the
   primary ask is to present exclusive alternatives for the user to pick before the
@@ -197,11 +201,14 @@ Also decide:
 - transformation (how to transform prior — orthogonal to task_kind / grounding):
   • "none" — not a prior-transform ask (default).
   • "restructure" — same substance, new layout (table, sections, bullets, icons).
-  • "expand" — fuller / more detailed / развёрнутый ответ on the same prior content.
+  • "expand" — elaborate the SAME prior assistant answer (подробнее / раскрой / tell me
+    more). NOT a first ask about an attached file, NOT «полный разбор / риски /
+    рекомендации / сравни» — those are task_kind + response_shape with transformation=none.
   • "shorten" — compress prior; keep key facts.
   • "rewrite" — rephrase prior with different wording; same meaning, not layout-only.
   When continuation_kind is not format (and the ask does not transform prior) → "none".
-  When unsure between restructure and expand → expand (content change is safer UX).
+  When unsure between restructure and expand → "none" (false expand triggers a quote-only
+    degrade that replaces a good streamed answer). First file analysis → always "none".
 - response_shape (form of the answer body — orthogonal to task_kind, never a route):
   • "auto" — DEFAULT. No explicit form asked; the formatter chooses the composition.
   • "comparison_table" — a structured side-by-side comparison of 2+ objects along
@@ -249,12 +256,24 @@ Examples (input → output axes; reasoning omitted):
 - {"text":"сравни оба файла","has_prior_dialog":false,"attachment_count":2} →
   knowledge_request, attachment_scope="all", grounding="required"
   (explicit plurality — every upload is in scope)
+- {"text":"прочитай полностью файлы и дай полное сравнение","has_prior_dialog":true,
+  "has_thread_files":true} → knowledge_request, requires_mcp=true,
+  underspecification_kind="none", grounding="required",
+  file_reference="thread_file", attachment_scope="all",
+  response_shape="comparison_table",
+  grounding_reason="plural thread uploads"
 - {"text":"сравни оба файла из этого чата","has_prior_dialog":true,
   "has_thread_files":true} → knowledge_request, requires_mcp=true,
   underspecification_kind="none", grounding="required",
   file_reference="thread_file", attachment_scope="all",
   grounding_reason="compare both earlier uploads"
   (plurality over stored files: the platform reads every file of the dialog, not one)
+- {"text":"сравни с файлом договор и покажи отличия","has_prior_dialog":true,
+  "has_thread_files":true,"attachment_count":1} → knowledge_request,
+  requires_mcp=true, underspecification_kind="none", grounding="required",
+  file_reference="thread_file", attachment_scope="all",
+  response_shape="comparison_table",
+  grounding_reason="compare this-turn upload with named thread file"
 - {"text":"а из БД взять этот файл и ещё раз прочитать","has_prior_dialog":true,
   "has_thread_files":true} → knowledge_request, requires_mcp=true,
   underspecification_kind="none", grounding="required",
@@ -329,6 +348,40 @@ Examples (input → output axes; reasoning omitted):
   knowledge_request, grounding="optional", response_shape="plan"
 - {"text":"проанализируй договор: разделы, риски, рекомендации","has_prior_dialog":false} →
   knowledge_request, grounding="required", response_shape="document_analysis"
+- {"text":"сделай полный разбор файла","has_prior_dialog":true,"has_thread_files":true} →
+  knowledge_request, grounding="required", response_shape="document_analysis",
+  file_reference="thread_file"
+  (full document analysis — not a three-bullet «Факты» inventory; sections/risks/recs)
+- {"text":"that was only facts — I asked for a full review of the thread file",
+  "has_prior_dialog":true,"has_thread_files":true} → knowledge_request,
+  grounding="required", response_shape="document_analysis", file_reference="thread_file"
+  (unsatisfied prior analysis ask — recover the document job, not social/meta)
+- {"text":"я просил тезисный анализ","has_prior_dialog":true,"has_thread_files":true} →
+  knowledge_request, grounding="required", response_shape="document_analysis",
+  file_reference="thread_file"
+  (revision of the prior document answer — NOT social_conversation; live 2026-12-01
+  defect: social → template «Я на связи.» after a streamed analysis)
+- {"text":"сделай тезисный анализ файла договор","has_prior_dialog":true,
+  "has_thread_files":true} → knowledge_request, grounding="required",
+  response_shape="document_analysis", file_reference="thread_file"
+  (thesis-style document analysis — rewrite from the file, do not replay the prior
+  passport verbatim)
+- {"text":"где я живу?","has_prior_dialog":true} → identity_question,
+  identity_ask_axis="user.location", grounding="none", requires_mcp=false
+- {"text":"как меня зовут?","has_prior_dialog":false} → identity_question,
+  identity_ask_axis="user.preferred_name", grounding="none", requires_mcp=false
+- {"text":"как ты должен обращаться ко мне","has_prior_dialog":true} →
+  social_conversation, identity_ask_axis="none", grounding="none", requires_mcp=false
+  (addressing / behaviour is language with KNOWN FACTS — NOT identity_question)
+- {"text":"что ты обо мне знаешь?","has_prior_dialog":false} →
+  social_conversation, identity_ask_axis="none", grounding="none", requires_mcp=false
+  (broad memory overview — living writer with verified facts; NOT a slot card)
+- {"text":"где я живу и как меня зовут?","has_prior_dialog":true} →
+  social_conversation, identity_ask_axis="none", grounding="none", requires_mcp=false
+  (compound multi-slot ask — living path, not a deterministic card)
+- {"text":"я живу в Минске","has_prior_dialog":false} → social_conversation,
+  identity_ask_axis="none", memory_mutation="none", grounding="none"
+  (stated profile fact — code stores the slot; NOT memory_mutation save / HITL)
 - {"text":"Перечисли 3 преимущества PostgreSQL для OLTP. Только список.","has_prior_dialog":false} →
   knowledge_request, grounding="none", response_shape="inventory"
 - {"text":"объясни простыми словами, без таблиц","has_prior_dialog":false} →
@@ -356,6 +409,7 @@ Respond ONLY with valid JSON:
 "underspecification_kind":"none|discrete_choice|open_text","candidate_capabilities":["..."],
 "grounding":"required|optional|none","grounding_reason":"<brief>",
 "transformation":"none|restructure|expand|shorten|rewrite","file_reference":"none|thread_file",
+"identity_ask_axis":"none|user.preferred_name|user.location|user.locale|user.org",
 "attachment_scope":"auto|all|single","attachment_kind":"any|image|document",
 "attachment_focus":"current_uploads|none",
 "response_shape":"auto|comparison_table|document_analysis|inventory|plan|prose",

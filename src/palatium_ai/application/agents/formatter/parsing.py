@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from palatium_ai.application.agents.formatter.cleanup import mechanical_cleanup
 from palatium_ai.application.agents.formatter.config import (
     FORMATTER_ATTACHMENT_MAX_CHARS,
-    FORMATTER_DIALOG_MAX_CHARS,
+    FORMATTER_DIALOG_MAX_TOKENS,
+    FORMATTER_SOCIAL_PRIOR_ACK_MAX_CHARS,
     FORMATTER_SOCIAL_PRIOR_MAX_CHARS,
     FORMATTER_SOURCE_MAX_CHARS,
     MIN_PIPELINE_CONFIDENCE,
@@ -30,7 +31,7 @@ from palatium_ai.domain.agents.evidence import WorkerResult
 from palatium_ai.domain.agents.formatter import FormatterInput, expected_action_kinds
 from palatium_ai.domain.content import ContentDocument
 from palatium_ai.domain.content.markdown_blocks import plain_paragraph_count
-from palatium_ai.domain.dialog.history import history_messages, limit_history_messages
+from palatium_ai.domain.dialog.history import history_messages, limit_history_with_compaction
 from palatium_ai.domain.dialog.messages import Message
 from palatium_ai.domain.llm.json_codec import JSONCodec
 from palatium_ai.domain.llm.models import DocumentPart, ImagePart
@@ -161,20 +162,24 @@ def _strip_hitl_document_markup(document: ContentDocument) -> tuple[ContentDocum
 
 
 def _strip_social_reply_title(document: ContentDocument, task_input: FormatterInput) -> ContentDocument:
-    """Drop document chrome a spoken reply never needed (live 2026-11-30).
+    """Drop document chrome a spoken reply never needed (live 2026-11-30 / 2026-12-01).
 
-    ``social_reply`` answers a *line*, so a ``title`` is the typed contract's residue, not
-    the user's answer. It used to be fatal: ``MetaAnswerPolicy`` saw the title, named the
-    document a report, and the gate replaced the already-streamed sentence with a
-    template. The title is removed here — the boundary every path passes through — so the
-    preview and the ``result`` event carry the same text (040).
+    A spoken social turn answers a *line*, so a ``title`` is typed-contract residue, not
+    the user's answer. Stripped here on every Formatter path so ``MetaAnswerPolicy`` does
+    not see chrome and the preview/``result`` stay the same text (040). Applies when the
+    style is ``social_reply`` *or* the kind is ``social_conversation`` — a mis-wired style
+    hint must not leave the title for the tripwire.
     """
-    if resolve_style_hint(task_input) != "social_reply" or not document.title:
+    if not document.title:
         return document
-    logger.warning(
+    kind = (task_input.context_packet.task_kind or "").strip()
+    if resolve_style_hint(task_input) != "social_reply" and kind != "social_conversation":
+        return document
+    logger.info(
         "formatter.social_reply.title_dropped",
         title_len=len(document.title.strip()),
         surface="aligned",
+        task_kind=kind or None,
     )
     return document.model_copy(update={"title": None})
 
@@ -279,10 +284,13 @@ def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) 
     # worker; auto-union stamped every Continuity-rehydrated follow-up (055).
     # Bare UUIDs / attachment:<uuid> are not user-facing — sanitize drops them.
     merged_refs = sanitize_source_refs(document.meta.source_refs)
-    # Keep resolvable ``[n]`` in prose — BlockRenderer turns them into cite chips next
-    # to the claim (footer chips alone are not grounding). Dangling markers stay for
-    # ``dangling_citation`` lint. ABI gate retained so call sites stay explicit.
+    # Resolvable ``[n]`` stay for cite chips; dangling / zero-source markers are
+    # stripped (raw ``[13]`` is not grounding). Then comparison side columns get
+    # real upload basenames so users see which file is which.
+    from palatium_ai.domain.content.compare_columns import apply_compare_column_filenames
+
     document = strip_citation_markers(document, source_count=len(merged_refs))
+    document = apply_compare_column_filenames(document, filenames=merged_refs)
     # Passport label-bullets → kv first; then inventory Steps → unordered bullets/checks
     # so demoted catalogues are not re-folded into kv panels (dots stay dots).
     # Promote is idempotent with ``prepare_block_for_stream_paint`` (already on
@@ -329,10 +337,15 @@ def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) 
         user_text=trust.user_text,
         formality=trust.formality,
     )
-    return AttributionPolicy.rewrite_false_current_session(
+    attributed = AttributionPolicy.rewrite_false_current_session(
         aligned,
         memory_hints=task_input.memory_hints,
     )
+    # Expand repair may have already degraded the worker summary; if the writer
+    # still invents, the surface gate replaces with quote-only degraded text.
+    from palatium_ai.application.agents.formatter.expand_surface import enforce_expand_surface
+
+    return enforce_expand_surface(attributed, task_input)
 
 
 def clamp_confidence(value: float) -> float:
@@ -419,9 +432,13 @@ def _prompt_flags(task_input: FormatterInput) -> _PromptFlags:
             mechanical_cleanup((task_input.prior_context or "").strip()),
             FORMATTER_SOURCE_MAX_CHARS,
         )
+    # Writer ask is verbatim when Continuity carried ``raw_user_text``; rewritten
+    # ``context_packet.user_text`` stays the retrieval/routing query (I23 / ADR 0028).
+    raw_ask = (task_input.raw_user_text or "").strip()
+    packet_ask = (task_input.context_packet.user_text or "").strip()
     return _PromptFlags(
         source=source,
-        user_text=(task_input.context_packet.user_text or "").strip(),
+        user_text=raw_ask or packet_ask,
         has_attachments=has_attachments,
         social_synthesis=_needs_social_synthesis(
             task_kind=task_input.context_packet.task_kind,
@@ -440,31 +457,33 @@ def build_formatter_dialog_messages(task_input: FormatterInput) -> tuple[Message
       писатель обязан знать, о чём диалог, даже когда воркер уже дал материал. Прежнее
       ``if source`` давало модели полный ответ без единой реплики истории — отсюда
       «не помнит, о чём мы говорили» и ответы мимо уточняющего вопроса;
-    * при вложениях остаются только реплики пользователя: прежние ответы ассистента о
-      других файлах не должны становиться задачей этого хода;
+    * при вложениях без отсылки к prior остаются только реплики пользователя: прежние
+      ответы ассистента о других файлах не должны становиться задачей этого хода;
+      prior-bound follow-up («а что со штрафами?») при том же fence держит обе роли —
+      иначе длинный разбор файла забывается (alive dialog hold);
     * социальный синтез (``source`` пуст) видит только речь пользователя — прошлое
       уточнение ассистента не превращается в задание (055);
-    * лимит применяется к **целым** репликам от новых к старым — реплика не режется посреди
-      текста (I5), в отличие от прежнего ``as_prompt_block(per_turn_max_chars=…)``. Если
-      самый новый ход больше всего окна (длинный ответ), окно не обнуляется: остаются
-      целые реплики пользователя, чтобы тема треда не исчезла.
+    * лимит — в **токенах** реестра модели; overflow → extractive ``system``/``compaction``
+      с головой треда, а не молчаливый drop ранних ходов (I23 / ADR 0028). Реплика не
+      режется посреди текста (I5). Если самый новый ход один не помещается, окно не
+      обнуляется: остаются целые реплики пользователя, чтобы тема треда не исчезла.
     """
     flags = _prompt_flags(task_input)
     window = task_input.dialog_window
     if window is None or not window.turns:
         return ()
     messages = history_messages(window)
-    if flags.has_attachments:
-        # Unchanged: a turn about files must not inherit an answer about another file.
+    if flags.has_attachments and not task_input.refers_to_prior:
+        # A fresh file ask must not inherit an answer about another file.
         messages = tuple(message for message in messages if message.role == "user")
-    elif flags.social_synthesis:
-        # A spoken turn owes an answer to the *thread*, so it must see that the thread is
-        # already open. Dropping every assistant replica made the writer blind to its own
-        # «Привет!» and it greeted again (live 2026-11-26: 20/20 second turns re-opened).
-        # Only the newest answer comes back — the thread fact, not a stale clarification
-        # that could become this turn's task (055).
+    elif flags.social_synthesis and not task_input.refers_to_prior:
+        # A self-contained spoken turn keeps only the newest statement as the open-thread
+        # fact, so a stale clarification cannot become this turn's job (055). A prior-bound
+        # spoken turn is not narrowed at all: what it refers to is the dialog itself, so it
+        # reads the same whole turns every other writer path reads — nothing is filtered by
+        # content.
         messages = _with_last_assistant_answer(messages, window)
-    limited = limit_history_messages(messages, max_chars=FORMATTER_DIALOG_MAX_CHARS)
+    limited = limit_history_with_compaction(messages, max_tokens=FORMATTER_DIALOG_MAX_TOKENS)
     if not limited:
         return _whole_user_turns(messages)
     # A kept window with no assistant reply while the thread has one means the budget
@@ -472,7 +491,17 @@ def build_formatter_dialog_messages(task_input: FormatterInput) -> tuple[Message
     # had just started (live 2026-11-25: a follow-up arrived with «Теперь про штрафы.»
     # and nothing else). Dropping the oversized answer is allowed (a message is never
     # clipped, I5); dropping the topic is not, so the asks become the spine instead.
-    if any(message.role == "assistant" for message in messages) and not any(message.role == "assistant" for message in limited):
+    # A prior-bound turn (spoken or file follow-up) is the opposite defect: a user-only
+    # spine erases the assistant side of the exchange the ask refers to — keep what the
+    # budget held. Compaction (``system``/``compaction``) may carry an early assistant
+    # constraint without a live ``assistant`` role — that still counts as retaining the
+    # referent.
+    has_assistant = any(message.role == "assistant" for message in messages)
+    kept_assistant = any(message.role == "assistant" for message in limited)
+    kept_compaction = any(message.origin == "compaction" for message in limited)
+    if has_assistant and not kept_assistant and not kept_compaction:
+        if task_input.refers_to_prior and (flags.social_synthesis or flags.has_attachments):
+            return limited or _whole_user_turns(messages)
         return _whole_user_turns(messages) or limited
     return limited
 
@@ -495,18 +524,33 @@ def _with_last_assistant_answer(
     """
     asks = tuple(message for message in messages if message.role == "user")
     turns = DialogCorrectionPolicy.redact_superseded(window.turns)
-    last = next((index for index in range(len(turns) - 1, -1, -1) if turns[index].role == "assistant"), None)
-    if last is None:
+    # Newest *statement* answer is thread state. An unanswered slot question
+    # («Как к тебе обращаться?») is not — ``prior_window`` often ends on it because
+    # THIS ask sits only in ``user_text`` (exclude_trailing_user). Keeping the slot
+    # question made the writer invent «разговора не было» over a live dialog (alive
+    # 2026-12-01). Walk past trailing questions the same way we drop them when a
+    # newer user turn already follows (055).
+    last: int | None = None
+    answer = ""
+    for index in range(len(turns) - 1, -1, -1):
+        if turns[index].role != "assistant":
+            continue
+        candidate = _safe_prior_answer(turns[index].content)
+        if not candidate:
+            continue
+        if candidate.rstrip().endswith("?"):
+            continue
+        last = index
+        answer = candidate
+        break
+    if last is None or not answer:
+        # Nothing a human may see survived (slot question / protocol only): the state
+        # fact ``phatic_opening`` still opens the thread, and no empty message is built.
         return asks
     asks_after = sum(1 for turn in turns[last + 1 :] if turn.role == "user")
-    if asks_after:
-        # A newer ask sits between the answer and this turn: that answer is material for
-        # the newer ask, not a thread fact (055 — the stale clarification became the job).
-        return asks
-    answer = _safe_prior_answer(turns[last].content)
-    if not answer:
-        # Nothing a human may see survived (the replica was pure protocol): the state
-        # fact ``phatic_opening`` still opens the thread, and no empty message is built.
+    # A newer ask sits after a long prior: keep only a short statement as thread state
+    # (address ack); drop longer agendas — those are not this turn's job (055).
+    if asks_after and len(answer) > FORMATTER_SOCIAL_PRIOR_ACK_MAX_CHARS:
         return asks
     prior = Message(role="assistant", origin="history", content=answer)
     return (*asks, prior)
@@ -532,17 +576,17 @@ def _safe_prior_answer(content: str) -> str:
 def _whole_user_turns(messages: tuple[Message, ...]) -> tuple[Message, ...]:
     """Fallback when the window lost every assistant reply: keep the asks whole.
 
-    ``limit_history_messages`` returns nothing when the newest message does not fit, and
-    it can return a lone ask when an oversized answer sits between two asks; either way a
-    long assistant message erased the thread (live 2026-11-25). Dropping that answer is
-    allowed (a message is never clipped, I5), but dropping the user's asks makes the
+    ``limit_history_with_compaction`` returns nothing when the newest message does not fit,
+    and it can return a lone ask when an oversized answer sits between two asks; either
+    way a long assistant message erased the thread (live 2026-11-25). Dropping that answer
+    is allowed (a message is never clipped, I5), but dropping the user's asks makes the
     writer blind to the topic. When the window is user-only already, returning nothing is
     the honest outcome and the caller handles it.
     """
     asks = tuple(message for message in messages if message.role == "user")
     if not asks or asks == messages:
         return ()
-    return limit_history_messages(asks, max_chars=FORMATTER_DIALOG_MAX_CHARS)
+    return limit_history_with_compaction(asks, max_tokens=FORMATTER_DIALOG_MAX_TOKENS)
 
 
 def build_formatter_prompt_parts(
@@ -963,6 +1007,8 @@ def decode_formatter_input(input_context: dict[str, str]) -> FormatterInput:
         transformation=TransformPolicy.coerce(input_context.get("transformation")),
         prior_context=input_context.get("prior_context") or None,
         phatic_opening=_decode_phatic_opening(input_context.get("phatic_opening")),
+        refers_to_prior=input_context.get("refers_to_prior", "false").lower() == "true",
+        raw_user_text=str(input_context.get("raw_user_text") or "").strip(),
         allow_worker_fallback=input_context.get("allow_worker_fallback", "true").lower() != "false",
         profile_facts=profile_facts,
         turn_state=turn_state,

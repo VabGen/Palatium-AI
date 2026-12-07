@@ -262,18 +262,22 @@ async def test_list_active_facts_without_thread_has_no_thread_predicate() -> Non
 
 @pytest.mark.asyncio()
 async def test_list_active_facts_with_thread_uses_indexed_equality() -> None:
-    """A bound thread is an equality on the composite index, not an OR chain."""
+    """A bound thread uses two indexed equality seeks (thread + user-scoped ''), not OR."""
     transport = _FakeWriteTransport()
     port = Neo4jGraphWritePort(transport)
 
     await port.list_active_facts(user_id="u1", limit=4, thread_id="t-1")
 
+    assert len(transport.calls) == 2
     cypher, params = transport.calls[0]
     assert "f.thread_id = $thread_id" in cypher
     assert "f.thread_id IS NULL" not in cypher
     assert "$thread_id = ''" not in cypher
     assert params["thread_id"] == "t-1"
     assert params["user_id"] == "u1"
+    user_cypher, user_params = transport.calls[1]
+    assert "f.thread_id = ''" in user_cypher
+    assert "thread_id" not in user_params
 
 
 @pytest.mark.asyncio()

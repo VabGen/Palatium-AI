@@ -20,7 +20,10 @@ from palatium_ai.domain.hitl.file_choice import (
     PendingFileChoice,
 )
 from palatium_ai.domain.policies.file_reference import FileRefCandidate
-from palatium_ai.domain.policies.pending_file_choice import PendingFileChoicePolicy
+from palatium_ai.domain.policies.pending_file_choice import (
+    PendingFileChoiceExpiryPolicy,
+    PendingFileChoicePolicy,
+)
 
 _ID_A = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 _ID_B = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
@@ -264,3 +267,90 @@ async def test_resolver_reads_the_body_only_when_the_words_describe_the_file() -
     assert named is not None
     assert named.reason == "pending_choice_ordinal"
     assert blob.read_bytes.await_count == 2, "two candidates read once for the topical answer; none for the ordinal"
+
+
+# --------------------------------------------------------------------------- expiry (sprint A)
+
+
+def test_expiry_dismisses_unrelated_new_topic() -> None:
+    choice = PendingFileChoice(names=_NAMES[:2])
+    assert PendingFileChoiceExpiryPolicy.decide("Напиши функцию на Python для факториала", choice) == "dismiss_notice"
+
+
+def test_expiry_reoffers_when_ask_still_about_files() -> None:
+    choice = PendingFileChoice(names=_NAMES[:2])
+    assert PendingFileChoiceExpiryPolicy.decide("сравни файлы ещё раз", choice) == "reoffer"
+    assert PendingFileChoiceExpiryPolicy.decide(f"разбери {_NAMES[0]}", choice) == "reoffer"
+
+
+def test_expiry_defers_phatic_without_dismiss_or_reoffer() -> None:
+    """Alive: «привет»/«спасибо» must not cancel or remint the open file card."""
+    choice = PendingFileChoice(names=_NAMES[:2])
+    assert PendingFileChoiceExpiryPolicy.decide("привет", choice) == "defer"
+    assert PendingFileChoiceExpiryPolicy.decide("спасибо", choice) == "defer"
+
+
+def test_expiry_contentful_ask_is_not_defer() -> None:
+    """Negative: content after phatic leaves the closed class — not defer."""
+    from palatium_ai.domain.policies.extract_admission import ExtractAdmissionPolicy
+
+    choice = PendingFileChoice(names=_NAMES[:2])
+    for ask in (
+        "привет, а что в файле?",
+        "спасибо, а теперь таблицей",
+        "hi, what's in the file?",
+        "привіт, що у файлі",
+        "ку, покажи договор",
+        "привёт а что в файле",
+        "thanks, now as a table",
+    ):
+        assert ExtractAdmissionPolicy.is_phatic_only(ask) is False, ask
+        assert PendingFileChoiceExpiryPolicy.decide(ask, choice) != "defer", ask
+
+
+def test_expiry_reoffers_explicit_continue_ask() -> None:
+    """Alive: «продолжай» keeps the open file question (vicious cycle fix)."""
+    choice = PendingFileChoice(names=_NAMES[:2])
+    assert PendingFileChoiceExpiryPolicy.decide("продолжай", choice) == "reoffer"
+    assert PendingFileChoiceExpiryPolicy.still_engaged("продолжай", choice) is True
+
+
+def test_expiry_exhausted_after_max_consecutive_reoffers() -> None:
+    """Alive: three unanswered remints → exhausted (explicit notice), not endless reoffer."""
+    from palatium_ai.domain.policies.pending_file_choice import MAX_CONSECUTIVE_REOFFERS
+
+    choice = PendingFileChoice(names=_NAMES[:2])
+    assert MAX_CONSECUTIVE_REOFFERS == 3
+    assert PendingFileChoiceExpiryPolicy.decide("продолжай", choice, reoffer_count=MAX_CONSECUTIVE_REOFFERS - 1) == "reoffer"
+    assert PendingFileChoiceExpiryPolicy.decide("продолжай", choice, reoffer_count=MAX_CONSECUTIVE_REOFFERS) == "exhausted"
+
+
+def test_expiry_defer_expired_after_ttl() -> None:
+    """Alive: deferred hold past TTL → defer_expired (notice), not silent drop."""
+    from palatium_ai.domain.policies.pending_file_choice import DEFER_TTL_SECONDS
+
+    choice = PendingFileChoice(names=_NAMES[:2])
+    assert PendingFileChoiceExpiryPolicy.decide("привет", choice, hold_age_seconds=DEFER_TTL_SECONDS - 1) == "defer"
+    assert PendingFileChoiceExpiryPolicy.decide("привет", choice, hold_age_seconds=float(DEFER_TTL_SECONDS)) == "defer_expired"
+
+
+def test_expiry_still_engaged_on_stem_without_extension() -> None:
+    choice = PendingFileChoice(names=("Договор_поставки.pdf", "Смета.xlsx"))
+    assert PendingFileChoiceExpiryPolicy.still_engaged("договор поставки полностью", choice) is True
+
+
+def test_dismiss_copy_for_reoffer_cap_and_defer_ttl() -> None:
+    from palatium_ai.domain.hitl.copy import HitlCopyPolicy
+
+    exhausted = HitlCopyPolicy.pending_file_choice_dismissed(
+        locale="ru-RU",
+        file_count=2,
+        reason="reoffer_cap",
+    )
+    assert "не был подтверждён" in exhausted or "напоминаний" in exhausted
+    ttl = HitlCopyPolicy.pending_file_choice_dismissed(
+        locale="ru-RU",
+        file_count=2,
+        reason="defer_ttl",
+    )
+    assert "истёк" in ttl or "времени" in ttl

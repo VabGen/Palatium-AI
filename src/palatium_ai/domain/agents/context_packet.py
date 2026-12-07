@@ -8,9 +8,11 @@ from pydantic import BaseModel, Field
 
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
 from palatium_ai.domain.policies.types import (
+    ANSWER_SOURCE_DEFAULT,
     ATTACHMENT_SCOPE_DEFAULT,
     GROUNDING_DEFAULT,
     RESPONSE_SHAPE_DEFAULT,
+    AnswerSource,
     AttachmentScope,
     ComposerMode,
     GroundingMode,
@@ -49,6 +51,9 @@ class ContextPacket(BaseModel):
     #: Plurality of a thread-file ask (Intent axis). ``all`` = every file of the dialog;
     #: the worker expands it into one owner-scoped read per file (055).
     attachment_scope: AttachmentScope = Field(default=ATTACHMENT_SCOPE_DEFAULT)
+    #: Continuity answer world (ADR 0032). Researcher empty-knowledge fallback keys off
+    #: ``thread_attachments`` so clarify does not fire over real uploads (P1 living).
+    answer_source: AnswerSource = Field(default=ANSWER_SOURCE_DEFAULT)
     #: Attachment text for this turn, already wrapped in the untrusted fence by
     #: AttachmentService. Empty means "no attachments" (020, 065).
     untrusted_context: str = Field(default="", max_length=_MAX_UNTRUSTED_CONTEXT_CHARS)

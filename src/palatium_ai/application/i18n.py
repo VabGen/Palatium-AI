@@ -72,8 +72,8 @@ CANONICAL_LOCALES: Final[tuple[str, ...]] = ("ru", "en")
 #: is also the reference catalog the parity gate compares other locales against.
 FALLBACK_LOCALE: Final[str] = "en"
 
-#: Every value ``TurnState.address_formality`` can take. ``unset`` selects the default
-#: variant: silence about register must not be read as a choice the user never made.
+#: Every value ``TurnState.address_formality`` can take. ``unset`` selects the Fluent
+#: default variant (``*``) — for SED identity/greeting copy that is formal («вы», P3b).
 FORMALITY_VALUES: Final[tuple[AddressFormality, ...]] = ("unset", "informal", "formal")
 
 _FORMALITY_VARIABLE: Final[str] = "formality"

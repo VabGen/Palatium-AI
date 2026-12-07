@@ -184,3 +184,45 @@ def test_a_sentence_about_something_else_does_not_answer_the_card() -> None:
     ordered = tuple(item for item in files if item.filename in _NAMES)
 
     assert PendingFileChoicePolicy.select(pending, ordered, user_text="за 3 минуты") is None
+
+
+def test_two_contracts_question_on_b_then_elliptical_srok_stays_on_b() -> None:
+    """Alive golden: two contracts → ask about B → «а срок?» still binds B (not A, not a card).
+
+    End-to-end over the same policies the turn uses: last-mentioned sticky from *user*
+    turns, then elliptical continue via ``active_document_continue``. No LLM.
+    """
+    from palatium_ai.domain.policies.file_reference import last_mentioned_attachment_id
+
+    contract_a = FileRefCandidate(
+        attachment_id=uuid4(),
+        filename="Договор_А.docx",
+        created_at=_NOW - timedelta(days=1),
+    )
+    contract_b = FileRefCandidate(
+        attachment_id=uuid4(),
+        filename="Договор_Б.docx",
+        created_at=_NOW,
+    )
+    files = (contract_a, contract_b)
+    user_turns = (
+        "сравни оба договора",
+        "что в Договор_Б.docx по сторонам",
+    )
+
+    sticky = last_mentioned_attachment_id(files, user_turns)
+    assert sticky == contract_b.attachment_id
+
+    follow_up = FileReferencePolicy.resolve(
+        files,
+        hint_text="а срок?",
+        active_document_id=sticky,
+        cfg=resolver_config(),
+        now=_NOW,
+    )
+
+    assert follow_up.status == "resolved"
+    assert follow_up.attachment_id == contract_b.attachment_id
+    assert follow_up.filename == "Договор_Б.docx"
+    assert follow_up.reason == "active_document_continue"
+    assert not FileChoiceCardPolicy.mintable(follow_up.candidates), "elliptical follow-up must not remint a card"

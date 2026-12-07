@@ -336,11 +336,18 @@ class FinalizedTurn:
     the caller *after* finalize, and the artifact affordance is a client decision over
     this axis. Re-resolving it at the SSE site would make the frame and the persisted
     turn two sources of truth for one fact.
+
+    ``answer_source`` / ``clarify_answer_source`` / ``attachment_scope`` are Continuity
+    axes for composer chrome (ADR 0032 status, not a router). Same single-resolution
+    rule as ``response_shape``.
     """
 
     result: FormatterTaskResult
     revision: DocumentRevision | None = None
     response_shape: str | None = None
+    answer_source: str | None = None
+    clarify_answer_source: bool = False
+    attachment_scope: str | None = None
 
 
 def _publishable_output(document: ContentDocument | None) -> tuple[ContentDocument | None, int]:
@@ -361,16 +368,46 @@ def _publishable_output(document: ContentDocument | None) -> tuple[ContentDocume
     return clean_document(document)
 
 
+def _coerce_answer_source(raw: str | None) -> str | None:
+    """Closed AnswerSource for wire/persist; absent when the caller declared nothing."""
+    if raw is None:
+        return None
+    from palatium_ai.domain.types.axes import ANSWER_SOURCES
+
+    token = raw.strip()
+    if not token:
+        return None
+    return token if token in ANSWER_SOURCES else "none"
+
+
+def _coerce_attachment_scope(raw: str | None) -> str | None:
+    """Closed attachment_scope for wire/persist; absent when undeclared."""
+    if raw is None:
+        return None
+    from palatium_ai.domain.types.axes import ATTACHMENT_SCOPES
+
+    token = raw.strip()
+    if not token:
+        return None
+    return token if token in ATTACHMENT_SCOPES else "auto"
+
+
 def assistant_turn_payload(
     result: FormatterTaskResult,
     *,
     revision: DocumentRevision | None = None,
     response_shape: str | None = None,
+    answer_source: str | None = None,
+    clarify_answer_source: bool = False,
+    attachment_scope: str | None = None,
 ) -> dict[str, object] | None:
     """Persist document + HITL card ids/meta for hydrate — never capability tokens.
 
     ``response_shape`` is the Intent axis (not ``meta.kind``): optional so older
     turns stay readable; when set, lint/backtest can join findings by form (wave 4).
+
+    Continuity ``answer_source`` / ``attachment_scope`` follow the same optional rule
+    for composer chrome (ADR 0032) — status of the chosen world, not a client toggle.
     """
     from palatium_ai.domain.hitl.choice_resume import hitl_card_public_dump
     from palatium_ai.domain.policies.shape import ShapeRecipePolicy
@@ -389,6 +426,14 @@ def assistant_turn_payload(
         payload["revision"] = revision.model_dump(mode="json")
     if response_shape is not None:
         payload["response_shape"] = ShapeRecipePolicy.coerce(response_shape)
+    coerced_source = _coerce_answer_source(answer_source)
+    if coerced_source is not None:
+        payload["answer_source"] = coerced_source
+    if clarify_answer_source:
+        payload["clarify_answer_source"] = True
+    coerced_scope = _coerce_attachment_scope(attachment_scope)
+    if coerced_scope is not None:
+        payload["attachment_scope"] = coerced_scope
     return payload
 
 
@@ -399,6 +444,9 @@ def stream_result_frame(
     thread_id: str,
     revision: DocumentRevision | None = None,
     response_shape: str | None = None,
+    answer_source: str | None = None,
+    clarify_answer_source: bool = False,
+    attachment_scope: str | None = None,
 ) -> dict[str, object]:
     """Final SSE frame of a turn: the agent result plus the server-computed diff.
 
@@ -411,6 +459,9 @@ def stream_result_frame(
     the declared form of the answer body, and a live turn must expose the axis the
     persisted turn already stores. Absent when the caller has no axis to declare, so an
     older client sees exactly the frame it saw before.
+
+    Continuity ``answer_source`` / ``attachment_scope`` follow the same live/hydrate
+    parity for composer chrome (ADR 0032).
     """
     from palatium_ai.domain.policies.shape import ShapeRecipePolicy
 
@@ -428,6 +479,14 @@ def stream_result_frame(
         frame["revision"] = revision.model_dump(mode="json")
     if response_shape is not None:
         frame["response_shape"] = ShapeRecipePolicy.coerce(response_shape)
+    coerced_source = _coerce_answer_source(answer_source)
+    if coerced_source is not None:
+        frame["answer_source"] = coerced_source
+    if clarify_answer_source:
+        frame["clarify_answer_source"] = True
+    coerced_scope = _coerce_attachment_scope(attachment_scope)
+    if coerced_scope is not None:
+        frame["attachment_scope"] = coerced_scope
     return frame
 
 

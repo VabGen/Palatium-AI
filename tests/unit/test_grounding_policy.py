@@ -17,11 +17,36 @@ def test_empty_flag_off_stubs() -> None:
 def test_empty_optional_degrades() -> None:
     d = GroundingPolicy.decide_empty_retrieval(enabled=True, grounding="optional")
     assert d.action == "degrade_reason"
+    assert d.action != "clarify"
+
+
+def test_optional_empty_retrieve_is_not_clarify() -> None:
+    """Social/optional empty hits degrade — clarify is reserved for required/knowledge."""
+    d = GroundingPolicy.decide_empty_retrieval(
+        enabled=True,
+        grounding="optional",
+        task_kind="social_conversation",
+    )
+    assert d.action == "degrade_reason"
+    assert d.reason == "grounding_optional_empty"
+    assert d.action != "clarify"
 
 
 def test_empty_required_clarifies() -> None:
     d = GroundingPolicy.decide_empty_retrieval(enabled=True, grounding="required")
     assert d.action == "clarify"
+    assert d.reason == "grounding_required_empty"
+
+
+def test_knowledge_empty_is_honest_clarify_not_degrade() -> None:
+    """Knowledge ask with zero hits must not degrade into LLM small-talk."""
+    d = GroundingPolicy.decide_empty_retrieval(
+        enabled=True,
+        grounding="optional",
+        task_kind="knowledge_request",
+    )
+    assert d.action == "clarify"
+    assert d.reason == "grounding_knowledge_empty"
 
 
 def test_required_blocks_prior_skip_when_adaptive_on() -> None:
@@ -85,3 +110,14 @@ def test_empty_corpus_clarification_works_without_a_query() -> None:
     text = GroundingPolicy.empty_corpus_clarification(None)
     assert "ни одного документа" in text
     assert "«»" not in text
+
+
+def test_clarification_strips_selected_option_machine_chrome() -> None:
+    """Alive: HITL ``[selected_option …]`` must not appear in user-facing grounding copy."""
+    ask = "не понял покажи в одном файле и что в другом [selected_option action_id=choice_3] Два отдельных блока"
+    text = GroundingPolicy.empty_corpus_clarification(ask)
+    assert "selected_option" not in text
+    assert "action_id" not in text
+    assert "choice_3" not in text
+    assert "Два отдельных блока" in text or "покажи в одном файле" in text
+    assert GroundingPolicy.display_query(ask) == ("не понял покажи в одном файле и что в другом Два отдельных блока")

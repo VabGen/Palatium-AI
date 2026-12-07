@@ -156,6 +156,11 @@ def main() -> int:
     _run("import layers (000)", ["uv", "run", "python", "scripts/check_import_layers.py"])
     # S1: the untrusted-envelope grammar is spelled only in core/prompting.
     _run("fence literals (S1)", ["uv", "run", "python", "scripts/check_fence_literals.py"])
+    _run("EDMS fixtures gate", ["uv", "run", "python", "scripts/check_edms_fixtures.py"])
+    _run(
+        "tracked env secrets gate (I1.3 baseline)",
+        ["uv", "run", "python", "scripts/check_env_secrets.py", "--baseline"],
+    )
     _run(
         "mypy --strict (src/palatium_ai)",
         [

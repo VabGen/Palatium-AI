@@ -26,6 +26,7 @@
 | [SPEC-005](SPEC-005.md) Profile Facts | I8 | P0-5 | 003, 004 | `domain/memory/profile_facts.py`, `domain/memory/known_facts.py`, `memory_recall.py` |
 | [SPEC-006](SPEC-006.md) Observability | поддержка всех | P0-6 (параллельно) | — | `agents/harness.py`, `docker-compose.yml` |
 | [SPEC-007](SPEC-007.md) Turn Budget Guard | I13 (+I1/I2/I7/I11) | P0-7 | 004 | `domain/policies/turn_budget.py`, `services/turn_budget_guard.py`, `agents/harness.py`, `orchestration/nodes.py`, `writer.py`, `policy.yaml → budgets.enforcement` |
+| [SPEC-008](SPEC-008.md) Answer Source Routing | I2, I4, I6, I8, I11 | Alive W0–W5 | 002, 004; ADR 0032 | `domain/types/axes.py` (`AnswerSource`), `domain/policies/answer_source.py`; Continuity/Planner W2–W3 |
 
 Каталог системного текста (не спека): [`i18n.md`](i18n.md) — Fluent-каталог гарантий,
 fallback по скрипту, регистр из `TurnState`, паритет-гейт и офлайн-перевод с маркером
@@ -167,7 +168,7 @@ R1 **закрыт 2026-11-20**: CAS версии `TurnState` выполняет�
   `max_llm_calls`/`latency_budget_ms` — реализовано в SPEC-007: `Harness` останавливает
   запрос до отправки, узел перехватывает `BudgetExhaustedError`, ребро выбирает терминального
   писателя (`deterministic`/`honest_exit`, без LLM). Раскатка — `budgets.enforcement: shadow`
-  (дедлайн перехода в `enforce` — 2026-12-03); I13 ратифицирован в том же PR.
+  (shadow до `2026-12-17`, SPEC-007 §5.1; enforce — по условиям §5, не по календарю); I13 ратифицирован в том же PR.
   **Три поправки (Wave 24):** `llm_calls` = `attempts` без `max()` (+ error
   `turn_tokens.meter_bypass`, если usage-сэмплов больше, чем запросов); baseline помечен
   `unit="successful_calls"` + обязательный `unit_note`, рядом с `llm_calls` логируется
@@ -187,8 +188,10 @@ R1 **закрыт 2026-11-20**: CAS версии `TurnState` выполняет�
   проверка + мутации в ratchet),
   `I22` (2026-11-26: перефразировать запрос могут только `verified`-факты и пины треда —
   ADR 0008/055, `tests/invariants/test_i22_rewrite_uses_only_trusted_memory.py`:
-  поведенческая проверка `rewrite_hint_texts` + AST-стражи на путь Contextualizer)
-  и meta-ратчет — полный набор `I1`–`I22`, `--run` зелёный по каждому.
+  поведенческая проверка `rewrite_hint_texts` + AST-стражи на путь Contextualizer),
+  `I23` (2026-12-01: overflow истории писателя → extractive compaction, ask = `raw_user_text` —
+  ADR 0028, `tests/invariants/test_i23_writer_history_compacts_not_drops.py`)
+  и meta-ратчет — полный набор `I1`–`I23`, `--run` зелёный по каждому.
   **Мутационный аудит (2026-11-19):** каждый продовый guard гасился, модуль инварианта краснел;
   декоративных гейтов нет, с ратификации не снят никто — детали в
   [`ratification-audit-2026-11-19.md`](ratification-audit-2026-11-19.md).

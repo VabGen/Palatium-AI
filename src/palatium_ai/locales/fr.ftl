@@ -23,6 +23,12 @@ identity_name_stated =
        *[formal] Vous vous appelez { $name }.
     }
 
+identity_location_stated =
+    { $formality ->
+        [formal] Vous habitez à { $location }.
+       *[informal] Tu habites à { $location }.
+    }
+
 provenance_unverified = Réponse non confirmée par des sources externes.
 assumption_based_on = Cette réponse repose sur une hypothèse.
 assumption_basis_optional_retrieval_empty = La recherche dans les sources disponibles n'a rien donné.

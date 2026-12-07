@@ -21,9 +21,17 @@ social_continuation = Я на зв'язку.
 
 identity_name_stated =
     { $formality ->
-        [formal] Вас звати { $name }.
-       *[informal] Тебе звати { $name }.
+        [informal] Тебе звати { $name }.
+       *[formal] Вас звати { $name }.
     }
+
+identity_location_stated =
+    { $formality ->
+        [informal] Ти живеш у { $location }.
+       *[formal] Ви живете в { $location }.
+    }
+
+address_preference_ack = Добре, { $name }.
 
 provenance_unverified = Відповідь без підтвердження у зовнішніх джерелах.
 assumption_based_on = Відповідь ґрунтується на припущенні.

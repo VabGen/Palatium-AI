@@ -325,6 +325,139 @@ async def test_no_question_means_no_resolver_call() -> None:
     _ = SimpleNamespace(session_id=session_id_var.get(), turn_id=turn_id_var.get())
 
 
+async def test_reoffer_ceiling_exhausts_after_three_unanswered_remints() -> None:
+    """Contract: consecutive reoffers cap at 3 — fourth engage dismisses with reoffer_cap.
+
+    Drives IntentService session keys the live turn uses (count + dismiss reason), not
+    the pure policy alone.
+    """
+    from palatium_ai.domain.hitl.file_choice import (
+        HITL_FILE_CHOICE_DISMISS_REASON_KEY,
+        HITL_FILE_CHOICE_DISMISSED_N_KEY,
+        HITL_FILE_CHOICE_HOLD_KEY,
+        HITL_FILE_CHOICE_REOFFER_COUNT_KEY,
+        HITL_FILE_CHOICE_REOFFER_KEY,
+    )
+    from palatium_ai.domain.policies.pending_file_choice import MAX_CONSECUTIVE_REOFFERS
+
+    assert MAX_CONSECUTIVE_REOFFERS == 3
+    sessions = _Sessions(_session_with(_state(pending=PendingFileChoice(names=_NAMES))))
+    service = _service(_ChoiceResolver(None), sessions)
+
+    for index in range(MAX_CONSECUTIVE_REOFFERS):
+        resolved = await service._resolve_turn_attachment_ids(  # type: ignore[attr-defined]
+            None,
+            thread_id=_THREAD,
+            text="продолжай",
+            user_id=_USER,
+            turn_id=f"reoffer-{index}",
+            restore_pending=True,
+        )
+        assert resolved is None
+        ctx = sessions._ctx[_THREAD]
+        assert ctx.get(HITL_FILE_CHOICE_REOFFER_KEY) == "1"
+        assert ctx.get(HITL_FILE_CHOICE_HOLD_KEY) in ("", None)
+        assert int(str(ctx.get(HITL_FILE_CHOICE_REOFFER_COUNT_KEY) or "0")) == index + 1
+
+    resolved = await service._resolve_turn_attachment_ids(  # type: ignore[attr-defined]
+        None,
+        thread_id=_THREAD,
+        text="продолжай",
+        user_id=_USER,
+        turn_id="reoffer-exhausted",
+        restore_pending=True,
+    )
+    assert resolved is None
+    ctx = sessions._ctx[_THREAD]
+    assert ctx.get(HITL_FILE_CHOICE_REOFFER_KEY) in ("", None)
+    assert ctx.get(HITL_FILE_CHOICE_DISMISS_REASON_KEY) == "reoffer_cap"
+    assert ctx.get(HITL_FILE_CHOICE_DISMISSED_N_KEY) == str(len(_NAMES))
+    assert ctx.get(HITL_FILE_CHOICE_REOFFER_COUNT_KEY) in ("", None)
+
+
+async def test_contentful_ask_after_defer_reoffers_or_dismisses_hold() -> None:
+    """Open defer hold + contentful ask must leave defer: file-engaged → reoffer, else dismiss."""
+    from palatium_ai.domain.hitl.file_choice import (
+        HITL_FILE_CHOICE_DISMISS_REASON_KEY,
+        HITL_FILE_CHOICE_HOLD_KEY,
+        HITL_FILE_CHOICE_HOLD_SINCE_KEY,
+        HITL_FILE_CHOICE_REOFFER_KEY,
+    )
+
+    # Fresh hold timestamp — older than DEFER_TTL would trip defer_expired first.
+    hold_since = datetime.now(UTC).isoformat()
+
+    # File-engaged contentful: reuse the question (reoffer), clear hold.
+    sessions = _Sessions(
+        {
+            **_session_with(_state(pending=PendingFileChoice(names=_NAMES))),
+            HITL_FILE_CHOICE_HOLD_KEY: "1",
+            HITL_FILE_CHOICE_HOLD_SINCE_KEY: hold_since,
+        }
+    )
+    service = _service(_ChoiceResolver(None), sessions)
+    await service._resolve_turn_attachment_ids(  # type: ignore[attr-defined]
+        None,
+        thread_id=_THREAD,
+        text="сравни файлы ещё раз",
+        user_id=_USER,
+        turn_id="after-defer-reoffer",
+        restore_pending=True,
+    )
+    ctx = sessions._ctx[_THREAD]
+    assert ctx.get(HITL_FILE_CHOICE_REOFFER_KEY) == "1"
+    assert ctx.get(HITL_FILE_CHOICE_HOLD_KEY) in ("", None)
+    assert ctx.get(HITL_FILE_CHOICE_HOLD_SINCE_KEY) in ("", None)
+
+    # Unrelated contentful: dismiss the hold (not silent defer).
+    sessions2 = _Sessions(
+        {
+            **_session_with(_state(pending=PendingFileChoice(names=_NAMES))),
+            HITL_FILE_CHOICE_HOLD_KEY: "1",
+            HITL_FILE_CHOICE_HOLD_SINCE_KEY: hold_since,
+        }
+    )
+    service2 = _service(_ChoiceResolver(None), sessions2)
+    await service2._resolve_turn_attachment_ids(  # type: ignore[attr-defined]
+        None,
+        thread_id=_THREAD,
+        text="Напиши функцию на Python для факториала",
+        user_id=_USER,
+        turn_id="after-defer-dismiss",
+        restore_pending=True,
+    )
+    ctx2 = sessions2._ctx[_THREAD]
+    assert ctx2.get(HITL_FILE_CHOICE_HOLD_KEY) in ("", None)
+    assert ctx2.get(HITL_FILE_CHOICE_REOFFER_KEY) in ("", None)
+    assert ctx2.get(HITL_FILE_CHOICE_DISMISS_REASON_KEY) == "new_topic"
+
+
+async def test_hold_keeps_pending_across_prepare() -> None:
+    """Runner: HOLD keeps pending across prepare so a later contentful turn can reuse it."""
+    from palatium_ai.domain.hitl.file_choice import HITL_FILE_CHOICE_HOLD_KEY
+
+    sessions = _Sessions(
+        {
+            **_session_with(_state(pending=PendingFileChoice(names=_NAMES))),
+            HITL_FILE_CHOICE_HOLD_KEY: "1",
+        }
+    )
+    runner = _runner(sessions)
+    prepared = await runner._prepare_graph_input(
+        text="сравни файлы ещё раз",
+        thread_id=_THREAD,
+        task_id="hold-keep",
+        user_id=_USER,
+        org_id=None,
+        revision_feedback=None,
+        untrusted_context="",
+        attachment_context=None,
+    )
+    state = cast("Any", prepared["graph_input"])["turn_state"]
+    assert isinstance(state.pending_file_choice, PendingFileChoice)
+    assert state.pending_file_choice.names == _NAMES
+
+
 # --------------------------------------------------------------------------- finalize side
 
 

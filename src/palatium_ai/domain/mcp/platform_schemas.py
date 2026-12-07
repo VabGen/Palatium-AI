@@ -354,6 +354,45 @@ PLATFORM_SKILL_MANAGE_SCHEMA = pinned_input_schema(PlatformSkillManageInput)
 PLATFORM_READ_ATTACHMENT_SCHEMA = pinned_input_schema(PlatformReadAttachmentInput)
 
 
+class PlatformCodeExecuteInput(BaseModel):
+    """Input for ``mcp:platform.code_execute`` (write/execute; HITL + sandbox, ADR 0029)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    user_id: str = Field(min_length=1, max_length=128, description="Owner user id (audit / RLS).")
+    thread_id: str = Field(min_length=1, max_length=128, description="Conversation thread.")
+    source_text: str = Field(
+        min_length=1,
+        max_length=200_000,
+        description="Python source to run in the one-shot sandbox.",
+    )
+    code_sha256: str = Field(
+        min_length=64,
+        max_length=64,
+        description="SHA-256 hex of source_text; must match at execute time.",
+    )
+    image_digest: str = Field(
+        min_length=1,
+        max_length=256,
+        description="Allow-listed sandbox image digest/tag.",
+    )
+    job_id: str = Field(min_length=1, max_length=64, description="Fencing / idempotency job id.")
+    attachment_ids_json: str = Field(
+        default="[]",
+        max_length=8_000,
+        description="JSON array of attachment UUID strings (explicit user selection).",
+    )
+    timeout_seconds: str = Field(default="10", max_length=3, description="Wall-clock timeout.")
+    memory_mb: str = Field(default="512", max_length=4, description="Memory limit in MiB.")
+    cpus: str = Field(default="1.0", max_length=8, description="CPU limit.")
+    pids_limit: str = Field(default="64", max_length=3, description="PIDs limit.")
+    max_stdout_bytes: str = Field(default="65536", max_length=8, description="Stdout/stderr cap.")
+    max_artifact_bytes: str = Field(default="2097152", max_length=10, description="Artifacts cap.")
+
+
+PLATFORM_CODE_EXECUTE_SCHEMA = pinned_input_schema(PlatformCodeExecuteInput)
+
+
 class PlatformReadAttachmentOutput(BaseModel):
     """Frozen envelope for ``mcp:platform.read_attachment`` results (output validate, 070)."""
 
@@ -391,6 +430,7 @@ class PlatformSearchKnowledgeOutput(BaseModel):
 
 
 __all__ = [
+    "PLATFORM_CODE_EXECUTE_SCHEMA",
     "PLATFORM_EXPLAIN_BELIEF_SCHEMA",
     "PLATFORM_EXTRACT_TRANSCRIPT_MEMORIES_SCHEMA",
     "PLATFORM_FORGET_MEMORY_SCHEMA",
@@ -406,6 +446,7 @@ __all__ = [
     "PLATFORM_SKILL_REFERENCE_SCHEMA",
     "PLATFORM_SKILL_SEARCH_SCHEMA",
     "PLATFORM_WEB_FALLBACK_SCHEMA",
+    "PlatformCodeExecuteInput",
     "PlatformExplainBeliefInput",
     "PlatformExtractTranscriptMemoriesInput",
     "PlatformForgetMemoryInput",

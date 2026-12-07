@@ -34,7 +34,7 @@ and delivery expectations. Not user memory; not `.agent/MEMORY.md`.
 - Local refs: `.cursor/references/` (MCP `kimi-docs`). Clones under references/skills are not product SoT.
 
 ## Executable law
-Инварианты I1–I22 в `.cursor/rules/000-answer-constitution.mdc` обязательны.
+Инварианты I1–I23 в `.cursor/rules/000-answer-constitution.mdc` обязательны.
 Задача не считается выполненной без зелёных:
   uv run python scripts/check_invariant_ratchet.py --run
   uv run pytest tests/contract -q

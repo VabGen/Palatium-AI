@@ -6,16 +6,16 @@ report explaining that the name lived in ``user_facts`` but not in ``<formatter_
 
 ADR 0020 re-ratified *how* the utterance is produced, not whether it must be one: a live
 social turn is composed by the writer, because the greeting and a question about the
-assistant's own behaviour are language. The invariant is therefore measured at three
-seams — the turn must reach the writer, the assembled document must stay an utterance, and
-a turn with no calls left must still owe the shipped template.
+assistant's own behaviour are language. ADR 0028 retires the canned greeting on the two
+emergency paths — budget exhaustion and a meta-leak tripwire — so those seams now owe an
+honest exit / keep+review, never «Я на связи.» The invariant is measured at four seams.
 
 | Seam | Production point | Mutation that must turn this module red |
 |---|---|---|
 | model path | ``nodes._terminal_formatter_result`` | add a social short-circuit back → red |
 | output guard | ``nodes._gate_meta_answer`` | stop calling it after the model result → red |
 | shape rule | ``MetaAnswerPolicy.evaluate`` | drop the chrome check → red |
-| exhausted template | ``writer.render_budget_exhausted`` | drop the greeting row → red |
+| exhausted exit | ``writer.render_budget_exhausted`` | reintroduce a canned greeting → red |
 """
 
 from __future__ import annotations
@@ -133,8 +133,8 @@ async def test_a_live_social_turn_reaches_the_writer_not_a_short_circuit() -> No
     assert await nodes._terminal_formatter_result(_state()) is None  # type: ignore[arg-type]
 
 
-def test_a_budget_exhausted_social_turn_still_owes_the_shipped_greeting() -> None:
-    """The template did not disappear: it is the answer when no model call is left."""
+def test_a_budget_exhausted_social_turn_exits_honestly_not_with_a_greeting() -> None:
+    """Alive 2026-12-01: exhausted social owes an honest exit, never «Я на связи.» / a name greeting."""
     state = {**_state(), "budget_exhausted": "calls"}
     result = writer.render_budget_exhausted(state, profile=_verified_profile("Анна"))  # type: ignore[arg-type]
 
@@ -142,13 +142,15 @@ def test_a_budget_exhausted_social_turn_still_owes_the_shipped_greeting() -> Non
     assert result.output is not None
     text = result.output.plain_text()
     assert text.strip(), "I20: the exhausted turn still owes an answer"
-    assert "Анна" in text
+    assert "лимит" in text.lower()
+    assert "Я на связи." not in text
+    assert "Анна" not in text, "a canned greeting must not steal the exhausted social turn"
     assert MetaAnswerPolicy.evaluate(task_kind="social_conversation", document=result.output).leaked is False
 
 
 @pytest.mark.asyncio()
-async def test_a_report_on_a_greeting_is_replaced_by_the_greeting(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The guard is the net for every path the deterministic greeting does not cover."""
+async def test_a_report_on_a_greeting_is_kept_under_review_not_swapped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """I20 tripwire stays; repair is keep+review, never a canned greeting (ADR 0020)."""
     drifted = FormatterTaskResult(
         task_id="task-1",
         agent_role="formatter",
@@ -181,21 +183,14 @@ async def test_a_report_on_a_greeting_is_replaced_by_the_greeting(monkeypatch: p
     assert result is not None
     assert result.output is not None
     assert result.output.title is None
-    assert [block.type for block in result.output.blocks] == ["paragraph"]
-    assert "Ситуация" not in result.output.plain_text()
+    assert result.requires_review is True
+    assert "Я на связи." not in result.output.plain_text()
     assert "formatter_input" not in result.output.plain_text()
 
 
-def test_a_stored_verified_name_is_the_greeting_not_a_report() -> None:
-    """The user's actual expectation — «ты запомнил моё имя» — is met deterministically."""
-    result = writer.render_social_greeting(_state(), profile=_verified_profile("Анна"))  # type: ignore[arg-type]
-
-    assert result is not None
-    assert result.output is not None
-    text = result.output.plain_text()
-    assert "Анна" in text
-    verdict = MetaAnswerPolicy.evaluate(task_kind="social_conversation", document=result.output)
-    assert verdict.leaked is False
+def test_social_greeting_template_is_retired() -> None:
+    """Product voice is composed; the greeting symbol fails closed to None (I11)."""
+    assert writer.render_social_greeting(_state(), profile=_verified_profile("Анна")) is None  # type: ignore[arg-type]
 
 
 def test_chrome_on_a_phatic_turn_is_a_leak_by_shape() -> None:
@@ -232,6 +227,29 @@ async def test_a_continuation_mislabelled_social_keeps_its_answer() -> None:
     gated = await nodes._gate_meta_answer(result, _state(routing_intent=intent))
 
     assert gated is result, "a real answer must not be swapped for the greeting"
+
+
+@pytest.mark.asyncio()
+async def test_a_substantive_revision_after_prior_keeps_its_answer() -> None:
+    """Live 2026-12-01: «я просил тезисный анализ» after a document answer → not «Я на связи.»."""
+    intent = _intent().model_copy(
+        update={
+            "continuation_kind": "new_topic",
+            "prior_context": "Паспорт договора\nТип: Договор оказания услуг.",
+        }
+    )
+    result = FormatterTaskResult(
+        task_id="task-1",
+        agent_role="formatter",
+        status="success",
+        confidence=0.9,
+        output=_drifted_report(),
+    )
+    state = _state(routing_intent=intent, user_text="я просил тезисный анализ")
+
+    gated = await nodes._gate_meta_answer(result, state)
+
+    assert gated is result, "a revision of a document answer must not become the greeting template"
 
 
 def test_the_formatter_prompt_does_not_ask_for_prose_from_an_empty_field() -> None:

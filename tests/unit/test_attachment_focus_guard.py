@@ -40,7 +40,7 @@ def _classification(*, task_kind: str, focus: str) -> IntentTaskResult:
     )
 
 
-def _state(*, task_kind: str, focus: str) -> AgentGraphState:
+def _state(*, task_kind: str, focus: str, transformation: str = "none") -> AgentGraphState:
     return cast(
         "AgentGraphState",
         {
@@ -52,6 +52,7 @@ def _state(*, task_kind: str, focus: str) -> AgentGraphState:
             "routing_intent": EffectiveRoutingIntent(
                 task_kind=task_kind,  # type: ignore[arg-type]  # closed Literal under test
                 reasoning="axis under test",
+                transformation=transformation,  # type: ignore[arg-type]
             ),
         },
     )
@@ -102,6 +103,37 @@ def test_file_ask_keeps_the_fence() -> None:
     state = _state(task_kind="knowledge_request", focus="current_uploads")
     assert selectors.uploads_in_scope(state) is True
     assert "Договор поставки №42" in _packet(state)
+
+
+def test_expand_transform_keeps_sticky_fence_despite_focus_none() -> None:
+    """Elliptical deepen with attachment_focus=none must still feed ExpandAnswerPolicy."""
+    state = _state(task_kind="knowledge_request", focus="none", transformation="expand")
+    assert selectors.uploads_in_scope(state) is True
+    assert "Договор поставки №42" in _packet(state)
+
+
+def test_expand_keeps_prior_alongside_sticky_fence() -> None:
+    """ExpandAnswerPolicy needs prior even when the fence stays in the prompt."""
+    state = cast(
+        "AgentGraphState",
+        {
+            "task_id": "task-guard",
+            "thread_id": "thread-guard",
+            "user_text": "а подробнее",
+            "untrusted_context": _FENCE,
+            "classification": _classification(task_kind="knowledge_request", focus="none"),
+            "routing_intent": EffectiveRoutingIntent(
+                task_kind="knowledge_request",
+                reasoning="expand over file",
+                transformation="expand",
+                prior_context="Кратко: срок поставки 30 дней.",
+                trust_prior_for_workers=True,
+                continuation_kind="format",
+            ),
+        },
+    )
+    assert selectors.uploads_in_scope(state) is True
+    assert selectors.resolved_prior_assistant_content(state) == "Кратко: срок поставки 30 дней."
 
 
 def test_detach_reason_is_observable() -> None:

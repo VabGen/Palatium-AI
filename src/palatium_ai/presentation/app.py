@@ -32,6 +32,7 @@ from palatium_ai.presentation.api.routers import (
     agents,
     attachments,
     auth,
+    code_execute,
     documents,
     feedback,
     health,
@@ -147,6 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(documents.router, prefix="/api/documents", tags=["documents"])
     application.include_router(attachments.router, prefix="/api/attachments", tags=["attachments"])
     application.include_router(memory.router, prefix="/api/memory", tags=["memory"])
+    application.include_router(code_execute.router, prefix="/api/code-execute", tags=["code-execute"])
     application.include_router(health.router, tags=["health"])
     application.include_router(metrics.router, tags=["observability"])
     application.include_router(feedback.router, prefix="/api", tags=["feedback"])
@@ -310,15 +312,46 @@ def _assert_environment_hardening(settings: Settings) -> None:
     _assert_hitl_hardening(settings)
 
 
+def _is_weak_jwt_issuer_secret(secret: str) -> bool:
+    """Lab placeholders must not ship as Palatium-as-issuer material (020 / ADR 0031)."""
+    lowered = secret.casefold()
+    return any(
+        marker in lowered
+        for marker in (
+            "change-me",
+            "changeme",
+            "dev-only",
+            "dev_only",
+            "not-a-secret",
+            "placeholder",
+        )
+    )
+
+
 def _assert_identity_hardening(settings: Settings) -> None:
     """Auth, token signing and origin allow-list (020)."""
     if not settings.security.auth_enabled:
         raise RuntimeError("AUTH_ENABLED must be true when ENVIRONMENT is staging or production")
-    # 020 / 055: symmetric JWT in a hardened environment is a shared-secret footgun — require
-    # asymmetric signing/verification (JWKS). Default HS256 must not silently reach production.
+    # ADR 0031 Palatium-as-issuer: HS* + strong server-only JWT_SECRET is the embed path.
+    # RS*/ES*+JWKS remains for verify-only IdP deployments (no local mint).
     algorithm = str(settings.security.jwt_algorithm).strip().upper()
     if algorithm.startswith("HS"):
-        raise RuntimeError("JWT_ALGORITHM must be asymmetric (RS*/ES*) when ENVIRONMENT is staging or production")
+        raw = settings.security.jwt_secret
+        secret = raw.get_secret_value().strip() if raw is not None else ""
+        if len(secret) < 32:
+            raise RuntimeError(
+                "JWT_SECRET must be at least 32 characters for Palatium-as-issuer "
+                "when ENVIRONMENT is staging or production"
+            )
+        if _is_weak_jwt_issuer_secret(secret):
+            raise RuntimeError(
+                "JWT_SECRET looks like a lab placeholder; set a unique issuer secret "
+                "when ENVIRONMENT is staging or production"
+            )
+    elif not (algorithm.startswith("RS") or algorithm.startswith("ES")):
+        raise RuntimeError(
+            f"Unsupported JWT_ALGORITHM {algorithm!r} when ENVIRONMENT is staging or production"
+        )
     # 020: allowed origins are an explicit allow-list; loopback defaults must not leak into a hardened env.
     loopback = tuple(origin for origin in settings.security.cors_origin_list if _is_loopback_origin(origin))
     if loopback:

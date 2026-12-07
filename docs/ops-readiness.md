@@ -168,7 +168,8 @@ uv run python scripts/run_agent_evals_nightly.py
 | RLS `memory.entries` / `knowledge.*` | — | policy + `FORCE`; session `set_config('palatium.user_id')` via `set_rls_user_scope` (fail-closed); role `palatium_app` **NOBYPASSRLS** (migration `b3c4d5e6f7a8`) |
 | Direct `PlatformToolHandler.call_tool` | — | bypasses actor bind (tests/local only); production path goes through `call_mcp_tool` |
 | `POST /api/memory/extract` | — | HITL `mem-extract-*`; **503** если sleep-time worker выключен |
-| `GRAPH_QUERY_BACKEND` | `in_memory` | **staging/prod: `neo4j`** (GET `/ready` warns otherwise; SB4) |
+| `GRAPH_QUERY_BACKEND` | `in_memory` | Intentional `in_memory` is option A (flat medium SoT; Neo4j code kept). GET `/ready` does **not** warn solely for `in_memory`. Pair with `MEMORY_PROMOTE_ENABLED=false` — `/ready` **degrades** when `in_memory` + promote on (process-local stub). `neo4j` remains available to re-enable L4. |
+| `MEMORY_PROMOTE_ENABLED` | `true` | With `GRAPH_QUERY_BACKEND=in_memory` set **`false`** (option A). With `neo4j`, keep `true` for medium→graph promote. |
 | `MEMORY_BACKEND` | `postgres` | staging/prod force `postgres` (GET `/ready`) |
 | `memory-consolidate` compose | profile `memory-jobs` — part of the default stack (`make up`) | promote every promotable owner (`--all-users` via SECURITY DEFINER RPC; `MEMORY_PROMOTE_ALL_USERS=true`) + retention plan; `MEMORY_PROMOTE_USER_IDS` only pins extra explicit scopes (SB4) |
 | Memory Select SLA | scratchpad+L2 same-session; L3 next turn+; L4 after promote (≥`MEMORY_PROMOTE_MIN_ACCESS_FREQUENCY`) | Super Brain |

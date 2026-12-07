@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from palatium_ai.core.context.tokens import count_tokens
 from palatium_ai.core.prompting.fences import SERVICE_MARKER
 from palatium_ai.domain.dialog.messages import Message, Origin
 from palatium_ai.domain.memory.turns import DialogRole, DialogTurn, DialogTurnWindow
@@ -166,6 +167,85 @@ def limit_history_messages(
     return kept
 
 
+def limit_history_with_compaction(
+    messages: Sequence[Message],
+    *,
+    max_tokens: int,
+) -> tuple[Message, ...]:
+    """Writer/dialog budget in tokens: keep newest whole turns; omit older via extractive compact.
+
+    Silent drop of early constraints is forbidden (I23 / ADR 0028): when the token budget
+    cannot hold every turn, omitted older turns become one ``system``/``compaction``
+    message that still carries the head of the thread (CompactPolicy extractive head).
+    Newest-alone oversized → empty (same contract as ``limit_history_messages``, I5).
+    """
+    if max_tokens <= 0:
+        return ()
+    if not messages:
+        return ()
+    total = _messages_token_cost(messages)
+    if total <= max_tokens:
+        return tuple(messages)
+
+    selected_rev: list[Message] = []
+    used = 0
+    for message in reversed(messages):
+        cost = count_tokens(_line(message)) + (1 if selected_rev else 0)
+        if used + cost <= max_tokens:
+            selected_rev.append(message)
+            used += cost
+            continue
+        if not selected_rev:
+            return ()
+        break
+
+    if len(selected_rev) == len(messages):
+        return tuple(messages)
+
+    omitted = tuple(messages[: len(messages) - len(selected_rev)])
+    selected = list(reversed(selected_rev))
+    compact = _compaction_message(omitted, tokens_before=total)
+    return _fit_compact_and_tail(compact, selected, max_tokens=max_tokens)
+
+
+def _fit_compact_and_tail(
+    compact: Message,
+    selected: list[Message],
+    *,
+    max_tokens: int,
+) -> tuple[Message, ...]:
+    """Keep the compact head; trim oldest retained turns until the pair fits."""
+    while True:
+        candidate = (compact, *selected)
+        if _messages_token_cost(candidate) <= max_tokens or not selected:
+            if not selected and _messages_token_cost((compact,)) > max_tokens:
+                # Compact alone must still ship: early constraint > empty history (I23).
+                return (compact,)
+            return candidate
+        selected.pop(0)
+
+
+def _messages_token_cost(messages: Sequence[Message]) -> int:
+    if not messages:
+        return 0
+    total = 0
+    for index, message in enumerate(messages):
+        total += count_tokens(_line(message)) + (1 if index else 0)
+    return total
+
+
+def _compaction_message(omitted: Sequence[Message], *, tokens_before: int) -> Message:
+    # Lazy import: ``compact.extractive_summary`` may pull OVERSIZED_TURN_NOTE from here.
+    from palatium_ai.domain.policies.compact import CompactPolicy
+
+    flat = "\n".join(_line(message) for message in omitted)
+    summary = CompactPolicy.extractive_summary(flat, tokens_before=tokens_before)
+    if not summary.strip():
+        # Fail closed on emptiness: keep the first omitted turn verbatim (I23 / I5).
+        summary = _line(omitted[0]) if omitted else "[context_compacted empty]"
+    return Message(role="system", origin="compaction", content=summary)
+
+
 def _fit_to_budget(
     messages: Sequence[Message],
     *,
@@ -205,4 +285,10 @@ def _line(message: Message) -> str:
     return f"{message.role}: {message.content}"
 
 
-__all__ = ["history_messages", "limit_history_messages", "render_history_block"]
+__all__ = [
+    "OVERSIZED_TURN_NOTE",
+    "history_messages",
+    "limit_history_messages",
+    "limit_history_with_compaction",
+    "render_history_block",
+]

@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import random
+
 from typing import Final
 
 from palatium_ai.core.exceptions import AgentExecutionError
@@ -62,6 +64,20 @@ def default_retry_policy(*, max_attempts: int) -> RetryPolicy:
 def default_llm_retry_policy(*, max_attempts: int) -> RetryPolicy:
     """Alias kept for harness call sites — same as :func:`default_retry_policy`."""
     return default_retry_policy(max_attempts=max_attempts)
+
+
+def shared_backoff_seconds(policy: RetryPolicy, *, attempt: int) -> float:
+    """Full-jitter exponential delay matching ``retry_async`` / tenacity wait_exponential_jitter.
+
+    ``attempt`` is the zero-based index of the retry about to sleep (0 = after first failure).
+    Cap is ``policy.max_delay_seconds``; a zero policy delay returns 0 (fail-fast loops).
+    """
+    multiplier = max(0.0, policy.initial_delay_seconds)
+    ceiling = max(multiplier, policy.max_delay_seconds)
+    if ceiling <= 0.0:
+        return 0.0
+    exp = multiplier * (2 ** max(0, attempt))
+    return random.uniform(0.0, min(ceiling, exp))  # noqa: S311  # retry jitter, not crypto
 
 
 def is_transient_llm_error(exc: BaseException) -> bool:
@@ -124,4 +140,5 @@ __all__ = [
     "default_llm_retry_policy",
     "default_retry_policy",
     "is_transient_llm_error",
+    "shared_backoff_seconds",
 ]

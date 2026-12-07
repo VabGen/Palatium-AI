@@ -43,7 +43,12 @@ _TAG_CHOICE = '<hitl-choice id="c1" options="да|нет"/>'
 #: Values that are ordinary prose containing ``<`` — the guard must not eat a name.
 _ORDINARY_VALUES = ("a < b", "сравнение a<b", "Иван", "<3", "5 > 3")
 
-_SLOTS: tuple[ProfileSlot, ...] = ("user.preferred_name", "user.locale", "user.org")
+_SLOTS: tuple[ProfileSlot, ...] = (
+    "user.preferred_name",
+    "user.locale",
+    "user.org",
+    "user.location",
+)
 
 
 def _row(value: str, *, slot: ProfileSlot = "user.preferred_name") -> dict[str, object]:
@@ -70,6 +75,8 @@ def _displayed(projection, slot: ProfileSlot) -> str | None:
         return projection.usable_name
     if slot == "user.locale":
         return projection.locale
+    if slot == "user.location":
+        return projection.usable_location
     return projection.org
 
 

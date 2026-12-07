@@ -10,6 +10,7 @@ import inspect
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING
 
+from palatium_ai.application.agents.llm_concurrency import acquire_llm_slot
 from palatium_ai.application.services.context_builder import ContextBuilder
 from palatium_ai.application.services.cost_budget import CostBudgetExceededError
 from palatium_ai.application.services.turn_budget_guard import pre_send_gate
@@ -17,7 +18,7 @@ from palatium_ai.core.config import get_settings
 from palatium_ai.core.context.tokens import count_tokens
 from palatium_ai.core.exceptions import AgentExecutionError
 from palatium_ai.core.logging import get_logger
-from palatium_ai.core.logging.context import user_id_var
+from palatium_ai.core.logging.context import org_id_var, user_id_var
 from palatium_ai.core.observability.gen_ai import chat_span, provider_name_from_model
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.redaction import hash8
@@ -45,7 +46,11 @@ from palatium_ai.domain.llm.models import (
 )
 from palatium_ai.domain.llm.structured_output import assert_json_schema_request
 from palatium_ai.domain.memory.compact import CompactRequest
-from palatium_ai.domain.policies.llm_retry import default_llm_retry_policy, is_transient_llm_error
+from palatium_ai.domain.policies.llm_retry import (
+    default_llm_retry_policy,
+    is_transient_llm_error,
+    shared_backoff_seconds,
+)
 from palatium_ai.domain.policies.llm_timeout import compute_llm_timeout_seconds
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyPolicy
 from palatium_ai.domain.policies.reasoning_effort import ReasoningEffortPolicy
@@ -215,6 +220,7 @@ def _log_completion_outcome(
     without new noise.
     """
     outcome = completion_outcome(completion.finish_reason)
+    agent_metrics.record_llm_completion_outcome(outcome=outcome)
     payload = {
         "agent": config.name,
         "agent_role": config.role,
@@ -425,8 +431,8 @@ class Harness:
         if self._cost_tracker is None:
             return
         await self._cost_tracker.record(
-            org_id="default",
-            user_id=user_id_var.get() or "anonymous",
+            org_id=(org_id_var.get() or "").strip() or "default",
+            user_id=(user_id_var.get() or "").strip() or "anonymous",
             agent_role=config.role,
             model=completion.model or "unknown",
             cost_usd=cost_usd,
@@ -517,21 +523,22 @@ class Harness:
             prompt_version=prompt_version,
             temperature=config.temperature,
         ) as chat:
-            completion = await asyncio.wait_for(
-                llm.generate(
-                    cached_messages,
-                    model=resolved_model,
-                    temperature=config.temperature,
-                    max_tokens=max_tokens,
-                    response_format=response_format,
-                    response_model=response_model,
-                    response_schema=response_schema,
-                    timeout_seconds=call_timeout,
-                    reasoning_effort=reasoning_effort,
-                    verbosity=verbosity,
-                ),
-                timeout=call_timeout,
-            )
+            async with acquire_llm_slot():
+                completion = await asyncio.wait_for(
+                    llm.generate(
+                        cached_messages,
+                        model=resolved_model,
+                        temperature=config.temperature,
+                        max_tokens=max_tokens,
+                        response_format=response_format,
+                        response_model=response_model,
+                        response_schema=response_schema,
+                        timeout_seconds=call_timeout,
+                        reasoning_effort=reasoning_effort,
+                        verbosity=verbosity,
+                    ),
+                    timeout=call_timeout,
+                )
             chat.record_usage(
                 prompt_tokens=completion.usage.prompt_tokens,
                 completion_tokens=completion.usage.completion_tokens,
@@ -722,25 +729,26 @@ class Harness:
             prompt_version=prompt_version,
             temperature=config.temperature,
         ) as chat:
-            completion = await asyncio.wait_for(
-                _accumulate_stream_deltas(
-                    llm.generate_stream(
-                        cached_messages,
-                        model=resolved_model,
-                        temperature=config.temperature,
-                        max_tokens=max_tokens,
-                        response_format=response_format,
-                        response_model=response_model,
-                        response_schema=response_schema,
-                        timeout_seconds=call_timeout,
-                        reasoning_effort=reasoning_effort,
-                        verbosity=verbosity,
+            async with acquire_llm_slot():
+                completion = await asyncio.wait_for(
+                    _accumulate_stream_deltas(
+                        llm.generate_stream(
+                            cached_messages,
+                            model=resolved_model,
+                            temperature=config.temperature,
+                            max_tokens=max_tokens,
+                            response_format=response_format,
+                            response_model=response_model,
+                            response_schema=response_schema,
+                            timeout_seconds=call_timeout,
+                            reasoning_effort=reasoning_effort,
+                            verbosity=verbosity,
+                        ),
+                        on_delta=_guarded_on_delta,
+                        initial_model=initial_model,
                     ),
-                    on_delta=_guarded_on_delta,
-                    initial_model=initial_model,
-                ),
-                timeout=call_timeout,
-            )
+                    timeout=call_timeout,
+                )
             chat.record_usage(
                 prompt_tokens=completion.usage.prompt_tokens,
                 completion_tokens=completion.usage.completion_tokens,
@@ -813,9 +821,10 @@ class Harness:
         call_timeout = _resolve_call_timeout_seconds(config, cached_messages, max_tokens=max_tokens)
         initial_model = _logged_model(config, llm)
         prompt_version = _prompt_version_for_role(config.role)
+        policy = default_llm_retry_policy(max_attempts=config.max_retries)
         last_error: Exception | None = None
 
-        for attempt in range(config.max_retries):
+        for attempt in range(policy.max_attempts):
             forwarded = False
             # SPEC-006 §1: the streaming path must name the model too — the non-stream
             # path logged it, and a stream-only turn otherwise left `model=None` in the
@@ -860,12 +869,19 @@ class Harness:
             except CircuitOpenError as exc:
                 raise AgentExecutionError(f"LLM provider circuit open: {exc}") from exc
             except TimeoutError as exc:
-                last_error = AgentExecutionError(f"LLM stream timed out after {call_timeout:g}s")
-                last_error.__cause__ = exc
+                # Keep the typed timeout for the shared retry predicate; wrap only when
+                # giving up — wrapping early made every stream timeout ``AgentExecutionError``
+                # and silently disabled retries (non-transient by policy).
+                last_error = exc
             except Exception as exc:  # noqa: BLE001  # stream retry captures provider failure (030)
                 last_error = exc
 
-            retrying = attempt < config.max_retries - 1 and not forwarded
+            can_retry = (
+                attempt < policy.max_attempts - 1
+                and not forwarded
+                and last_error is not None
+                and _is_retryable_llm_call(last_error)
+            )
             agent_metrics.record_error(config.role, "llm_stream_attempt_failed")
             logger.warning(
                 "llm.stream_attempt_failed",
@@ -875,13 +891,15 @@ class Harness:
                 attempt=attempt + 1,
                 max_retries=config.max_retries,
                 error_type=type(last_error).__name__ if last_error else "unknown",
-                retrying=retrying,
+                retrying=can_retry,
                 forwarded=forwarded,
             )
-            if not retrying:
+            if not can_retry:
                 break
-            await asyncio.sleep(2**attempt)
+            await asyncio.sleep(shared_backoff_seconds(policy, attempt=attempt))
 
+        if isinstance(last_error, TimeoutError):
+            raise AgentExecutionError(f"LLM stream timed out after {call_timeout:g}s") from last_error
         if isinstance(last_error, AgentExecutionError):
             raise last_error
         raise AgentExecutionError(

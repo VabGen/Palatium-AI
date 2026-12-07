@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.agents.evidence import WorkerResult
+from palatium_ai.domain.agents.evidence import FindingKind, WorkerResult
 from palatium_ai.domain.memory import DialogTurnWindow
 
 from .context_packet import ContextPacket
@@ -72,15 +72,25 @@ class ResearcherInput(BaseModel):
     #: claim nobody read (I7 — "empty" is a measurement, not an absence of input).
     dialog_withheld: bool = False
     memory_hints: tuple[str, ...] = ()
+    #: Continuity transformation axis (expand/shorten/rewrite) — drives expand repair.
+    transformation: str = "none"
+    #: Continuity prior-bound flag — Continuity expand of a prior answer (not first-pass).
+    refers_to_prior: bool = False
+    #: Verbatim user ask before Contextualizer enrichment. Expand fragment ranking and
+    #: the ExpandAnswerPolicy gate prefer this over ``context_packet.user_text`` so a
+    #: ballooned rewrite cannot drop the topic token («неустойку») — I23 / ADR 0028.
+    raw_user_text: str = Field(default="", max_length=8_000)
 
 
 class ResearcherFinding(BaseModel):
     """A claim the model makes plus the sentence it says it copied (SPEC-001 §4, I1/I3).
 
-    Only two fields, and both are checkable: the claim is the worker's own sentence, the quote
-    must be a verbatim substring of the body the model was given. ``page`` is deliberately absent
-    — the model does not know the page, it guesses, and a wrong page is a false anchor. The page
-    is derived from our own ``[[page N]]`` markers where the quote was found.
+    ``claim`` and ``quote`` are checkable: the claim is the worker's own sentence, the quote
+    must be a verbatim substring of the body the model was given. ``kind`` is the closed
+    analysis taxonomy shared with ``Finding`` — without it every claim collapses to
+    ``fact`` and ``document_analysis`` paints a single «Факты» list. ``page`` is deliberately
+    absent — the model does not know the page, it guesses, and a wrong page is a false
+    anchor. The page is derived from our own ``[[page N]]`` markers where the quote was found.
     """
 
     model_config = {"frozen": True}
@@ -89,6 +99,8 @@ class ResearcherFinding(BaseModel):
     #: Copied text, not a paraphrase. ``min_length=8`` matches ``Evidence.quote``: short norms
     #: are legitimate, and uniqueness in the source (not length) is the real defence.
     quote: str = Field(min_length=8, max_length=2000)
+    #: Closed set; salvage parsers default unknown/absent labels to ``fact``.
+    kind: FindingKind = "fact"
 
 
 class ResearcherOutput(BaseModel):

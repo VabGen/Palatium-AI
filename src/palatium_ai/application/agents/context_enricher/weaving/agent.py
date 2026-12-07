@@ -108,6 +108,26 @@ class ContextWeaverAgent(BaseAgent):
             )
 
         execution_plan = execution_bundle.steps[0]
+        from palatium_ai.domain.policies.answer_source_chrome import AnswerSourceChromePolicy
+
+        chrome = AnswerSourceChromePolicy.resolve(
+            answer_source=task_input.answer_source,
+            attachment_scope=task_input.attachment_scope,
+        )
+        if not AnswerSourceChromePolicy.plan_honors_multi(
+            multi_file_compare=chrome.multi_file_compare,
+            attachment_scope=task_input.attachment_scope,
+            tool_name=execution_plan.tool_name,
+        ):
+            # P2: chrome multi_file is status — mismatch must be visible, not silent.
+            logger.warning(
+                "weaver.chrome_multi_plan_mismatch",
+                task_id=task_input.task_id,
+                answer_source=task_input.answer_source,
+                attachment_scope=task_input.attachment_scope,
+                plan_tool=execution_plan.tool_name,
+            )
+            agent_metrics.record_error(self._config.role, "chrome_multi_plan_mismatch")
         context_summary = build_context_summary(task_input, execution_bundle.selected_strategy)
         context_packet = ContextPacket(
             task_id=task_input.task_id,
@@ -123,6 +143,7 @@ class ContextWeaverAgent(BaseAgent):
             execution_plan=execution_plan,
             context_summary=context_summary,
             attachment_scope=task_input.attachment_scope,
+            answer_source=task_input.answer_source,
             composer_mode=task_input.composer_mode,
             uncertainty_disposition=task_input.uncertainty_disposition,
             uncertainty_reason=task_input.uncertainty_reason,

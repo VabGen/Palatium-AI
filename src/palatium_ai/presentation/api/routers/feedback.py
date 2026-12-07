@@ -33,6 +33,19 @@ class FeedbackResponse(BaseModel):
     rating: Literal["like", "dislike"] | None = None
 
 
+class ThreadFeedbackItem(BaseModel):
+    """One rating row for hydrate."""
+
+    message_id: str
+    rating: Literal["like", "dislike"]
+
+
+class ThreadFeedbackResponse(BaseModel):
+    """Ratings for a thread — single SoT for thumbs restore."""
+
+    items: list[ThreadFeedbackItem]
+
+
 @router.post("")
 async def submit_feedback(
     req: FeedbackRequest,
@@ -56,3 +69,26 @@ async def submit_feedback(
     )
     rating = result.feedback.rating if result.feedback is not None else None
     return FeedbackResponse(status=result.status, rating=rating)
+
+
+@router.get("")
+async def list_thread_feedback(
+    request: Request,
+    principal: Annotated[AuthPrincipal, Depends(get_principal)],
+    thread_id: str,
+) -> ThreadFeedbackResponse:
+    """Load thumbs for a thread from ``message_feedback`` (not dialog turn payload)."""
+    resources = get_app_resources(request.app)
+    if resources.feedback_service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="feedback persistence is not configured",
+        )
+    scoped = (thread_id or "").strip()
+    if not scoped:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="thread_id required")
+    rows = await resources.feedback_service.list_for_thread(
+        user_id=principal.subject,
+        thread_id=scoped,
+    )
+    return ThreadFeedbackResponse(items=[ThreadFeedbackItem(message_id=row.message_id, rating=row.rating) for row in rows])

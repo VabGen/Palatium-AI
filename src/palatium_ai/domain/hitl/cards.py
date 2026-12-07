@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.content import ActionKind, ActionStyle, IconToken
+from palatium_ai.domain.content import ActionKind, ActionSelectionMode, ActionStyle, IconToken
 
 HITLCardStatus = Literal[
     "pending",
@@ -22,9 +22,13 @@ HITLCardStatus = Literal[
 ]
 HITLCardPurpose = Literal["quality_review", "mcp_tool_approval", "user_choice"]
 
-_TTL_MIN_SECONDS = 5 * 60
-_TTL_MAX_SECONDS = 30 * 60
-_TTL_DEFAULT_SECONDS = 15 * 60
+#: Interactive HITL card click-window (HMAC / expires_at). Shared with defer hold.
+HITL_CARD_TTL_MIN_SECONDS = 5 * 60
+HITL_CARD_TTL_MAX_SECONDS = 30 * 60
+HITL_CARD_TTL_DEFAULT_SECONDS = 15 * 60
+_TTL_MIN_SECONDS = HITL_CARD_TTL_MIN_SECONDS
+_TTL_MAX_SECONDS = HITL_CARD_TTL_MAX_SECONDS
+_TTL_DEFAULT_SECONDS = HITL_CARD_TTL_DEFAULT_SECONDS
 
 
 class HITLOption(BaseModel):
@@ -37,6 +41,7 @@ class HITLOption(BaseModel):
     kind: ActionKind = "custom"
     style: ActionStyle = "secondary"
     icon: IconToken | None = None
+    selection_mode: ActionSelectionMode = "single"
     action_token: str = Field(
         default="",
         max_length=128,
@@ -102,6 +107,9 @@ class HITLResolveRequest(BaseModel):
     action_id: str = Field(min_length=1, max_length=120)
     action_token: str = Field(min_length=32, max_length=128)
     idempotency_key: str = Field(min_length=8, max_length=128)
+    #: Extra selected options when the card uses ``selection_mode=multiple``.
+    #: Must include ``action_id`` when set; empty means single-option resolve.
+    action_ids: tuple[str, ...] = ()
     step_up_assertion: str | None = Field(
         default=None,
         max_length=512,

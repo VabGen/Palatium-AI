@@ -41,6 +41,10 @@
 | **[adr/0021-pending-file-choice-answered-in-words.md](adr/0021-pending-file-choice-answered-in-words.md)** | ADR: ответ на карточку выбора файла словами — `TurnState.pending_file_choice` на один ход, выбор только по списку карточки, имя/ординал/текст файла как свидетельство (B2, 2026-11-23) |
 | **[adr/0022-provenance-is-server-assigned.md](adr/0022-provenance-is-server-assigned.md)** | ADR: провенанс ответа назначает сервер — `DocumentMeta.provenance` + каталожный `CalloutBlock` на границе документа; текст модели больше не носит гарантию, L1 не переигрывает непроверенный ответ (2026-11-23) |
 | **[adr/0023-assumption-is-server-assigned.md](adr/0023-assumption-is-server-assigned.md)** | ADR: допущение — вторая ось доверия (`DocumentMeta.assumption`), каталожный блок первым кадром стрима; основание — закрытый `AssumptionBasis` → `assumption_basis_*` в 11 локалях, метрика `trust_notice_total`; пометка в теле удалена, ход с допущением не кэшируется (решение отложено до замера), `legacy_markdown` deprecated; I21 (2026-11-24) |
+| **[adr/0028-conversation-first-writer.md](adr/0028-conversation-first-writer.md)** | ADR: диалог — истина писателя; шаблон social retired; I13/I20 на honest_exit / keep+review (2026-12-01) |
+| **[adr/0029-server-python-code-execute.md](adr/0029-server-python-code-execute.md)** | ADR: серверный Python Run через HITL-bound one-shot sandbox; coder остаётся draft-only (2026-12-01) |
+| **[../.cursor/plans/conversation-first-writer.md](../.cursor/plans/conversation-first-writer.md)** | План: этапы 1–4 conversation-first writer (стабилизация → evals → I23 → tier/HITL) |
+| **[../evals/baselines/conversation-hold-2026-12-01/SUMMARY.md](../evals/baselines/conversation-hold-2026-12-01/SUMMARY.md)** | Baseline этапа 2: что видит писатель на длинных диалогах (9 кейсов, ideal 7/9) |
 | **[../.cursor/plans/grounded-answer-projection.md](../.cursor/plans/grounded-answer-projection.md)** | План A0–A5: детерминированный рендер findings → `ContentDocument`, evidence-гейт формы, `lead`-кадр (2026-11-20) |
 | **[../.cursor/plans/canvas-vision-phase-7.md](../.cursor/plans/canvas-vision-phase-7.md)** | План Phase 7: Canvas закрыт решением, vision заблокирован открытыми вопросами (2026-10-25) |
 | **[../.cursor/plans/response-shapes.md](../.cursor/plans/response-shapes.md)** | План: ось формы ответа, `ShapeRecipePolicy`, волны 1–4 (актуально на 2026-10-19) |
@@ -61,6 +65,20 @@
 | **[architecture/streaming.md](architecture/streaming.md)** | SSE-контракт `/intents/process/stream`: события, TTFT, fast path (актуально на 2026-10-09) |
 | **[embedded-assistant.md](embedded-assistant.md)** | Embeddable-виджет `<palatium-assistant>`: контракт событий, темизация, доставка, §9 — интеграционный пакет и чек-лист приёмки для команды СЭД |
 | **[integration/INTEGRATION_CONTRACT.md](integration/INTEGRATION_CONTRACT.md)** | Draft-контракт Palatium ↔ Канцлер NEXT (endpoints/Permission/scope/auth) по сверке JavaEdms; на подтверждение команде СЭД (актуально на 2026-11-03) |
+| **[integration/edms/BUSINESS_LOGIC_CONTRACT.md](integration/edms/BUSINESS_LOGIC_CONTRACT.md)** | W0 SoT-факты JavaEdms для EDMS MCP (auth/search/archive/employees) + open questions |
+| **[EDMS_API_CATALOG.md](EDMS_API_CATALOG.md)** | W8-audit: инвентарь публичных API Канцлера (JavaEdms) + рекомендации READ_TOOL/HITL/FORBIDDEN |
+| **[EDMS_API_PLAYBOOK_DRAFT.md](EDMS_API_PLAYBOOK_DRAFT.md)** | W8-audit: намерения пользователя → цепочки API + риски |
+| **[EDMS_API_WAVES.md](EDMS_API_WAVES.md)** | W8-audit: кандидаты read-tools W8 и HITL-write W9 |
+| **[integration/edms/TOOL_CATALOG.md](integration/edms/TOOL_CATALOG.md)** | Закрытый W1 набор EDMS tools (набор B) + HITL/endpoints |
+| **[EDMS_STAND_PROBE.md](EDMS_STAND_PROBE.md)** / **[EDMS_FIXTURE_DIFF.md](EDMS_FIXTURE_DIFF.md)** | Факты стенда после browser-capture + diff к W1 моделям; import: `uv run python scripts/edms_capture_import.py …` из корня репо (`PYTHONPATH=<root>` если другой cwd) |
+| **[EDMS_DTO_FIELD_MAP.md](EDMS_DTO_FIELD_MAP.md)** | Wire-поля W1 + колонка «подтверждено записанным ответом» |
+| **[integration/edms/PAGE_REGISTRY.md](integration/edms/PAGE_REGISTRY.md)** | Скелет реестра страниц СЭД для будущего page-context |
+| **[integration/edms/EVAL_SET.md](integration/edms/EVAL_SET.md)** | Eval-фразы → ожидаемые цепочки EDMS tools |
+| **[adr/0030-edms-mcp-thin-adapter.md](adr/0030-edms-mcp-thin-adapter.md)** | ADR: тонкий EDMS MCP-адаптер; reject fat AI MCP (2026-12-02) |
+| **[adr/0031-edms-embed-token-exchange.md](adr/0031-edms-embed-token-exchange.md)** | ADR: embed auth exchange Канцлер→Palatium + server SED bearer (2026-12-03) |
+| **[adr/0032-answer-source-routing.md](adr/0032-answer-source-routing.md)** | ADR: ось `answer_source` — мир ответа; SPEC-008 / W0–W5 (2026-12-03) |
+| **[adr/0033-bounded-model-driven-tool-selection.md](adr/0033-bounded-model-driven-tool-selection.md)** | ADR: bounded model-driven tools в Worker; граф = safety scaffold (supersedes 0009 in part, 2026-12-04) |
+| **[specs/SPEC-008.md](specs/SPEC-008.md)** | SPEC: Answer Source Routing — матрица S1–S10, волны cutover |
 | **[frontend/FRONTEND_AUDIT.md](frontend/FRONTEND_AUDIT.md)** | Аудит `web/` vs канон `web-embed-assistant`: Track I закрыт; ложные gap’ы (MF/WS→SSE/HITL-via-event) отведены (актуально на 2026-11-03) |
 | **[frontend/kimi-brand.md](frontend/kimi-brand.md)** | Kimi Brand Book + agent SoT; план редизайна [`.cursor/plans/kimi-full-redesign.md`](../.cursor/plans/kimi-full-redesign.md) (актуально на 2026-11-06) |
 | **[kimi-knowledge/INDEX.md](kimi-knowledge/INDEX.md)** | Локальное зеркало kimi.ai (use-cases / capabilities / showcases); правило [`.cursor/rules/kimi-product-knowledge.mdc`](../.cursor/rules/kimi-product-knowledge.mdc); fetch: `scripts/fetch_kimi_docs.py` |

@@ -8,10 +8,12 @@ from pydantic import BaseModel, Field
 
 from palatium_ai.domain.mcp.models import ExecutionPlanBundle
 from palatium_ai.domain.policies.types import (
+    ANSWER_SOURCE_DEFAULT,
     ATTACHMENT_SCOPE_DEFAULT,
     FILE_REFERENCE_DEFAULT,
     GROUNDING_DEFAULT,
     RESPONSE_SHAPE_DEFAULT,
+    AnswerSource,
     AttachmentScope,
     ComposerMode,
     FileReferenceKind,
@@ -45,6 +47,8 @@ class ContextWeaverInput(BaseModel):
     # ``thread_file`` → planner binds platform.read_attachment (070); strategy is
     # seal (direct_tool_call) only for verbatim_extraction, else retrieve_then_reason.
     file_reference: FileReferenceKind = Field(default=FILE_REFERENCE_DEFAULT)
+    #: Continuity world (ADR 0032 W3): reread only when ``thread_attachments``.
+    answer_source: AnswerSource = Field(default=ANSWER_SOURCE_DEFAULT)
     # Plurality of a thread-file ask: ``all`` means "every file of this dialog", which
     # the worker expands into one read per file (resolved in code, never by the LLM).
     attachment_scope: AttachmentScope = Field(default=ATTACHMENT_SCOPE_DEFAULT)

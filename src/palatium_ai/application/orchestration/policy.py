@@ -56,25 +56,24 @@ FORMATTER_SAFE_STRATEGIES: frozenset[ExecutionStrategy] = frozenset({"format_onl
 DETERMINISTIC_STRATEGIES: frozenset[ExecutionStrategy] = frozenset({"clarify", "ack_only", "memory_lookup"})
 
 #: The only rows whose exhausted turn still owes its whole answer without any work
-#: (SPEC-007 §3): a greeting, a stored identity fact, a capability card, a clarification
-#: question. Everything else — including ``response_formatting`` — must exit honestly: a
-#: user who asked «переформатируй в таблицу» and got «Здравствуйте! Чем помочь?» was
-#: ignored, and that is the class of defect I7 exists for. The writer dispatches on the
-#: same set, so the table and the renderer cannot disagree about who may be deterministic.
+#: (SPEC-007 §3): a stored identity fact, a capability card, a clarification question.
+#: ``social_conversation`` is *not* here (ADR 0020 / alive 2026-12-01): social voice is
+#: composed; an exhausted social turn exits honestly like every other composed row —
+#: never with «Я на связи.» / a canned greeting. Everything else — including
+#: ``response_formatting`` — must exit honestly: a user who asked «переформатируй в
+#: таблицу» and got «Здравствуйте! Чем помочь?» was ignored (I7). The writer dispatches
+#: on the same set, so the table and the renderer cannot disagree about who may be
+#: deterministic.
 DETERMINISTIC_EXHAUSTION_KINDS: frozenset[TaskKind] = frozenset(
-    {"social_conversation", "identity_question", "capability_discovery", "clarification_needed"}
+    {"identity_question", "capability_discovery", "clarification_needed"}
 )
 
 #: Rows whose answer is a *read of stored state*, so an identical answer to an identical ask is
 #: the truth, not a malfunction: «как меня зовут?» twice owes the same fact twice. The repeat
 #: fuse still measures the pair (``same_ask_repeats``), but it must not report a fault here —
-#: blaming the assistant for repeating a stored fact is a false admission. A *card* or a
-#: *greeting* is an opening, not a fact: repeating it is non-advancement, so those rows keep
-#: the admission (S2). Validated below as a subset of writer-less rows: a composed answer can
-#: never be exempt, because a model rewording the same text twice is exactly the defect X3
-#: exists for. A social turn may be composed (attachment material, user-choice card), so it is
-#: not in this set; the runner exempts only the *deterministic* social answer it can prove
-#: (``writer.renders_deterministic_social``).
+#: blaming the assistant for repeating a stored fact is a false admission. A composed answer
+#: (including every social turn) is never exempt: a model rewording the same text twice is
+#: exactly the defect X3 exists for.
 IDEMPOTENT_ANSWER_KINDS: frozenset[TaskKind] = frozenset({"identity_question"})
 
 
@@ -98,6 +97,9 @@ class TurnPolicy(BaseModel):
     #: against the writer: an evidence-producing row must exit honestly, a template row
     #: must still answer — never "the budget ended" (see ``_exhaustion_problems``).
     budget_exhausted_writer: BudgetExhaustedWriter
+    #: Researcher observation-loop ceiling (search→hydrate hops). Default 4 (P3); not
+    #: an open ReAct loop — stop also when the open user_goal is reached.
+    max_tool_hops: int = Field(default=4, ge=1, le=8)
 
 
 class GroundingOverlay(BaseModel):
@@ -109,11 +111,24 @@ class GroundingOverlay(BaseModel):
     when_resolved_attachment: bool
 
 
+class TransformationBudgetOverlay(BaseModel):
+    """Call/latency ceiling raised only for a Continuity ``transformation`` (expand)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    max_llm_calls: int = Field(ge=0)
+    latency_budget_ms: int = Field(gt=0)
+
+
 class TurnBudgets(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     max_revisions: int = Field(ge=0)
     max_cost_usd_per_turn: float = Field(gt=0.0)
+    #: Process-wide concurrent LLM call ceiling (Harness semaphore). Same dial family as
+    #: ``enforcement`` — product config in ``policy.yaml``, not a deploy secret / new env key.
+    #: Subagent fan-out stays on ``ORCHESTRATION_MAX_PARALLEL_SUBAGENTS`` (ADR-0011).
+    max_concurrent_llm_calls: int = Field(ge=1, le=128)
     #: How the pre-send guard may act on a verdict (SPEC-007 §6): ``off`` never binds a
     #: budget, ``shadow`` measures and logs, ``enforce`` refuses the request. No default on
     #: purpose — an absent dial is a config error, not a silent rollout decision.
@@ -181,8 +196,15 @@ class PolicyTable(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     version: int = Field(ge=1)
+    #: ADR 0028 / B: when true, Formatter LLM uses ``intents.*.tier`` (abstract → runtime).
+    #: Default false = kill-switch off. On the current gateway small≡mid upstream this
+    #: knob is a **no-op** even when true (see ``writer_tier_guard.warn_if_writer_tier_noop``).
+    writer_tier_from_policy: bool = False
     intents: dict[TaskKind, TurnPolicy]
     grounding_overlay: GroundingOverlay
+    #: Optional per-transformation call/latency overlays (expand repair). Absent key =
+    #: base intent row. Continuity rebinds after remap so non-expand KR stays tight.
+    transformation_budgets: dict[str, TransformationBudgetOverlay] = Field(default_factory=dict)
     budgets: TurnBudgets
     #: Formatter completion ceilings by output profile (I9/I18). Required: a Formatter
     #: call without a ceiling would fall back to the provider default, which is exactly
@@ -362,11 +384,11 @@ def _exhaustion_problems(kind: TaskKind, row: TurnPolicy) -> list[str]:
 
     * an evidence-producing row (``writer=worker``) may only exit honestly with what it
       proved (I1/I2);
-    * ``deterministic`` is allowed **only** for the four rows whose whole answer exists
-      without any work (``DETERMINISTIC_EXHAUSTION_KINDS``: greeting, identity fact,
-      capability card, clarification). Every other row — ``response_formatting`` included —
-      exits honestly. A greeting in place of a requested table is not a degradation, it is
-      ignoring the request, and that is the defect class I7 exists for.
+    * ``deterministic`` is allowed **only** for the three rows whose whole answer exists
+      without any work (``DETERMINISTIC_EXHAUSTION_KINDS``: identity fact, capability card,
+      clarification). Social is composed and exits honestly. Every other row —
+      ``response_formatting`` included — exits honestly. A greeting in place of a requested
+      table is not a degradation, it is ignoring the request (I7).
 
     This function **only checks** consistency: ``budget_exhausted_writer`` is a required
     field of the row, so ``policy.yaml`` remains the single source of the outcome. A
@@ -427,6 +449,35 @@ def turn_policy(task_kind: TaskKind) -> TurnPolicy:
     return shipped_policy().intents[task_kind]
 
 
+def turn_policy_for_transformation(
+    task_kind: TaskKind,
+    transformation: str | None,
+) -> TurnPolicy:
+    """Intent row with an optional Continuity ``transformation`` budget overlay.
+
+    Expand repair needs ``max_llm_calls=6`` / 25s; ordinary ``knowledge_request`` must not
+    inherit that ceiling. Overlay keys are closed by the YAML table (``expand`` today).
+    """
+    row = turn_policy(task_kind)
+    key = (transformation or "").strip()
+    if not key:
+        return row
+    overlay = shipped_policy().transformation_budgets.get(key)
+    if overlay is None:
+        return row
+    return row.model_copy(
+        update={
+            "max_llm_calls": overlay.max_llm_calls,
+            "latency_budget_ms": overlay.latency_budget_ms,
+        }
+    )
+
+
+def writer_tier_from_policy_enabled() -> bool:
+    """Kill-switch for Formatter reading ``intents.*.tier`` (ADR 0028 stage 4 / B)."""
+    return shipped_policy().writer_tier_from_policy
+
+
 def grounding_floor(task_kind: TaskKind, *, resolved_attachment: bool) -> GroundingMode:
     """Lowest grounding the table allows for this turn (I2 overlay applied).
 
@@ -473,6 +524,7 @@ __all__ = [
     "IntentRetryConfig",
     "PolicyTable",
     "PolicyViolationError",
+    "TransformationBudgetOverlay",
     "TurnBudgets",
     "TurnPolicy",
     "completion_budget",
@@ -485,5 +537,7 @@ __all__ = [
     "shipped_policy",
     "shipped_policy_version",
     "turn_policy",
+    "turn_policy_for_transformation",
     "validate_policy",
+    "writer_tier_from_policy_enabled",
 ]

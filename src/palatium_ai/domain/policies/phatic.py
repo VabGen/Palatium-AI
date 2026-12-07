@@ -22,9 +22,10 @@ Four deterministic signals, all from state the turn already holds:
 
 The answer to none of them is a new opening: «already greeted» and «already claimed» are
 answered with the shipped phatic continuation line — a line, not a capability dump
-(``writer._continuation_blocks``); a restated **verified** name is acknowledged by the
-identity renderer, and a restated **inferred** name is confirmation-asked with the shipped
-slot question (ADR 0008). Every branch is copy this repository ships.
+by the composed writer with ``phatic_opening`` in context (ADR 0020); a restated
+**verified** name is acknowledged by the identity renderer, and a restated **inferred**
+name is confirmation-asked with the shipped slot question (ADR 0008). Social
+continuation lines are no longer product voice (alive 2026-12-01).
 """
 
 from __future__ import annotations

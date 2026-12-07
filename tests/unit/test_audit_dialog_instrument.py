@@ -108,19 +108,24 @@ def _log_ctx(events: list[object]) -> object:
 
 
 def test_a_failure_row_is_named_by_its_event_not_a_second_emitter() -> None:
-    """23.11: the C8b table merges `resolve` and `resolve_failed`; the label must say which."""
+    """23.11: the C8b table merges resolve / resolve_failed / resolve_ambiguous; label = event."""
     ctx = _log_ctx(
         [
             _event(
                 "attachment_reference.resolve", turn_id="t-1", status="resolved", policy_version="v1", reason="single_thread_file"
             ),
-            _event("attachment_reference.resolve_failed", turn_id="t-1", status="ambiguous", reason="several_thread_files"),
+            _event(
+                "attachment_reference.resolve_ambiguous",
+                turn_id="t-1",
+                status="ambiguous",
+                reason="several_thread_files",
+            ),
         ],
     )
 
     table = audit.table_c8b(ctx)
 
-    assert [str(row["variant"]) for row in table.rows] == ["resolve", "resolve_failed"]
+    assert [str(row["variant"]) for row in table.rows] == ["resolve", "resolve_ambiguous"]
 
 
 def test_untied_success_rows_are_counted_apart_from_failure_rows() -> None:

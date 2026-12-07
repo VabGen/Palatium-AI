@@ -37,10 +37,12 @@ from palatium_ai.application.services.intent_turn_helpers import (
 from palatium_ai.application.services.kill_switch import KillSwitchService
 from palatium_ai.application.services.response_cache_service import ResponseCacheService
 from palatium_ai.application.services.session_scratchpad import SessionScratchpadService
+from palatium_ai.application.services.task_state_service import TaskStateService
 from palatium_ai.application.services.turn_attachment_context import (
     TurnAttachmentContext,
     turn_attachment_context,
 )
+from palatium_ai.application.services.turn_file_reference_memo import turn_file_reference_memo
 from palatium_ai.application.services.turn_response_cache import (
     TurnResponseCacheContext,
     turn_response_cache,
@@ -190,13 +192,15 @@ class IntentService:
         # State is read at turn start (graph runner) and written here exactly once, when
         # the turn is over (SPEC-002 §5): a node never persists the turn's document itself.
         policy_version = shipped_policy_version()
+        session_turn_store = SessionServiceTurnStateStore(session_service)
         self._turn_state = TurnStateService(
             repo=SessionContextTurnStateRepo(
-                sessions=SessionServiceTurnStateStore(session_service),
+                sessions=session_turn_store,
                 policy_version=policy_version,
             ),
             policy_version=policy_version,
         )
+        self._task_state = TaskStateService(sessions=session_turn_store)
 
     async def _turn_attachment_context(
         self,
@@ -357,13 +361,108 @@ class IntentService:
             turn_id=turn_id,
         )
         if resolution is None or resolution.attachment_id is None:
+            from datetime import UTC, datetime
+
+            from palatium_ai.domain.hitl.file_choice import (
+                HITL_FILE_CHOICE_DISMISS_REASON_KEY,
+                HITL_FILE_CHOICE_DISMISSED_N_KEY,
+                HITL_FILE_CHOICE_HOLD_KEY,
+                HITL_FILE_CHOICE_HOLD_SINCE_KEY,
+                HITL_FILE_CHOICE_MAP_KEY,
+                HITL_FILE_CHOICE_REOFFER_COUNT_KEY,
+                HITL_FILE_CHOICE_REOFFER_KEY,
+            )
+            from palatium_ai.domain.policies.pending_file_choice import PendingFileChoiceExpiryPolicy
+
+            ctx = session.context if session is not None and isinstance(session.context, dict) else {}
+            reoffer_count = _parse_session_int(ctx.get(HITL_FILE_CHOICE_REOFFER_COUNT_KEY))
+            hold_age = _hold_age_seconds(ctx.get(HITL_FILE_CHOICE_HOLD_SINCE_KEY))
+            action = PendingFileChoiceExpiryPolicy.decide(
+                text,
+                choice,
+                reoffer_count=reoffer_count,
+                hold_age_seconds=hold_age,
+            )
+            if action == "reoffer":
+                await self._session_service.touch_session(
+                    thread_id=thread_id,
+                    user_id=user_id,
+                    context_patch={
+                        HITL_FILE_CHOICE_REOFFER_KEY: "1",
+                        HITL_FILE_CHOICE_HOLD_KEY: "",
+                        HITL_FILE_CHOICE_HOLD_SINCE_KEY: "",
+                        HITL_FILE_CHOICE_DISMISSED_N_KEY: "",
+                        HITL_FILE_CHOICE_DISMISS_REASON_KEY: "",
+                        HITL_FILE_CHOICE_REOFFER_COUNT_KEY: str(reoffer_count + 1),
+                    },
+                    status="active",
+                )
+            elif action == "defer":
+                # Phatic («привет»/«спасибо»): keep the open question, no remint, no notice.
+                hold_since = str(ctx.get(HITL_FILE_CHOICE_HOLD_SINCE_KEY) or "").strip()
+                if not hold_since:
+                    hold_since = datetime.now(UTC).isoformat()
+                await self._session_service.touch_session(
+                    thread_id=thread_id,
+                    user_id=user_id,
+                    context_patch={
+                        HITL_FILE_CHOICE_HOLD_KEY: "1",
+                        HITL_FILE_CHOICE_HOLD_SINCE_KEY: hold_since,
+                        HITL_FILE_CHOICE_REOFFER_KEY: "",
+                        HITL_FILE_CHOICE_DISMISSED_N_KEY: "",
+                        HITL_FILE_CHOICE_DISMISS_REASON_KEY: "",
+                    },
+                    status="active",
+                )
+            else:
+                dismiss_reason = {
+                    "exhausted": "reoffer_cap",
+                    "defer_expired": "defer_ttl",
+                }.get(action, "new_topic")
+                await self._session_service.touch_session(
+                    thread_id=thread_id,
+                    user_id=user_id,
+                    context_patch={
+                        HITL_FILE_CHOICE_DISMISSED_N_KEY: str(len(choice.names)),
+                        HITL_FILE_CHOICE_DISMISS_REASON_KEY: dismiss_reason,
+                        HITL_FILE_CHOICE_REOFFER_KEY: "",
+                        HITL_FILE_CHOICE_HOLD_KEY: "",
+                        HITL_FILE_CHOICE_HOLD_SINCE_KEY: "",
+                        HITL_FILE_CHOICE_REOFFER_COUNT_KEY: "",
+                        HITL_FILE_CHOICE_MAP_KEY: "",
+                    },
+                    status="active",
+                )
             logger.info(
                 "pending_file_choice.expired",
                 thread_id=thread_id,
                 turn_id=turn_id,
                 card_option_count=len(choice.names),
+                action=action,
             )
             return None
+        from palatium_ai.domain.hitl.file_choice import (
+            HITL_FILE_CHOICE_DISMISS_REASON_KEY,
+            HITL_FILE_CHOICE_DISMISSED_N_KEY,
+            HITL_FILE_CHOICE_HOLD_KEY,
+            HITL_FILE_CHOICE_HOLD_SINCE_KEY,
+            HITL_FILE_CHOICE_REOFFER_COUNT_KEY,
+            HITL_FILE_CHOICE_REOFFER_KEY,
+        )
+
+        await self._session_service.touch_session(
+            thread_id=thread_id,
+            user_id=user_id,
+            context_patch={
+                HITL_FILE_CHOICE_DISMISSED_N_KEY: "",
+                HITL_FILE_CHOICE_DISMISS_REASON_KEY: "",
+                HITL_FILE_CHOICE_REOFFER_KEY: "",
+                HITL_FILE_CHOICE_HOLD_KEY: "",
+                HITL_FILE_CHOICE_HOLD_SINCE_KEY: "",
+                HITL_FILE_CHOICE_REOFFER_COUNT_KEY: "",
+            },
+            status="active",
+        )
         logger.info(
             "pending_file_choice.consumed",
             thread_id=thread_id,
@@ -501,18 +600,19 @@ class IntentService:
             thread_id=thread_id,
             user_id=user_id,
         )
-        final_state = await self._graph_runner.run_graph(
-            text=text,
-            thread_id=thread_id,
-            task_id=resolved_task_id,
-            user_id=user_id,
-            org_id=org_id,
-            tenant_key=_tenant_budget_key(user_id=user_id, org_id=org_id, thread_id=thread_id),
-            untrusted_context=turn_attachments.fenced_text,
-            attachment_context=turn_attachments,
-            composer_mode=composer_mode,
-            use_memory=use_memory,
-        )
+        with turn_file_reference_memo():
+            final_state = await self._graph_runner.run_graph(
+                text=text,
+                thread_id=thread_id,
+                task_id=resolved_task_id,
+                user_id=user_id,
+                org_id=org_id,
+                tenant_key=_tenant_budget_key(user_id=user_id, org_id=org_id, thread_id=thread_id),
+                untrusted_context=turn_attachments.fenced_text,
+                attachment_context=turn_attachments,
+                composer_mode=composer_mode,
+                use_memory=use_memory,
+            )
         classification = final_state.get("classification")
         critic = final_state.get("critic")
         execution = final_state.get("execution")
@@ -775,6 +875,7 @@ class IntentService:
             turn_response_cache(cache_ctx),
             turn_attachment_context(attach_ctx),
             turn_attachment_read_memo(),
+            turn_file_reference_memo(),
         ):
             final_state = await self._graph_runner.run_graph(
                 text=text,
@@ -823,12 +924,16 @@ class IntentService:
             skip_cache=bool(resolved_attachments),
         )
         await self._commit_turn_state(final_state)
+        await self._commit_task_state(final_state)
         return FinalizedTurn(
             result=formatted,
             revision=revision,
             # C2b: one resolution of the answer-body form per finished turn. A tool
             # interrupt has no answer body, so it declares nothing.
             response_shape=finalized.response_shape if finalized is not None else None,
+            answer_source=finalized.answer_source if finalized is not None else None,
+            clarify_answer_source=(finalized.clarify_answer_source if finalized is not None else False),
+            attachment_scope=finalized.attachment_scope if finalized is not None else None,
         )
 
     async def _commit_turn_state(self, final_state: AgentGraphState | None) -> None:
@@ -852,6 +957,18 @@ class IntentService:
                 thread_id=state.thread_id,
                 version=state.version,
             )
+
+    async def _commit_task_state(self, final_state: AgentGraphState | None) -> None:
+        """Persist open user_goal / checklist after the answer (P3). Failures are logged only."""
+        if final_state is None:
+            return
+        state = final_state.get("task_state")
+        if state is None or not state.is_open:
+            return
+        try:
+            await self._task_state.commit(state)
+        except Exception:
+            logger.warning("task_state.commit_failed", thread_id=state.thread_id, exc_info=True)
 
     async def _resolve_response_locale(self, *, thread_id: str, user_text: str) -> str:
         session = await self._session_service.get_session(thread_id=thread_id)
@@ -1026,6 +1143,7 @@ class IntentService:
             turn_sse_bridge(TurnSseBridge(stream_contract=self._stream_contract(user_id))),
             turn_attachment_context(attach_ctx),
             turn_attachment_read_memo(),
+            turn_file_reference_memo(),
         ):
             async for event in self._graph_runner.stream_graph(
                 text=text,
@@ -1088,12 +1206,16 @@ class IntentService:
             skip_cache=bool(resolved_attachments),
         )
         await self._commit_turn_state(final_state)
+        await self._commit_task_state(final_state)
         frame = stream_result_frame(
             formatted,
             task_id=resolved_task_id,
             thread_id=thread_id,
             revision=revision,
             response_shape=finalized.response_shape if finalized is not None else None,
+            answer_source=finalized.answer_source if finalized is not None else None,
+            clarify_answer_source=(finalized.clarify_answer_source if finalized is not None else False),
+            attachment_scope=finalized.attachment_scope if finalized is not None else None,
         )
         yield frame
 
@@ -1107,6 +1229,7 @@ class IntentService:
         user_id: str | None = None,
         org_id: str | None = None,
         is_admin: bool = False,
+        action_ids: tuple[str, ...] | list[str] | None = None,
     ) -> FinalizedTurn:
         """Resume after user_choice: action_id-bound text, never raw option.label as intent."""
         return await self._hitl_flow.process_hitl_choice(
@@ -1116,6 +1239,7 @@ class IntentService:
             user_id=user_id,
             org_id=org_id,
             is_admin=is_admin,
+            action_ids=action_ids,
         )
 
     @traceable(name="intent_service.acknowledge_quality_approve")
@@ -1162,6 +1286,7 @@ class IntentService:
         thread_id: str,
         task_id: str,
         action_id: str,
+        card_id: str | None = None,
         user_id: str | None = None,
         org_id: str | None = None,
         is_admin: bool = False,
@@ -1171,6 +1296,7 @@ class IntentService:
             thread_id=thread_id,
             task_id=task_id,
             action_id=action_id,
+            card_id=card_id,
             user_id=user_id,
             org_id=org_id,
             is_admin=is_admin,
@@ -1191,3 +1317,27 @@ class IntentService:
             card_id=card_id,
             reason=reason,
         )
+
+
+def _parse_session_int(raw: object) -> int:
+    """Decimal session counter → non-negative int (bad values → 0)."""
+    try:
+        return max(0, int(str(raw or "").strip() or "0"))
+    except ValueError:
+        return 0
+
+
+def _hold_age_seconds(raw_since: object) -> float | None:
+    """Seconds since ISO hold timestamp; ``None`` when absent or unparseable."""
+    from datetime import UTC, datetime
+
+    text = str(raw_since or "").strip()
+    if not text:
+        return None
+    try:
+        stamped = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if stamped.tzinfo is None:
+        stamped = stamped.replace(tzinfo=UTC)
+    return max(0.0, (datetime.now(UTC) - stamped).total_seconds())

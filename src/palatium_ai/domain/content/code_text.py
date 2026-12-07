@@ -25,6 +25,12 @@ client as an unreadable one-liner:
    reported screenshot. At least two glues must agree: a single ``n`` is ordinary
    code (``int n;``, ``<b>n</b>``, ``x = n    # note``), and a Python repair is
    accepted only when the snippet still parses.
+4. *Spaces instead of newlines* — the provider kept a real ``def`` break, then
+   flattened the body with runs of spaces: ``'''    Args:        x`` ,
+   ``set(numbers)        # comment``, ``return x# Пример:if __name__``.
+   That shape still *parses* (everything after the first ``#`` is a comment), so
+   a parse-only gate would keep the unreadable form. Repair is accepted when the
+   restored tree has more statements than the flattened one.
 
 Repairs are structural (language + shape of the string), never phrase lists.
 Markup entities (``&lt;``/``&gt;``) stay out of scope: an HTML snippet may
@@ -156,6 +162,30 @@ _PY_DELIM_THEN_STMT = re.compile(rf"(?P<delim>[\)\]\"'])(?P<code>(?:{_PY_STMT_HE
 #: CSS ``prop: value;`` runs on one long line (often inside an HTML ``<style>``).
 _CSS_DECLARATION = re.compile(r"[a-zA-Z-]+\s*:\s*[^;{}]+;")
 
+#: Space-collapsed body (screenshot 2026-12-01): breaks were replaced by spaces.
+#: Capturing groups (not lookbehind) — docstring section names differ in width.
+_PY_TRIPLE_TRAIL = re.compile(r'(?P<q>"""|\'\'\')(?P<sp>[ \t]{2,})(?=\S)')
+_PY_TRIPLE_CLOSE = re.compile(r'(?P<head>\S)(?P<sp>[ \t]{2,})(?P<q>"""|\'\'\')')
+_PY_DOC_SECTION = re.compile(
+    r"(?P<head>\S)(?P<sp>[ \t]{2,})"
+    r"(?P<section>(?:Args|Returns|Raises|Yields|Examples|Notes?|Attributes|Parameters):)"
+)
+_PY_DOC_SECTION_BODY = re.compile(r"(?P<section>(?:Args|Returns|Raises|Yields|Parameters):)(?P<sp>[ \t]{2,})(?=\S)")
+#: Four+ spaces: a collapsed break. Two spaces is a normal trailing ``)  # note``.
+_PY_CODE_THEN_HASH = re.compile(r"(?P<head>\S)(?P<sp>[ \t]{4,})(?=#)")
+#: ``return x# comment`` — glued hash (no space before ``#``); space after ``#`` is fine.
+_PY_BARE_HASH = re.compile(r"(?<=[A-Za-z0-9_)\]])#")
+_PY_HASH_COLON_STMT = re.compile(r"(#[^\n]*?:)(?=(?:if|for|while|def|class|with|try)\b)")
+_PY_COLON_INDENT_BODY = re.compile(r"(?<=:)(?P<sp>[ \t]{4,})(?=\S)")
+_PY_SPACES_THEN_STMT = re.compile(rf"(?P<head>\S)(?P<sp>[ \t]{{4,}})(?=(?:{_PY_STMT_HEAD}|[A-Za-z_]\w*[ \t]*=))")
+_PY_LINE_INDENT = re.compile(r"^[ \t]*")
+
+#: CSS glued after ``<style>`` / comment with spaces standing in for breaks.
+_STYLE_TAG_TRAIL = re.compile(r"(?P<tag><style[^>]*>)(?P<sp>[ \t]{2,})", re.IGNORECASE)
+_CSS_COMMENT_TRAIL = re.compile(r"\*/[ \t]{2,}(?=\S)")
+#: Provider-padded HTML: blank line between every tag.
+_MARKUP_EXTRA_BLANK = re.compile(r">\n\n+(?=[ \t]*<)")
+
 
 def normalize_code_entities(content: str) -> str:
     """Undo provider HTML escaping in a code snippet; leave real entities alone."""
@@ -263,6 +293,77 @@ def _parses_python(source: str) -> bool:
     return True
 
 
+def _python_stmt_count(source: str) -> int:
+    """How many statement nodes the tree carries; ``-1`` when it does not parse."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError, ValueError:
+        return -1
+    return sum(1 for node in ast.walk(tree) if isinstance(node, ast.stmt))
+
+
+def _python_space_repair_is_better(original: str, repaired: str) -> bool:
+    """Accept a space-unflatten that exposes more real statements than the flat form."""
+    if repaired == original:
+        return False
+    new_count = _python_stmt_count(repaired)
+    if new_count < 0:
+        return False
+    old_count = _python_stmt_count(original)
+    if old_count < 0:
+        return True
+    if new_count > old_count:
+        return True
+    return new_count == old_count and repaired.count("\n") > original.count("\n")
+
+
+def _unflatten_python_line(line: str, *, _depth: int = 0) -> str:
+    """Turn space-runs that stand in for breaks back into newlines on one long line.
+
+    One transform per pass, then recurse on each fragment with *its* indent — so a
+    suite opened by ``:`` keeps following statements one step deeper than the header.
+    """
+    if _depth > 48:
+        return _repair_python_line(line)
+    # No length gate: residual glue often sits on short lines (``Args:        x``,
+    # ``# note    return x``). Patterns themselves no-op when there is nothing to fix.
+    indent_match = _PY_LINE_INDENT.match(line)
+    indent = indent_match.group(0) if indent_match else ""
+    body = indent or "    "
+    deeper = body + "    "
+
+    def _apply(pattern: re.Pattern[str], repl: str) -> str | None:
+        updated = pattern.sub(repl, line, count=1)
+        return updated if updated != line else None
+
+    # Order matters: close quotes and section headers before general statement splits.
+    candidates: tuple[str | None, ...] = (
+        _apply(_PY_BARE_HASH, f"\n{body}#"),
+        _apply(_PY_HASH_COLON_STMT, rf"\1\n{body}"),
+        _apply(_PY_TRIPLE_CLOSE, rf"\g<head>\n{body}\g<q>"),
+        _apply(_PY_TRIPLE_TRAIL, rf"\g<q>\n{body}"),
+        _apply(_PY_DOC_SECTION, rf"\g<head>\n\n{body}\g<section>"),
+        _apply(_PY_DOC_SECTION_BODY, rf"\g<section>\n{deeper}"),
+        _apply(_PY_CODE_THEN_HASH, rf"\g<head>\n{body}"),
+        _apply(_PY_COLON_INDENT_BODY, f"\n{deeper}"),
+        _apply(_PY_SPACES_THEN_STMT, rf"\g<head>\n{body}"),
+    )
+    for updated in candidates:
+        if updated is not None:
+            return "\n".join(_unflatten_python_line(part, _depth=_depth + 1) for part in updated.split("\n"))
+    return _repair_python_line(line)
+
+
+def _repair_space_collapsed_python(content: str) -> str:
+    """Restore structure when the provider substituted spaces for newlines."""
+    if len(content) < _COLLAPSED_LINE_MIN:
+        return content
+    repaired = "\n".join(_unflatten_python_line(line) for line in content.split("\n"))
+    if repaired == content:
+        return content
+    return repaired if _python_space_repair_is_better(content, repaired) else content
+
+
 def _soft_break_markup(content: str) -> str:
     """Insert newlines between adjacent tags; also unminify CSS declaration runs."""
     if "<" not in content and "{" not in content:
@@ -271,8 +372,11 @@ def _soft_break_markup(content: str) -> str:
     # Always split ``><`` — safe with other newlines; idempotent when already broken.
     if "<" in result:
         # Lookahead instead of consuming the gap: the provider's own indentation of
-        # the following tag survives, and ``>\\n<`` (already broken) is left alone.
+        # the following tag survives, and ``>\n<`` (already broken) is left alone.
         result = re.sub(r">(?=[ \t]*<)", ">\n", result)
+    result = _STYLE_TAG_TRAIL.sub(r"\g<tag>\n", result)
+    result = _CSS_COMMENT_TRAIL.sub("*/\n", result)
+    result = _MARKUP_EXTRA_BLANK.sub(">\n", result)
     return _soft_break_css_runs(result)
 
 
@@ -289,7 +393,9 @@ def _soft_break_css_runs(content: str) -> str:
         # Keep the closing brace's own indentation: the break goes *before* it.
         return _CLOSING_BRACE.sub(lambda m: f"\n{m.group('indent')}}}", out)
 
-    return "\n".join(_line(line) for line in content.split("\n"))
+    result = "\n".join(_line(line) for line in content.split("\n"))
+    # Provider-padded stylesheets: blank line after ``{`` / ``;`` before the next prop.
+    return re.sub(r"([;{])\n\n+(?=[ \t]*(?:[a-zA-Z*@#_-]|}))", r"\1\n", result)
 
 
 def _soft_break_python(content: str) -> str:
@@ -309,7 +415,8 @@ def _soft_break_python(content: str) -> str:
                     + f"{class_match.group('header')}:\n    {class_match.group('body')}"
                     + result[class_match.end() :]
                 )
-    return "\n".join(_repair_python_line(line) for line in result.split("\n"))
+    result = "\n".join(_repair_python_line(line) for line in result.split("\n"))
+    return _repair_space_collapsed_python(result)
 
 
 def _repair_python_line(line: str) -> str:

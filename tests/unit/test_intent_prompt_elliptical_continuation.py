@@ -63,3 +63,4 @@ def test_continuity_prompt_binds_elliptical_not_named_game() -> None:
     assert "NEVER new_topic when this turn is an elliptical continuation" in text
     assert "Астрахань" not in text
     assert "давай поиграем в города" not in text
+    assert "города" not in text

@@ -55,6 +55,14 @@ class FormatterInput(BaseModel):
     #: ``prior`` = the thread is already open. A greeting is licensed only by
     #: ``opening``; ``None`` means the caller did not supply the fact (never a guess).
     phatic_opening: PhaticOpeningKind | None = None
+    #: Contextualizer/Continuity: this ask depends on prior dialog (anaphora, a
+    #: continuation, an ask about the thread). A prior-bound spoken turn reads the dialog
+    #: as whole turns instead of the single open-thread fact.
+    refers_to_prior: bool = False
+    #: Verbatim user ask before Contextualizer enrichment. When non-empty, the writer
+    #: prompt uses this as ``user_text``; ``context_packet.user_text`` remains the
+    #: rewritten retrieval/routing query (I23 / ADR 0028).
+    raw_user_text: str = Field(default="", max_length=8_000)
     memory_hints: tuple[str, ...] = ()
     # Kinds aligned 1:1 with ``memory_hints`` (060 MemoryType); empty = unknown.
     # Personalisation needs the kind: a pinned ask («сравни файлы») is not a preference.

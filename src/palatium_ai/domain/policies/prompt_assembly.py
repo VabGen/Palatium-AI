@@ -57,6 +57,9 @@ class PromptAssemblyParts(BaseModel):
     #: просьба треда и находка recall — разные статусы, и блок называется по-своему.
     recent_notes_block: str = Field(default="", max_length=8_000)
     memory_block: str = Field(default="", max_length=16_000)
+    #: Untrusted tool / attachment bodies (I4): each string is one ``role=tool`` message.
+    #: Must already carry the untrusted envelope; never put this text in ``user_content``.
+    tool_contents: tuple[str, ...] = ()
     #: История хода как типизированные реплики (SPEC-003 §5). Взаимоисключающе с
     #: ``dialog_block``: два источника истории в одном промпте = история дважды.
     dialog_messages: tuple[Message, ...] = ()
@@ -116,6 +119,14 @@ class PromptAssemblyPolicy:
         )
         if context.strip() and context.strip() != _CONTEXT_HEADER:
             messages.append(ChatMessage(role="system", content=context))
+            tiers.append("context")
+
+        # I4: attachment / MCP bodies are tool results, not the user's words.
+        for tool_body in parts.tool_contents:
+            body = (tool_body or "").strip()
+            if not body:
+                continue
+            messages.append(ChatMessage(role="tool", content=body))
             tiers.append("context")
 
         # История идёт живыми репликами (SPEC-003 §5): модель видит чередование ролей, а не

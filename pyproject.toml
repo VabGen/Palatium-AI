@@ -237,7 +237,9 @@ warn_required_dynamic_aliases = true
 pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
-extraPaths = ["src", ".cursor/hooks"]
+# "." so open mcp_servers/* resolve `mcp_servers.*` (same as Docker PYTHONPATH=/app).
+# Full mcp_servers tree stays excluded (JavaEdms / legacy); type stubs via mcp_servers/mypy.ini.
+extraPaths = ["src", ".", ".cursor/hooks"]
 include = ["src", "scripts"]
 exclude = ["**/node_modules", "**/__pycache__", ".venv", "mcp_servers", "tests"]
 typeCheckingMode = "standard"
@@ -271,6 +273,7 @@ markers = [
     "live: hits a real LLM / network; opt-in via PALATIUM_LIVE_EVAL=1",
     "live_formatter: Formatter json_schema smoke; run with pytest -m live_formatter",
     "llm_live: live llm_judge evals; opt-in via PALATIUM_EVAL_LIVE_JUDGE=1",
+    "code_execute_live: real Docker escape/isolation; opt-in via PALATIUM_CODE_EXECUTE_LIVE=1",
     "integration: graph/service integration tests (fake LLM; no DATABASE_URL required)",
     "slow: load/latency/scaling regression tests; excluded from PR CI (080, 075)",
 ]
@@ -331,3 +334,12 @@ exclude_lines = [
 # ===================================================================================================================
 # ===================================================================================================================
 
+# весь mcp_servers
+# uv run ruff check mcp_servers
+# uv run ruff check --fix mcp_servers
+# uv run ruff format mcp_servers
+
+# только EDMS-адаптер
+# uv run ruff check mcp_servers/edms/edms_adapter mcp_servers/edms/edms_mcp_server.py
+# uv run ruff check --fix mcp_servers/edms/edms_adapter mcp_servers/edms/edms_mcp_server.py
+# uv run ruff format mcp_servers/edms/edms_adapter mcp_servers/edms/edms_mcp_server.py

@@ -4,82 +4,82 @@
     "academic-writing": {
       "version": "1.0.0",
       "sha256": "0bc0df4347665e7037655d2259fcba9b4551ed1c4c287872ce8b8900928d69b3",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "answer-formatting": {
-      "version": "1.0.0",
-      "sha256": "e8a0a865820ad1a1a3e864467fe035db591be683f3c4d506e63a0f91d478153a",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "version": "1.1.0",
+      "sha256": "87cfc9e8022e901227f7ebbb2e200d5f450b79c52e42423f59e7c4c2766ec49d",
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "business-correspondence": {
       "version": "1.0.0",
       "sha256": "0150be65c07786ea37240dba144b1a012c6b9354532e4e0b912c01abe15b54c0",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "code-explanation": {
       "version": "1.0.0",
       "sha256": "ee9ff2401d24de61960c36d7bbf101bce2b61aa31eba8fd642516ec452abed04",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "data-analysis": {
       "version": "1.0.0",
       "sha256": "5ae78ccbe4686ceb12d4a898930cf37f31c05269aaee3f477637e22870389433",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "document-drafting": {
       "version": "1.0.0",
       "sha256": "f9ed51e67cca151bd8422e2034dd83d07be843b3c91d2de5b2067d543b9e51cf",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "hitl-irreversible": {
       "version": "1.0.0",
       "sha256": "4cd63c40217b5a7e3ee7e8eee242871097c51d0e1ddd53df3170296d4e8ff761",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "marketing-copy": {
       "version": "1.0.0",
       "sha256": "bfc9b39f4d57c3068840c08110f4c46792f44aa65846681e58093d2fd5acddaf",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "meeting-minutes": {
       "version": "1.0.0",
       "sha256": "56ffcdadcc2e50f91c4fb00360d0f4fa4dea129f40076567266ed49399ca888c",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "memory-os-write": {
       "version": "1.0.0",
       "sha256": "ad170b150d6fda328c23079a89987bd91d6519e35d28f5e57cc33de6e27b0611",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "plan-and-okr": {
       "version": "1.0.0",
       "sha256": "5dce774e361713e732e968b368b4fb38011e2fcb0441312a6d2e2ee6ea98a39d",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "presentation-outline": {
       "version": "1.0.0",
       "sha256": "a7eca79fba0bb2dd3fa24dc56b2d1efe5edeffacb847a950206f555bf4f8d3a9",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "product-spec": {
       "version": "1.0.0",
       "sha256": "cf2735ab4c9d2646c9a9601a94295a5629834e21db697e989f241205c85c97c4",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "report-writing": {
       "version": "1.0.0",
       "sha256": "2b1287acd9a247b4591d813b3858f9aa4df3517f324c4d51e97f7a619eb014f5",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "research-brief": {
       "version": "1.0.0",
       "sha256": "17b8ea0ee7b76cf18a04878589e0257ce010512b8323cb61232742e8ffd2310f",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     },
     "translation-and-locale": {
       "version": "1.0.0",
       "sha256": "e0559535fd704f9726c52cdc10efbdff72bc1d788e0937d801464c120c81b772",
-      "updated_at": "2026-11-20T21:10:00Z"
+      "updated_at": "2026-12-01T17:06:13Z"
     }
   }
 }

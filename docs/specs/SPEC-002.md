@@ -90,6 +90,7 @@ class TurnStateRepo(Protocol):
 class ResolverWeights(BaseModel):  # как сильно каждая улика говорит за файл
     name_exact: float  # полное имя в тексте просьбы
     name_token_overlap: float  # доля слов имени, найденных в просьбе
+    content_overlap: float  # доля topical-токенов ask в derived/OCR search_text (sprint E; лексика, не embeddings)
     active_document: float  # файл хода — удобство, не доказательство
 
 
@@ -123,6 +124,7 @@ resolver:
   weights:
     name_exact: 1.0
     name_token_overlap: 0.6
+    content_overlap: 0.65
     active_document: 0.35
   match_threshold: 0.55
   ambiguity_margin: 0.15
@@ -424,10 +426,13 @@ I6 в `tests/invariants/ratchet.json` после зелёного `test_i6_rehyd
    — **сделано (Wave 20, 2026-11-19).** `ResolverConfig` — секция `resolver` в `policy.yaml`,
      читается `resolver_config()` (`application/orchestration/policy.py`), fail-closed на старте:
      `active_document < match_threshold`, `match_threshold <= name_exact`,
+     `content_overlap <= name_exact` (sprint E),
      `ambiguity_margin <= name_exact - name_token_overlap`. `score_candidates` и
      `ranking_summary` — в `domain/policies/file_reference.py` рядом с `FileReferencePolicy`;
      `score = max(компонентов)`, поэтому два слабых сигнала не складываются в победу, а
-     `recency` остаётся tie-break'ом и в `score` не входит. `resolve(..., cfg=...,
+     `recency` остаётся tie-break'ом и в `score` не входит. `content_overlap` — лексическое
+     покрытие derived/OCR `search_text` (те же гейты, что `match_content`); hosted
+     embeddings в резолвер не вводятся. `resolve(..., cfg=...,
      active_document_id=...)` **только переставляет** имена у `ambiguous`
      (`several_thread_files`, `several_names_in_turn_text`, `several_content_matches`); статус,
      причина и id остаются структурными — это и проверяет матрица

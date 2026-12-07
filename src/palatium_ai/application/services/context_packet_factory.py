@@ -9,7 +9,7 @@ from palatium_ai.domain.agents.execution import ExecutionStrategy
 from palatium_ai.domain.agents.intent import IntentTaskResult, TaskKind
 from palatium_ai.domain.agents.supervisor import SupervisorTaskResult
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
-from palatium_ai.domain.policies.types import RESPONSE_SHAPE_DEFAULT
+from palatium_ai.domain.policies.types import ANSWER_SOURCE_DEFAULT, RESPONSE_SHAPE_DEFAULT, AnswerSource
 
 
 class ContextPacketFactory:
@@ -27,6 +27,7 @@ class ContextPacketFactory:
         effective_task_kind: TaskKind | None = None,
         effective_requires_mcp: bool | None = None,
         effective_capabilities: tuple[str, ...] | None = None,
+        answer_source: AnswerSource | None = None,
     ) -> ContextPacket:
         """Собирает fallback packet, если ContextWeaver result недоступен."""
         raw_kind = classification.output.task_kind if classification.output is not None else "clarification_needed"
@@ -40,6 +41,7 @@ class ContextPacketFactory:
         unc_reason = classification.output.uncertainty_reason if classification.output is not None else ""
         route = routing.output.route if routing is not None and routing.output is not None else "clarification"
         route_plan = routing.output.plan if routing is not None and routing.output is not None else "No route plan"
+        world: AnswerSource = answer_source if answer_source is not None else ANSWER_SOURCE_DEFAULT
 
         return ContextPacket(
             task_id=task_id,
@@ -56,6 +58,7 @@ class ContextPacketFactory:
                 rationale=fallback_rationale,
             ),
             context_summary=f"task_kind={task_kind}; route={route}; fallback_context_packet=true",
+            answer_source=world,
             uncertainty_disposition=disposition,
             uncertainty_reason=unc_reason,
         )

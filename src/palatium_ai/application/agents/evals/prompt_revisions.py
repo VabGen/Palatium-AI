@@ -48,7 +48,7 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
     PromptRevision(
         prompt_id="coder.system",
         relative_path="application/agents/coder/prompts.py",
-        sha256="848d5c16933a394e75a1c93f2875083fc58ae949a84141dc77852cd12217a7dc",
+        sha256="0b059526d9cff006e0cb198c12add02ae687306bbca6e02eed4f63677f833b21",
         changed_on="2026-11-16",
         adr_or_eval="golden_manifest:coder + tests/unit/test_prompt_audit_closures.py",
     ),
@@ -62,8 +62,8 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
     PromptRevision(
         prompt_id="formatter.system",
         relative_path="application/agents/formatter/prompts.py",
-        sha256="17fb7361e9e72902b0e48957a7722545ab2ae0fc09b074eacefa4fe055236711",
-        changed_on="2026-11-25",
+        sha256="8c575f589c8c22944dd31558f2c3085a8279d58dd0b1dabdfc6e525cff8e7030",
+        changed_on="2026-12-01",
         adr_or_eval="golden_manifest:formatter + tests/unit/test_formatter_prompt_examples.py",
     ),
     # The shape section is composed into *both* Formatter prompts at import time, so a
@@ -86,8 +86,8 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
     PromptRevision(
         prompt_id="contextualizer.system",
         relative_path="application/agents/context_enricher/continuation/prompts.py",
-        sha256="8a0708566b897e34db39841df616794296cae3763e367be3beca0ff129b84ca7",
-        changed_on="2026-11-25",
+        sha256="531f789c2d04b4ee911935678bdd3b6348a937160042ab82adbdfeb57740045a",
+        changed_on="2026-12-01",
         adr_or_eval="golden_manifest:context_enricher + tests/unit/test_prompt_audit_closures.py",
     ),
     PromptRevision(
@@ -100,15 +100,15 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
     PromptRevision(
         prompt_id="researcher.system",
         relative_path="application/agents/researcher/prompts.py",
-        sha256="0369b38c65efac2ab8bc8d072397ede64328b48464ce28bbd22d69c849f4eab7",
-        changed_on="2026-11-25",
+        sha256="0527cf572fed82665e93404291f2003b5544dd797f13d4011dcbc16cf59c1f8e",
+        changed_on="2026-12-02",
         adr_or_eval="golden_manifest:researcher + tests/unit/test_document_synthesis_policy.py",
     ),
     PromptRevision(
         prompt_id="intent_classifier.system",
         relative_path="application/agents/intent_classifier/prompts.py",
-        sha256="5e0e1371f962e64242680c4d58e47f0c86ad462ef5a183a89492fd79fb852d70",
-        changed_on="2026-11-25",
+        sha256="e44ee9fa3a6e38ad602c3d18c53d2a00cedf5968eb64e538a4f5ba8bf93eac43",
+        changed_on="2026-12-02",
         adr_or_eval="golden_manifest:intent_classifier + tests/unit/test_intent_file_reference_bridge.py",
     ),
     PromptRevision(

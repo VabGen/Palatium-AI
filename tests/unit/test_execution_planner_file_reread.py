@@ -46,6 +46,21 @@ async def test_thread_file_binds_read_then_reason_by_default() -> None:
 
 
 @pytest.mark.asyncio()
+async def test_edms_corpus_cue_skips_forced_reread_without_discovery() -> None:
+    """answer_source=edms_corpus must not force platform.read_attachment (ADR 0032 W3)."""
+    bundle = await ExecutionPlanner(capability_index=None).build(
+        _input(
+            user_text="ищи в СЭД",
+            file_reference="thread_file",
+            answer_source="edms_corpus",
+            requires_mcp=True,
+        )
+    )
+    step = bundle.steps[0]
+    assert (step.server_name, step.tool_name) != ("platform", "read_attachment")
+
+
+@pytest.mark.asyncio()
 async def test_verbatim_thread_file_seals_direct_tool_call() -> None:
     """Intent ``verbatim_extraction`` keeps the OCR body as the answer (W10.2)."""
     from palatium_ai.domain.policies.types import VERBATIM_EXTRACTION_CAPABILITY
@@ -91,6 +106,24 @@ async def test_sticky_fence_does_not_suppress_thread_file_reread() -> None:
 
 
 @pytest.mark.asyncio()
+async def test_parallel_research_half_honors_thread_file_reread() -> None:
+    """P0: parallel half must not fence→reason_only when Continuity bound thread_file."""
+    bundle = await ExecutionPlanner(capability_index=None).build(
+        _input(
+            has_attachment_context=True,
+            file_reference="thread_file",
+            attachment_scope="all",
+            answer_source="thread_attachments",
+            candidate_capabilities=("retrieve", "analytics"),
+        )
+    )
+    assert len(bundle.steps) >= 2
+    research = bundle.steps[0]
+    assert (research.server_name, research.tool_name) == ("platform", "read_attachment")
+    assert "every file" in (research.rationale or "")
+
+
+@pytest.mark.asyncio()
 async def test_axis_none_keeps_the_retrieval_path() -> None:
     bundle = await ExecutionPlanner(capability_index=None).build(
         _input(file_reference="none", requires_mcp=False),
@@ -99,6 +132,22 @@ async def test_axis_none_keeps_the_retrieval_path() -> None:
     step = bundle.steps[0]
     assert step.strategy == "retrieve_then_reason"
     assert step.tool_name == "search_knowledge"
+
+
+@pytest.mark.asyncio()
+async def test_attachments_world_plans_reread_without_thread_file_axis() -> None:
+    """P1: answer_source=thread_attachments owns storage tools even if file_reference unset."""
+    bundle = await ExecutionPlanner(capability_index=None).build(
+        _input(
+            file_reference="none",
+            answer_source="thread_attachments",
+            requires_mcp=False,
+        ),
+    )
+
+    step = bundle.steps[0]
+    assert (step.server_name, step.tool_name) == ("platform", "read_attachment")
+    assert step.requires_tool_call is True
 
 
 @pytest.mark.asyncio()
@@ -151,6 +200,7 @@ async def test_plural_thread_ask_plans_one_step_for_the_whole_set() -> None:
     assert (step.server_name, step.tool_name) == ("platform", "read_attachment")
     assert step.requires_tool_call is True
     assert "every file" in step.rationale
+    assert "Outcome checklist" in step.rationale
 
 
 @pytest.mark.asyncio()

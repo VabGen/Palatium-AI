@@ -18,6 +18,8 @@ already refuses ``success`` without findings at construction (030.8). This polic
 
 from __future__ import annotations
 
+import re
+
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -29,6 +31,7 @@ from palatium_ai.domain.content.content_document import (
     HeadingBlock,
     KeyValueBlock,
 )
+from palatium_ai.domain.policies.section_labels import SectionLabelsPolicy
 from palatium_ai.domain.policies.shape import ShapeRecipePolicy
 from palatium_ai.domain.policies.types import (
     GROUNDING_DEFAULT,
@@ -202,6 +205,150 @@ class GroundedAnswerPolicy:
         if not recipe_verdict.satisfied:
             return cls._verdict(resolved, satisfied=False, reason=recipe_verdict.reason)
         return cls._verdict(resolved, satisfied=True, reason="ok")
+
+    @classmethod
+    def prefers_worker_draft(
+        cls,
+        *,
+        grounded_document: ContentDocument,
+        worker_result: WorkerResult | None,
+        task_kind: TaskKind | str,
+        response_shape: ResponseShape | str = RESPONSE_SHAPE_DEFAULT,
+        worker_summary: str | None,
+    ) -> bool:
+        """True when a thin facts-only projection must yield to the worker GFM draft.
+
+        ADR 0014 §5: on a live legal turn the grounded path painted three fragments while
+        ``worker_summary`` held a multi-section analysis. Prefer the draft when the
+        projected document fails the requested shape **and** the draft itself carries
+        that shape's structure (I11 — author remains the worker; Formatter only lays out).
+
+        Applies to every structured recipe (analysis / comparison / plan / inventory),
+        not only ``document_analysis``: a table ask that projected «Факты» without a
+        table is the same defect as a thin analysis (alive Big-Tech completeness).
+        """
+        # P4: field/value-grounded findings (requirement_ids) are the answer — never defer
+        # to a free-prose draft that drops ``[n]`` citations and checklist coverage.
+        if worker_result is not None and any(finding.requirement_ids for finding in worker_result.findings):
+            return False
+        shape = ShapeRecipePolicy.coerce(response_shape)
+        # ``auto`` inherits the analysis floor (historical ADR 0014 path).
+        effective: ResponseShape = "document_analysis" if shape in {"document_analysis", "auto"} else shape
+        recipe = ShapeRecipePolicy.resolve(shape=effective, task_kind=task_kind)
+        if recipe is None:
+            return False
+        verdict = cls.validate_shape(
+            grounded_document,
+            worker_result=worker_result,
+            shape=effective,
+            task_kind=task_kind,
+        )
+        thin_kinds = cls.analysis_kinds_thin(worker_result, response_shape=effective)
+        thin_projection = not verdict.satisfied
+        if not (thin_projection or thin_kinds):
+            return False
+        return cls._draft_satisfies_shape(worker_summary, effective)
+
+    @classmethod
+    def finding_kind_count(cls, worker_result: WorkerResult | None) -> int:
+        """Distinct ``Finding.kind`` values — the closed analysis taxonomy (alive wave3)."""
+        _ = cls
+        if worker_result is None or not worker_result.findings:
+            return 0
+        return len({finding.kind for finding in worker_result.findings})
+
+    @classmethod
+    def analysis_kinds_thin(
+        cls,
+        worker_result: WorkerResult | None,
+        *,
+        response_shape: ResponseShape | str = RESPONSE_SHAPE_DEFAULT,
+    ) -> bool:
+        """True when ``document_analysis`` findings collapse to a single kind (≥2 claims).
+
+        Soft prompt «emit ≥2 kinds» is forbidden (055); this is the measurable gate.
+        A single finding is not thin — there is nothing to diversify yet.
+        """
+        if ShapeRecipePolicy.coerce(response_shape) != "document_analysis":
+            return False
+        if worker_result is None or len(worker_result.findings) < _MIN_ANALYSIS_SECTIONS:
+            return False
+        return cls.finding_kind_count(worker_result) < _MIN_ANALYSIS_SECTIONS
+
+    @staticmethod
+    def _draft_heading_count(worker_summary: str | None) -> int:
+        """Count Markdown ``#`` / ``##`` headings in the worker draft (structural, not length)."""
+        draft = (worker_summary or "").strip()
+        if not draft:
+            return 0
+        headings = 0
+        for line in draft.splitlines():
+            stripped = line.lstrip()
+            if stripped.startswith(("# ", "## ")):
+                headings += 1
+        return headings
+
+    @classmethod
+    def draft_section_count(cls, worker_summary: str | None) -> int:
+        """Authored sections in a worker draft: GFM headings plus fused bold leads.
+
+        A writer that skips ``##`` and puts ``**Оценка:** … **Риски:** …`` in one
+        paragraph has still authored sections — ``SectionLabelsPolicy`` restores them at
+        the boundary, so they must count here too, or the same draft would be an analysis
+        on one run and "prose" on the next (055: shape, not wording).
+        """
+        draft = (worker_summary or "").strip()
+        if not draft:
+            return 0
+        fused = sum(
+            _MIN_ANALYSIS_SECTIONS for paragraph in draft.split("\n\n") if SectionLabelsPolicy.has_fused_sections(paragraph)
+        )
+        return cls._draft_heading_count(draft) + fused
+
+    @classmethod
+    def _draft_satisfies_shape(cls, worker_summary: str | None, shape: ResponseShape) -> bool:
+        """Structural GFM floor for preferring a worker draft — no char/phrase magic."""
+        draft = (worker_summary or "").strip()
+        if not draft:
+            return False
+        if shape == "document_analysis":
+            return cls.draft_section_count(draft) >= _MIN_ANALYSIS_SECTIONS
+        if shape == "comparison_table":
+            return cls._draft_table_rows(draft) >= 2
+        if shape == "plan":
+            return cls._draft_ordered_items(draft) >= 2
+        if shape == "inventory":
+            return cls._draft_bullet_items(draft) >= 2
+        return False
+
+    @staticmethod
+    def _draft_table_rows(draft: str) -> int:
+        """Count GFM table body rows (lines with ``|`` after a separator)."""
+        rows = 0
+        seen_sep = False
+        for line in draft.splitlines():
+            stripped = line.strip()
+            if "|" not in stripped:
+                continue
+            cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+            if cells and all(set(cell) <= {"-", ":"} and cell for cell in cells):
+                seen_sep = True
+                continue
+            if seen_sep:
+                rows += 1
+        return rows
+
+    @staticmethod
+    def _draft_ordered_items(draft: str) -> int:
+        """Count numbered step lines (``1.`` / ``1)``), structure not wording."""
+        pattern = re.compile(r"^\s*\d+[.)]\s+\S")
+        return sum(1 for line in draft.splitlines() if pattern.match(line))
+
+    @staticmethod
+    def _draft_bullet_items(draft: str) -> int:
+        """Count unordered list lines (``-`` / ``*``), structure not wording."""
+        pattern = re.compile(r"^\s*[-*]\s+\S")
+        return sum(1 for line in draft.splitlines() if pattern.match(line))
 
     @staticmethod
     def _has_evidence(worker_result: WorkerResult | None) -> bool:

@@ -10,8 +10,9 @@ from palatium_ai.application.orchestration.selectors import resolved_worker_prio
 from palatium_ai.application.orchestration.state import AgentGraphState
 from palatium_ai.domain.agents.intent import IntentClassifierOutput
 from palatium_ai.domain.memory.contextualizer import ContextualizerOutput
-from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
+from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow, attachment_ids_payload
 from palatium_ai.domain.policies import ContinuityPolicy
+from palatium_ai.domain.policies.attachment_stickiness import AttachmentStickinessPolicy
 from palatium_ai.domain.policies.continuity import EffectiveRoutingIntent
 from palatium_ai.domain.policies.types import GroundingMode
 
@@ -139,6 +140,163 @@ def test_answer_without_refers_to_prior_trusts_intent() -> None:
     assert effective.trust_prior_for_workers is False
     # Dialog text may stay on the intent (critic/formatter circulation); workers see none.
     assert _worker_prior(effective) is None
+
+
+def test_prior_bound_false_identity_demotes_to_social() -> None:
+    """Shared-activity move must not become the profile name card (alive 2026-12-01)."""
+    dialog = _dialog_with_prior()
+    ctx = ContextualizerOutput(
+        # Rewrite must preserve the raw ask (rewrite gate); Continuity then demotes
+        # the false identity card on the prior-bound answer path.
+        rewritten_query="астрахань",
+        continuation_kind="answer",
+        confidence=0.9,
+        refers_to_prior=True,
+        prior_assistant_excerpt="Riga.",
+        reasoning="elliptical next move",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="identity_question",
+        requires_mcp=False,
+        grounding="none",
+        identity_ask_axis="user.preferred_name",
+        candidate_capabilities=(),
+        confidence=0.8,
+        reasoning="false name ask over a bare token",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=dialog,
+        raw_intent=raw,
+        user_text="астрахань",
+    )
+    assert effective.task_kind == "social_conversation"
+    assert effective.identity_ask_axis == "none"
+    assert effective.trust_prior_for_workers is True
+    assert "social_conversation" in effective.reasoning
+
+
+def test_unbound_identity_ask_stays_identity() -> None:
+    """A direct profile ask keeps the identity card when Contextualizer leaves it unbound."""
+    dialog = _dialog_with_prior()
+    ctx = ContextualizerOutput(
+        rewritten_query="как меня зовут?",
+        continuation_kind="new_topic",
+        confidence=0.95,
+        refers_to_prior=False,
+        reasoning="self-contained profile ask",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="identity_question",
+        requires_mcp=False,
+        grounding="none",
+        identity_ask_axis="user.preferred_name",
+        candidate_capabilities=(),
+        confidence=0.95,
+        reasoning="name fact",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=dialog,
+        raw_intent=raw,
+        user_text="как меня зовут?",
+    )
+    assert effective.task_kind == "identity_question"
+    assert effective.identity_ask_axis == "user.preferred_name"
+    assert effective.trust_prior_for_workers is False
+    assert effective.memory_overview is False
+
+
+def test_short_followup_does_not_bind_identity_ask() -> None:
+    """Short-follow-up recovery must not attach prior to a real identity ask."""
+    dialog = _dialog_with_prior()
+    ctx = ContextualizerOutput(
+        rewritten_query="как меня зовут?",
+        continuation_kind="answer",
+        confidence=0.9,
+        refers_to_prior=False,
+        prior_assistant_excerpt="Привет!",
+        reasoning="history-blind answer",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="identity_question",
+        requires_mcp=False,
+        grounding="none",
+        identity_ask_axis="user.preferred_name",
+        candidate_capabilities=(),
+        confidence=0.95,
+        reasoning="name fact",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=dialog,
+        raw_intent=raw,
+        user_text="как меня зовут?",
+    )
+    assert effective.task_kind == "identity_question"
+    assert effective.identity_ask_axis == "user.preferred_name"
+    assert "short follow-up" not in effective.reasoning
+
+
+def test_unlabeled_identity_demotes_to_living_overview() -> None:
+    """Unlabeled identity is living overview — never a canned «имя или место» card."""
+    dialog = _dialog_with_prior()
+    ctx = ContextualizerOutput(
+        rewritten_query="что ты обо мне знаешь?",
+        continuation_kind="new_topic",
+        confidence=0.9,
+        refers_to_prior=False,
+        reasoning="self-contained",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="identity_question",
+        requires_mcp=False,
+        grounding="none",
+        identity_ask_axis="none",
+        candidate_capabilities=(),
+        confidence=0.8,
+        reasoning="unlabeled identity",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=dialog,
+        raw_intent=raw,
+        user_text="что ты обо мне знаешь?",
+    )
+    assert effective.task_kind == "social_conversation"
+    assert effective.identity_ask_axis == "none"
+    assert effective.memory_overview is True
+    assert "identity→living" in effective.reasoning
+
+
+def test_low_confidence_slot_demotes_to_living_not_overview() -> None:
+    """Guessed slot label must not take memory_lookup; living path without overview flag."""
+    dialog = _dialog_with_prior()
+    ctx = ContextualizerOutput(
+        rewritten_query="как меня зовут?",
+        continuation_kind="new_topic",
+        confidence=0.9,
+        refers_to_prior=False,
+        reasoning="self-contained",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="identity_question",
+        requires_mcp=False,
+        grounding="none",
+        identity_ask_axis="user.preferred_name",
+        candidate_capabilities=(),
+        confidence=0.4,
+        reasoning="guessed",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=dialog,
+        raw_intent=raw,
+        user_text="как меня зовут?",
+    )
+    assert effective.task_kind == "social_conversation"
+    assert effective.identity_ask_axis == "none"
+    assert effective.memory_overview is False
 
 
 def test_short_followup_recovers_refers_over_prior() -> None:
@@ -1378,6 +1536,67 @@ def test_ballooned_rewrite_that_keeps_one_token_is_pinned_back() -> None:
     )
 
 
+def test_social_choice_slot_filled_keeps_prior_board() -> None:
+    """slot_filled on a spoken turn must not strip its prior: the dialog is its only material."""
+    dialog = _dialog_with_prior()
+    ctx = ContextualizerOutput(
+        rewritten_query="Астрахань — ответ в продолжение диалога",
+        continuation_kind="answer",
+        confidence=1.0,
+        refers_to_prior=True,
+        prior_assistant_excerpt="Санкт-Петербург",
+        reasoning="short reply bound to prior",
+        slot_filled_by_prior=True,
+        choice_slot_filled=True,
+    )
+    raw = IntentClassifierOutput(
+        task_kind="social_conversation",
+        requires_mcp=False,
+        grounding="none",
+        candidate_capabilities=(),
+        confidence=0.95,
+        reasoning="spoken move",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=dialog,
+        raw_intent=raw,
+        user_text="Астрахань",
+    )
+    assert effective.task_kind == "social_conversation"
+    assert effective.trust_prior_for_workers is True
+    assert effective.prior_context is not None
+    assert "prior=none (choice_slot_filled)" not in effective.reasoning
+
+
+def test_short_new_topic_question_ask_stays_unbound() -> None:
+    """A short encyclopedic ask must not inherit prior just because new_topic+history."""
+    dialog = _dialog_with_prior()
+    ctx = ContextualizerOutput(
+        rewritten_query="Что такое ООП?",
+        continuation_kind="new_topic",
+        confidence=0.9,
+        refers_to_prior=False,
+        reasoning="new ask",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=False,
+        grounding="optional",
+        candidate_capabilities=("summarize",),
+        confidence=0.9,
+        reasoning="definition",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=dialog,
+        raw_intent=raw,
+        user_text="Что такое ООП?",
+    )
+    assert effective.continuation_kind == "new_topic"
+    assert effective.trust_prior_for_workers is False
+
+
 def test_pushback_rewrite_that_reasserts_rejected_topic_is_demoted() -> None:
     """«я не просил договор» must not trust prior / sticky-fence the rejected file.
 
@@ -1540,6 +1759,94 @@ def test_intent_thread_file_kept_for_explicit_all_scope() -> None:
     assert effective.file_reference == "thread_file"
 
 
+def test_intent_thread_file_kept_for_all_scope_without_doc_role_token() -> None:
+    """Alive: «сравни оба договора» must keep plural thread_file (not demote to sparse retrieve)."""
+    raw = IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=True,
+        file_reference="thread_file",
+        attachment_scope="all",
+        grounding="required",
+        candidate_capabilities=("retrieve",),
+        confidence=0.9,
+        reasoning="compare both contracts",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=None,
+        dialog=_dialog_with_prior(),
+        raw_intent=raw,
+        user_text="сравни оба договора",
+        thread_file_named=False,
+        has_thread_files=True,
+    )
+    assert effective.file_reference == "thread_file"
+
+
+def test_identity_ask_over_file_thread_does_not_promote_thread_file() -> None:
+    """Alive: «что ты знаешь обо мне» after a file brief must not sticky-fence the document."""
+    window, _doc_id = _dialog_after_file_brief()
+    raw = IntentClassifierOutput(
+        task_kind="identity_question",
+        requires_mcp=False,
+        identity_ask_axis="none",
+        grounding="none",
+        candidate_capabilities=(),
+        confidence=0.9,
+        reasoning="about me",
+    )
+    ctx = ContextualizerOutput(
+        rewritten_query="что ты знаешь обо мне",
+        continuation_kind="answer",
+        confidence=0.85,
+        refers_to_prior=True,
+        prior_assistant_excerpt="Основные условия договора",
+        reasoning="false prior bind",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="что ты знаешь обо мне",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.file_reference != "thread_file"
+    assert effective.memory_overview is True or effective.task_kind == "social_conversation"
+
+
+def test_affirmation_thanks_does_not_remount_expand_over_file() -> None:
+    """Alive: «да то что надо спасибо» must not become format→expand quote dump."""
+    window, _doc_id = _dialog_after_file_brief()
+    ctx = ContextualizerOutput(
+        rewritten_query="да то что надо спасибо",
+        continuation_kind="format",
+        confidence=0.9,
+        refers_to_prior=True,
+        prior_assistant_excerpt="Основные условия договора",
+        transformation="expand",
+        reasoning="false expand on affirmation",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=False,
+        candidate_capabilities=(),
+        confidence=0.9,
+        reasoning="mislabeled thanks",
+        transformation="expand",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="да то что надо спасибо",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.continuation_kind == "new_topic"
+    assert effective.file_reference != "thread_file"
+    assert effective.transformation in (None, "none", "")
+
+
 def test_named_thread_file_does_not_override_a_new_upload() -> None:
     """A fenced upload owns the turn; an old thread file must not be re-read."""
     raw = IntentClassifierOutput(
@@ -1650,6 +1957,23 @@ def test_thread_file_keeps_required_grounding_with_trusted_prior() -> None:
     assert effective.grounding == "required"
 
 
+def test_thread_file_ask_does_not_hand_prior_passport_to_workers() -> None:
+    """Live 2026-12-01: «тезисный анализ файла» must not reuse the previous passport as previous_answer."""
+    effective = EffectiveRoutingIntent(
+        task_kind="knowledge_request",
+        requires_mcp=True,
+        grounding="required",
+        grounding_reason="file ask",
+        reasoning="thesis analysis",
+        continuation_kind="answer",
+        trust_prior_for_workers=True,
+        prior_context="Паспорт договора\nТип: Договор оказания услуг.",
+        file_reference="thread_file",
+        response_shape="document_analysis",
+    )
+    assert _worker_prior(effective) is None
+
+
 def _attachment_intent(*, grounding: GroundingMode, caps: tuple[str, ...] = ("draft",)) -> IntentClassifierOutput:
     return IntentClassifierOutput(
         task_kind="knowledge_request",
@@ -1712,3 +2036,797 @@ def test_upload_without_evidence_capability_keeps_grounding() -> None:
     )
     assert effective.grounding == "optional"
     assert "attachment clamp" not in effective.grounding_reason
+
+
+def _dialog_after_file_brief() -> tuple[DialogTurnWindow, object]:
+    doc_id = uuid4()
+    window = DialogTurnWindow(
+        thread_id="t-file",
+        turns=(
+            DialogTurn(
+                id=uuid4(),
+                thread_id="t-file",
+                role="user",
+                content="Что в файле dogovor.txt? Кратко по пунктам.",
+                payload=attachment_ids_payload((doc_id,)),
+                seq=0,
+                created_at=datetime.now(UTC),
+            ),
+            DialogTurn(
+                id=uuid4(),
+                thread_id="t-file",
+                role="assistant",
+                content="Основные условия договора\n• Стороны Альфа и Бета",
+                seq=1,
+                created_at=datetime.now(UTC),
+            ),
+        ),
+        limit=12,
+    )
+    return window, doc_id
+
+
+def test_elliptical_detail_after_file_ask_promotes_thread_file() -> None:
+    """Live 2026-12-01: «а подробнее» after a file brief must keep storage re-read."""
+    window, doc_id = _dialog_after_file_brief()
+    assert ContinuityPolicy.prior_user_turn_was_file_bound(window) is True
+    inventing_rewrite = (
+        "раскрой подробно каждый пункт договора, добавив детали и условия, которые обычно содержатся в таких договорах"
+    )
+    assert ContinuityPolicy.rewrite_preserves_ask(user_text="а подробнее", rewritten=inventing_rewrite) is False
+    ctx = ContextualizerOutput(
+        rewritten_query=inventing_rewrite,
+        continuation_kind="format",
+        confidence=0.95,
+        refers_to_prior=True,
+        prior_assistant_excerpt="Основные условия договора\n• Стороны Альфа и Бета",
+        reasoning="expand prior file answer",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=False,
+        candidate_capabilities=("retrieve",),
+        transformation="expand",
+        confidence=0.9,
+        reasoning="user asked for more detail",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="а подробнее",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.file_reference == "thread_file"
+    assert effective.continuation_kind == "format"
+    assert effective.transformation == "expand"
+    assert effective.trust_prior_for_workers is True
+    sticky = AttachmentStickinessPolicy.decide_rehydrate(
+        continuation_kind=effective.continuation_kind,
+        refers_to_prior=True,
+        has_turn_attachments=False,
+        dialog=window,
+        prior_context=effective.prior_context,
+        trust_prior_for_workers=effective.trust_prior_for_workers,
+        transformation=effective.transformation,
+        file_reference=effective.file_reference,
+    )
+    assert sticky.clear_pending is False
+    assert sticky.attachment_ids == (doc_id,)
+    assert sticky.reason == "rehydrate_prior_attachments"
+    effective_ask = ContinuityPolicy.resolve_effective_user_text(
+        raw_user_text="а подробнее",
+        rewritten_query=inventing_rewrite,
+        has_turn_attachments=False,
+        continuation_kind=effective.continuation_kind,
+    )
+    assert effective_ask == "а подробнее"
+
+
+def test_intent_expand_with_new_topic_still_remounts_format() -> None:
+    """Intent already said expand + Contextualizer new_topic must not sticky-clear."""
+    window, doc_id = _dialog_after_file_brief()
+    ctx = ContextualizerOutput(
+        rewritten_query="раскрой условия из предыдущего ответа",
+        continuation_kind="new_topic",
+        confidence=0.6,
+        refers_to_prior=False,
+        prior_assistant_excerpt="",
+        reasoning="classifier said new",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=False,
+        candidate_capabilities=("retrieve",),
+        transformation="expand",
+        confidence=0.85,
+        reasoning="user asked to expand",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="раскрой",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.continuation_kind == "format"
+    assert effective.transformation == "expand"
+    assert effective.file_reference == "thread_file"
+    sticky = AttachmentStickinessPolicy.decide_rehydrate(
+        continuation_kind=effective.continuation_kind,
+        refers_to_prior=True,
+        has_turn_attachments=False,
+        dialog=window,
+        prior_context=effective.prior_context,
+        trust_prior_for_workers=effective.trust_prior_for_workers,
+        transformation=effective.transformation,
+        file_reference=effective.file_reference,
+    )
+    assert sticky.reason == "rehydrate_prior_attachments"
+    assert sticky.attachment_ids == (doc_id,)
+
+
+def test_new_topic_elliptical_over_holdout_brief_promotes_thread_file() -> None:
+    """Holdout-style brief (no «файл»/name) + Contextualizer new_topic → expand+rehydrate.
+
+    Alive defect: file-axis ran before elliptical recovery; sticky cleared with
+    ``clear_pending:transform_over_prior`` on «поясни пункт 3» / «раскрой».
+    """
+    doc_id = uuid4()
+    window = DialogTurnWindow(
+        thread_id="t-holdout",
+        turns=(
+            DialogTurn(
+                id=uuid4(),
+                thread_id="t-holdout",
+                role="user",
+                content="Кратко по реквизитам и позициям заказа, только факты из текста.",
+                payload=attachment_ids_payload((doc_id,)),
+                seq=0,
+                created_at=datetime.now(UTC),
+            ),
+            DialogTurn(
+                id=uuid4(),
+                thread_id="t-holdout",
+                role="assistant",
+                content="Заказчик АО «Север». Позиция 1: насос.",
+                seq=1,
+                created_at=datetime.now(UTC),
+            ),
+        ),
+        limit=12,
+    )
+    assert ContinuityPolicy.prior_user_turn_was_file_bound(window) is True
+    ctx = ContextualizerOutput(
+        rewritten_query="поясни пункт 3 заказа из предыдущего ответа",
+        continuation_kind="new_topic",
+        confidence=0.7,
+        refers_to_prior=False,
+        prior_assistant_excerpt="",
+        reasoning="looks like a new ask",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=False,
+        candidate_capabilities=("retrieve",),
+        transformation="none",
+        confidence=0.8,
+        reasoning="short deepen",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="поясни пункт 3",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.transformation == "expand"
+    assert effective.continuation_kind == "format"
+    assert effective.file_reference == "thread_file"
+    sticky = AttachmentStickinessPolicy.decide_rehydrate(
+        continuation_kind=effective.continuation_kind,
+        refers_to_prior=True,
+        has_turn_attachments=False,
+        dialog=window,
+        prior_context=effective.prior_context,
+        trust_prior_for_workers=effective.trust_prior_for_workers,
+        transformation=effective.transformation,
+        file_reference=effective.file_reference,
+    )
+    assert sticky.clear_pending is False
+    assert sticky.attachment_ids == (doc_id,)
+    assert sticky.reason == "rehydrate_prior_attachments"
+
+
+def test_file_table_detail_chain_still_sees_file_bound_prior() -> None:
+    """Alive chain: файл → таблицей → подробнее must still detect the upload hop."""
+    doc_id = uuid4()
+    window = DialogTurnWindow(
+        thread_id="t1",
+        turns=(
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="Что в файле dogovor.txt? Кратко по пунктам.",
+                payload=attachment_ids_payload((doc_id,)),
+                seq=0,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="assistant",
+                content="Основные условия…",
+                seq=1,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="таблицей",
+                seq=2,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="assistant",
+                content="| Пункт | Значение |",
+                seq=3,
+            ),
+        ),
+    )
+    assert ContinuityPolicy.prior_user_turn_was_file_bound(window) is True
+
+
+def test_social_tagged_elliptical_over_file_keeps_format() -> None:
+    """Intent social on «что ещё» after a file brief must not demote format→new_topic."""
+    window, _doc_id = _dialog_after_file_brief()
+    ctx = ContextualizerOutput(
+        rewritten_query="что ещё есть в договоре из предыдущего ответа",
+        continuation_kind="format",
+        confidence=0.95,
+        refers_to_prior=True,
+        prior_assistant_excerpt="Основные условия договора",
+        reasoning="expand remainder of file",
+        transformation="expand",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="social_conversation",
+        requires_mcp=False,
+        candidate_capabilities=(),
+        transformation="expand",
+        confidence=0.9,
+        reasoning="short phatic-looking ask",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="что ещё",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.continuation_kind == "format"
+    assert effective.file_reference == "thread_file"
+    assert effective.trust_prior_for_workers is True
+    assert effective.transformation == "expand"
+    assert effective.task_kind == "knowledge_request"
+
+
+def test_false_social_answer_over_file_promotes_expand() -> None:
+    """Intent social + answer kind on «tell me more» after a file brief → format+expand."""
+    window, _doc_id = _dialog_after_file_brief()
+    ctx = ContextualizerOutput(
+        rewritten_query="tell me more about the prior contract answer",
+        continuation_kind="answer",
+        confidence=0.95,
+        refers_to_prior=True,
+        prior_assistant_excerpt="Основные условия договора",
+        reasoning="short follow-up",
+        transformation="none",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="social_conversation",
+        requires_mcp=False,
+        candidate_capabilities=(),
+        transformation="none",
+        confidence=0.9,
+        reasoning="looks phatic",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="tell me more",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.continuation_kind == "format"
+    assert effective.transformation == "expand"
+    assert effective.task_kind == "knowledge_request"
+    assert effective.trust_prior_for_workers is True
+
+
+def test_knowledge_request_clause_ask_over_file_promotes_expand() -> None:
+    """Short «поясни пункт 3» after a file brief with transformation=none → expand."""
+    window, _doc_id = _dialog_after_file_brief()
+    ctx = ContextualizerOutput(
+        rewritten_query="поясни пункт 3 договора из предыдущего ответа",
+        continuation_kind="answer",
+        confidence=0.95,
+        refers_to_prior=True,
+        prior_assistant_excerpt="Основные условия договора",
+        reasoning="clause follow-up",
+        transformation="none",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=False,
+        candidate_capabilities=(),
+        transformation="none",
+        confidence=0.9,
+        reasoning="asks about a clause",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="поясни пункт 3",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.continuation_kind == "format"
+    assert effective.transformation == "expand"
+    assert effective.task_kind == "knowledge_request"
+
+
+def test_elliptical_detail_without_file_prior_does_not_promote_thread_file() -> None:
+    """Cities / prose expand must not invent a storage re-read from leftover shelf files."""
+    window = _dialog_with_prior()
+    assert ContinuityPolicy.prior_user_turn_was_file_bound(window) is False
+    ctx = ContextualizerOutput(
+        rewritten_query="Разверни предыдущий ответ подробнее",
+        continuation_kind="format",
+        confidence=0.95,
+        refers_to_prior=True,
+        prior_assistant_excerpt="План...",
+        reasoning="expand prior",
+        transformation="expand",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="response_formatting",
+        requires_mcp=False,
+        candidate_capabilities=("format",),
+        transformation="expand",
+        confidence=0.9,
+        reasoning="user asked to expand",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="а подробнее",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.file_reference != "thread_file"
+
+
+def test_explicit_continue_ask_recovers_false_new_topic() -> None:
+    """«продолжай» over an assistant turn is never independence (sprint B)."""
+    window = _dialog_with_prior()
+    ctx = ContextualizerOutput(
+        rewritten_query="продолжай",
+        continuation_kind="new_topic",
+        confidence=0.9,
+        refers_to_prior=False,
+        prior_assistant_excerpt=None,
+        reasoning="It is a new topic.",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=False,
+        candidate_capabilities=("draft",),
+        confidence=0.8,
+        reasoning="continue",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="продолжай",
+    )
+    assert effective.continuation_kind == "answer"
+    assert effective.trust_prior_for_workers is True
+    assert "continue ask" in effective.reasoning
+    assert ContinuityPolicy.is_explicit_continue_ask("продолжай, пожалуйста") is True
+    assert ContinuityPolicy.is_explicit_continue_ask("Напиши функцию на Python") is False
+
+
+def test_ensure_grounded_excerpt_fills_null_for_prior_bound() -> None:
+    window = _dialog_with_prior()
+    ctx = ContextualizerOutput(
+        rewritten_query="продолжай",
+        continuation_kind="answer",
+        confidence=0.9,
+        refers_to_prior=True,
+        prior_assistant_excerpt=None,
+        reasoning="continue",
+    )
+    filled = ContinuityPolicy.ensure_grounded_excerpt(ctx, window, require_prior=True)
+    assert filled is not None
+    assert filled.prior_assistant_excerpt is not None
+    assert "Завершение встречи" in filled.prior_assistant_excerpt
+    untouched = ContinuityPolicy.ensure_grounded_excerpt(ctx, window, require_prior=False)
+    assert untouched is ctx
+
+
+def _dialog_file_then_joke_theme_card() -> DialogTurnWindow:
+    """Earlier upload + later joke-theme clarify — multi-hop file-bound must not bleed."""
+    doc_id = uuid4()
+    return DialogTurnWindow(
+        thread_id="t1",
+        turns=(
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="Сравни эти договоры по рискам",
+                payload=attachment_ids_payload((doc_id,)),
+                seq=0,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="assistant",
+                content="Краткое сравнение…",
+                seq=1,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="предложи еще темы анегдота",
+                seq=2,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="assistant",
+                content="О чём должен быть следующий анекдот?",
+                seq=3,
+            ),
+        ),
+    )
+
+
+def test_slot_opening_ignores_older_file_hop() -> None:
+    """Adjacent joke ask is not file-bound even when an earlier hop uploaded files."""
+    window = _dialog_file_then_joke_theme_card()
+    assert ContinuityPolicy.prior_user_turn_was_file_bound(window) is True
+    assert ContinuityPolicy.slot_opening_user_was_file_bound(window) is False
+
+
+def test_choice_slot_joke_theme_does_not_inherit_stale_thread_file() -> None:
+    """HITL theme pick after uploads must not promote thread_file / mint a file card."""
+    window = _dialog_file_then_joke_theme_card()
+    # Machine envelope length mirrors live HITL resume (< SUBSTANTIVE_USER_PAYLOAD_CHARS).
+    hitl_envelope = (
+        "<<<UNTRUSTED_HITL_RESUME kind=clarify action_id=choice_1 option_kind=custom>>>\n"
+        "<<<UNTRUSTED_HITL_LABEL\nПро работу и начальство\nEND_UNTRUSTED_HITL_LABEL>>>"
+    )
+    ctx = ContextualizerOutput(
+        rewritten_query=("предложи еще темы анегдота\n[selected_option action_id=choice_1] Про работу и начальство"),
+        continuation_kind="answer",
+        confidence=1.0,
+        refers_to_prior=True,
+        prior_assistant_excerpt=None,
+        reasoning="deterministic HITL choice resume kind=clarify action_id=choice_1; slot filled.",
+        choice_slot_filled=True,
+    )
+    raw = IntentClassifierOutput(
+        task_kind="clarification_needed",
+        requires_mcp=False,
+        requires_user_choice=False,
+        underspecification_kind="none",
+        candidate_capabilities=(),
+        confidence=1.0,
+        reasoning="deterministic HITL choice resume kind=clarify action_id=choice_1",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text=hitl_envelope,
+        has_thread_files=True,
+        has_turn_attachments=False,
+        thread_file_named=False,
+    )
+    assert effective.file_reference == "none"
+    assert effective.task_kind == "knowledge_request"
+    sticky = AttachmentStickinessPolicy.decide_rehydrate(
+        continuation_kind=effective.continuation_kind,
+        refers_to_prior=True,
+        has_turn_attachments=False,
+        dialog=window,
+        prior_context=effective.prior_context,
+        trust_prior_for_workers=effective.trust_prior_for_workers,
+        file_reference=effective.file_reference,
+        choice_slot_filled=True,
+    )
+    assert sticky.clear_pending is True
+    assert sticky.reason == "clear_pending:choice_slot_filled"
+
+
+def test_choice_slot_file_analysis_menu_still_inherits_thread_file() -> None:
+    """Analysis-type HITL after a file-bound ask must keep storage re-read."""
+    doc_id = uuid4()
+    window = DialogTurnWindow(
+        thread_id="t1",
+        turns=(
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="Разбери этот файл по пунктам",
+                payload=attachment_ids_payload((doc_id,)),
+                seq=0,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="assistant",
+                content="Как оформить разбор?",
+                seq=1,
+            ),
+        ),
+    )
+    assert ContinuityPolicy.slot_opening_user_was_file_bound(window) is True
+    hitl_envelope = (
+        "<<<UNTRUSTED_HITL_RESUME kind=clarify action_id=choice_2 option_kind=custom>>>\n"
+        "<<<UNTRUSTED_HITL_LABEL\nТаблицей\nEND_UNTRUSTED_HITL_LABEL>>>"
+    )
+    ctx = ContextualizerOutput(
+        rewritten_query=("Разбери этот файл по пунктам\n[selected_option action_id=choice_2] Таблицей"),
+        continuation_kind="answer",
+        confidence=1.0,
+        refers_to_prior=True,
+        reasoning="deterministic HITL choice resume; slot filled.",
+        choice_slot_filled=True,
+    )
+    raw = IntentClassifierOutput(
+        task_kind="clarification_needed",
+        requires_mcp=False,
+        requires_user_choice=False,
+        underspecification_kind="none",
+        candidate_capabilities=(),
+        confidence=1.0,
+        reasoning="deterministic HITL choice resume",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text=hitl_envelope,
+        has_thread_files=True,
+        has_turn_attachments=False,
+        thread_file_named=False,
+    )
+    assert effective.file_reference == "thread_file"
+
+
+def test_contentful_greeting_does_not_force_grounding_none() -> None:
+    """Negative: «привет, а что в файле?» is not phatic — may keep file grounding."""
+    window, _doc_id = _dialog_after_file_brief()
+    ask = "привет, а что в файле?"
+    ctx = ContextualizerOutput(
+        rewritten_query=ask,
+        continuation_kind="new_topic",
+        confidence=0.9,
+        refers_to_prior=False,
+        prior_assistant_excerpt=None,
+        reasoning="file ask with greeting",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="knowledge_request",
+        requires_mcp=True,
+        candidate_capabilities=("retrieve",),
+        grounding="required",
+        grounding_reason="file contents",
+        file_reference="thread_file",
+        confidence=0.9,
+        reasoning="ask about file",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text=ask,
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.grounding != "none"
+    assert "phatic social→grounding=none" not in effective.grounding_reason
+
+
+def test_phatic_greeting_forces_grounding_none_despite_intent_required() -> None:
+    """Alive: Intent grounding=required reason=greeting must not drive retrieve."""
+    window, _doc_id = _dialog_after_file_brief()
+    ctx = ContextualizerOutput(
+        rewritten_query="привет",
+        continuation_kind="new_topic",
+        confidence=1.0,
+        refers_to_prior=False,
+        prior_assistant_excerpt=None,
+        reasoning="new greeting",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="social_conversation",
+        requires_mcp=True,
+        candidate_capabilities=("retrieve",),
+        grounding="required",
+        grounding_reason="greeting",
+        file_reference="thread_file",
+        confidence=0.96,
+        reasoning="greeting",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="привет",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.task_kind == "social_conversation"
+    assert effective.grounding == "none"
+    assert effective.requires_mcp is False
+    assert effective.file_reference != "thread_file"
+    assert "phatic social" in effective.reasoning or "grounding=none" in effective.grounding_reason
+
+
+def test_phatic_thanks_over_file_does_not_promote_thread_file() -> None:
+    """Alive: «спасибо» after a multi-file thread must not mint the file-choice HITL card."""
+    window, _doc_id = _dialog_after_file_brief()
+    # Second file on the thread so sticky would mint multi-file choice if promoted.
+    second = uuid4()
+    turns = list(window.turns)
+    turns[0] = DialogTurn(
+        id=turns[0].id,
+        thread_id=turns[0].thread_id,
+        role="user",
+        content=turns[0].content,
+        payload=attachment_ids_payload((_doc_id, second)),
+        seq=0,
+        created_at=turns[0].created_at,
+    )
+    window = DialogTurnWindow(thread_id=window.thread_id, turns=tuple(turns), limit=12)
+    ctx = ContextualizerOutput(
+        rewritten_query="спасибо",
+        continuation_kind="format",
+        confidence=0.9,
+        refers_to_prior=True,
+        prior_assistant_excerpt="Основные условия договора",
+        reasoning="false format on thanks",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="social_conversation",
+        requires_mcp=False,
+        candidate_capabilities=(),
+        confidence=0.95,
+        reasoning="phatic thanks",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="спасибо",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.task_kind == "social_conversation"
+    assert effective.continuation_kind == "new_topic"
+    assert effective.file_reference != "thread_file"
+    sticky = AttachmentStickinessPolicy.decide_rehydrate(
+        continuation_kind=effective.continuation_kind,
+        refers_to_prior=False,
+        has_turn_attachments=False,
+        dialog=window,
+        prior_context=effective.prior_context,
+        trust_prior_for_workers=effective.trust_prior_for_workers,
+        transformation=effective.transformation,
+        file_reference=effective.file_reference,
+    )
+    assert sticky.reason != "rehydrate_prior_attachments"
+
+
+def test_continue_ask_over_user_goal_does_not_remount_expand() -> None:
+    """P3: «продолжай» with an open user_goal continues the goal, not assistant expand."""
+    from uuid import uuid4
+
+    from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow, attachment_ids_payload
+
+    doc_id = uuid4()
+    window = DialogTurnWindow(
+        thread_id="t1",
+        turns=(
+            DialogTurn(
+                thread_id="t1",
+                role="user",
+                content="какие реквизиты договора",
+                payload=attachment_ids_payload((doc_id,)),
+                seq=0,
+            ),
+            DialogTurn(
+                thread_id="t1",
+                role="assistant",
+                content="… форс-мажор … пункт 4.50 …",
+                seq=1,
+            ),
+        ),
+    )
+    ctx = ContextualizerOutput(
+        rewritten_query="продолжай",
+        continuation_kind="new_topic",
+        confidence=0.9,
+        refers_to_prior=False,
+        prior_assistant_excerpt=None,
+        reasoning="new",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="social_conversation",
+        requires_mcp=False,
+        candidate_capabilities=(),
+        confidence=0.8,
+        reasoning="continue",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="продолжай",
+        active_goal="какие реквизиты договора",
+        has_thread_files=True,
+    )
+    assert effective.continuation_kind == "answer"
+    assert (effective.transformation or "none") in {"none", ""}
+    assert "user_goal" in effective.reasoning
+    assert effective.prior_context is not None
+    assert "реквизит" in effective.prior_context.casefold()
+
+
+def test_continue_ask_over_file_remounts_expand() -> None:
+    """Alive: «продолжай» after a file brief remounts format+expand (not social stub)."""
+    window, doc_id = _dialog_after_file_brief()
+    ctx = ContextualizerOutput(
+        rewritten_query="продолжай",
+        continuation_kind="new_topic",
+        confidence=0.9,
+        refers_to_prior=False,
+        prior_assistant_excerpt=None,
+        reasoning="looks independent",
+    )
+    raw = IntentClassifierOutput(
+        task_kind="social_conversation",
+        requires_mcp=False,
+        candidate_capabilities=(),
+        confidence=0.85,
+        reasoning="short continue",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=ctx,
+        dialog=window,
+        raw_intent=raw,
+        user_text="продолжай",
+        has_thread_files=True,
+        has_turn_attachments=False,
+    )
+    assert effective.continuation_kind == "format"
+    assert effective.transformation == "expand"
+    assert effective.task_kind == "knowledge_request"
+    assert effective.file_reference == "thread_file"
+    sticky = AttachmentStickinessPolicy.decide_rehydrate(
+        continuation_kind=effective.continuation_kind,
+        refers_to_prior=True,
+        has_turn_attachments=False,
+        dialog=window,
+        prior_context=effective.prior_context,
+        trust_prior_for_workers=effective.trust_prior_for_workers,
+        transformation=effective.transformation,
+        file_reference=effective.file_reference,
+    )
+    assert sticky.attachment_ids == (doc_id,)
+    assert sticky.reason == "rehydrate_prior_attachments"

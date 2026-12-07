@@ -4,9 +4,9 @@
 
 The defect was a loop with three turns, each individually plausible:
 
-    «как меня зовут?» → «Как к тебе обращаться?»   (empty profile, one question)
+    «как меня зовут?» → «Как к вам обращаться?»   (empty profile, one question)
     «гена»            → «Здравствуйте! Чем помочь?» (reply read as a new social intent)
-    «как меня зовут?» → «Как к тебе обращаться?»   (still empty; ask again)
+    «как меня зовут?» → «Как к вам обращаться?»   (still empty; ask again)
 
 X1 stores the answer to our own question, so the middle turn confirms the fact and the last
 turn states it. X3 then blocks a verbatim repeat for *stateless* rows only: a card or a
@@ -71,6 +71,7 @@ _IDENTITY = json.dumps(
         "requires_mcp": False,
         "candidate_capabilities": [],
         "grounding": "none",
+        "identity_ask_axis": "user.preferred_name",
         "confidence": 0.93,
         "reasoning": "question about the user",
     }
@@ -165,11 +166,11 @@ async def test_slot_answer_is_stored_and_never_asked_again() -> None:
     thread = "thread-slot-dod"
 
     first = await stack.ask("как меня зовут?", thread_id=thread)
-    assert first == "Как к тебе обращаться?"
+    assert first == "Как к вам обращаться?"
 
     second = await stack.ask("гена", thread_id=thread)
-    assert second == "Тебя зовут Гена.", "the answer to our own question is a confirmation"
-    assert "Как к тебе обращаться" not in second
+    assert second == "Вас зовут Гена.", "the answer to our own question is a confirmation"
+    assert "Как к вам обращаться" not in second
 
     entry = await stack.slot_entry()
     assert entry is not None, "the slot value must reach the profile store"
@@ -177,8 +178,8 @@ async def test_slot_answer_is_stored_and_never_asked_again() -> None:
     assert entry.get("trust") == "verified"
 
     third = await stack.ask("как меня зовут?", thread_id=thread)
-    assert third == "Тебя зовут Гена."
-    assert "Как к тебе обращаться" not in third, "0 repeats: the profile is no longer empty"
+    assert third == "Вас зовут Гена."
+    assert "Как к вам обращаться" not in third, "0 repeats: the profile is no longer empty"
 
 
 @pytest.mark.integration()
@@ -202,8 +203,8 @@ async def test_a_repeated_stored_fact_is_answered_again_not_blamed() -> None:
 
     answers = [await stack.ask("как меня зовут?", thread_id=thread) for _ in range(5)]
 
-    assert answers[0] == "Как к тебе обращаться?", "the empty profile asks once"
-    assert all(answer == "Как к тебе обращаться?" for answer in answers), "the question is stable"
+    assert answers[0] == "Как к вам обращаться?", "the empty profile asks once"
+    assert all(answer == "Как к вам обращаться?" for answer in answers), "the question is stable"
     assert not any("сбой" in answer for answer in answers), "a truthful repeat is not a fault report"
 
 
@@ -237,8 +238,7 @@ async def test_a_greeted_thread_is_not_greeted_again_when_the_budget_runs_out() 
     """X4 survives where the template still answers: the exhausted turn.
 
     A live turn is composed, but a turn with no calls left still owes the deterministic
-    greeting — and that renderer reads the thread, so a greeted thread gets the continuation
-    line, not «Здравствуйте!» again.
+    greeting — exhausted social no longer paints a continuation line (alive 2026-12-01).
     """
     stack = _build_stack([_SOCIAL, _SOCIAL])
     thread = "thread-slot-greeted"
@@ -264,6 +264,7 @@ async def test_a_greeted_thread_is_not_greeted_again_when_the_budget_runs_out() 
     assert rendered is not None
     assert rendered.output is not None
     text = rendered.output.plain_text()
-    assert text == "Я на связи.", "the state answer is the phatic continuation line"
+    assert "лимит" in text.lower(), "exhausted social exits honestly (ADR 0020)"
+    assert "Я на связи." not in text
     assert "Здравствуйте" not in text
     assert "Могу помочь" not in text, "small talk is not a capability ask"

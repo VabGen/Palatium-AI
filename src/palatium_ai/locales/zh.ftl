@@ -25,6 +25,8 @@ identity_name_stated =
        *[formal] 您叫{ $name }。
     }
 
+identity_location_stated = 你住在 { $location }。
+
 provenance_unverified = 该回答未获外部来源证实。
 assumption_based_on = 该回答基于一项假设。
 assumption_basis_optional_retrieval_empty = 在可用的来源中没有检索到内容。

@@ -148,7 +148,7 @@ def test_attachment_focus_none_preserves_prior() -> None:
 
 
 def test_trusted_prior_still_flows_without_attachments() -> None:
-    """Follow-up without upload still binds ContinuityPolicy prior to workers."""
+    """Follow-up without upload still binds ContinuityPolicy prior as evidence."""
     state = cast(
         "AgentGraphState",
         {
@@ -167,9 +167,52 @@ def test_trusted_prior_still_flows_without_attachments() -> None:
     prior = resolved_prior_assistant_content(state)
     assert prior is not None
     assert "15:00" in prior
+    # Alive: trusted prior is evidence, not this turn's authored draft.
+    assert resolved_worker_summary(state) is None
+
+
+def test_format_axis_may_author_summary_from_trusted_prior() -> None:
+    """Explicit format/transform may re-emit prior as worker_summary (authorship)."""
+    state = cast(
+        "AgentGraphState",
+        {
+            "task_id": "t1",
+            "user_text": "переформатируй предыдущий ответ в таблицу",
+            "dialog_window": _dialog_with_file_a_answer(),
+            "routing_intent": EffectiveRoutingIntent(
+                task_kind="response_formatting",
+                continuation_kind="format",
+                prior_context=_PRIOR_FILE_A,
+                trust_prior_for_workers=True,
+                transformation="restructure",
+                reasoning="format prior",
+            ),
+        },
+    )
     summary = resolved_worker_summary(state)
     assert summary is not None
-    assert "15:00" in summary
+    assert "файлу A" in summary
+
+
+def test_answer_followup_must_not_ship_identical_prior_as_summary() -> None:
+    """Different ask + trusted prior must not become a passthrough twin of last answer."""
+    state = cast(
+        "AgentGraphState",
+        {
+            "task_id": "t1",
+            "user_text": "а какие риски?",
+            "dialog_window": _dialog_with_file_a_answer(),
+            "routing_intent": EffectiveRoutingIntent(
+                task_kind="knowledge_request",
+                continuation_kind="answer",
+                prior_context=_PRIOR_FILE_A,
+                trust_prior_for_workers=True,
+                reasoning="short follow-up recovered",
+            ),
+        },
+    )
+    assert resolved_prior_assistant_content(state) == _PRIOR_FILE_A
+    assert resolved_worker_summary(state) is None
 
 
 def test_dialog_fallback_when_routing_intent_absent() -> None:

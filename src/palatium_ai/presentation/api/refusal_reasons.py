@@ -56,6 +56,14 @@ MEMORY_REQUEST_INVALID: Final = "memory_request_invalid"
 #: ``SecretScanError`` refused the text (400); the scanner's field name is not shown.
 MEMORY_TEXT_SECRET_DETECTED: Final = "memory_text_secret_detected"  # noqa: S105 — machine reason code, not a credential
 
+# ── Code execute (ADR 0029) ─────────────────────────────────────────────────────
+#: Kill-switch / org flag off (403).
+CODE_EXECUTE_DISABLED: Final = "code_execute_disabled"
+#: Service not wired (503).
+CODE_EXECUTE_UNAVAILABLE: Final = "code_execute_unavailable"
+#: Invalid payload / ownership / size (400).
+CODE_EXECUTE_REQUEST_INVALID: Final = "code_execute_request_invalid"
+
 #: Every reason the API may answer with. The client must translate each one; a code
 #: outside this set is a bug on the server side, not an untranslated line.
 REFUSAL_REASONS: Final[frozenset[str]] = frozenset(
@@ -73,6 +81,9 @@ REFUSAL_REASONS: Final[frozenset[str]] = frozenset(
         MEMORY_REQUEST_INVALID,
         MEMORY_TEXT_SECRET_DETECTED,
         MEMORY_SCOPE_DENIED,
+        CODE_EXECUTE_DISABLED,
+        CODE_EXECUTE_UNAVAILABLE,
+        CODE_EXECUTE_REQUEST_INVALID,
     }
 )
 
@@ -82,6 +93,9 @@ __all__ = [
     "ATTACHMENT_NOT_USABLE",
     "ATTACHMENT_REFUSED",
     "ATTACHMENT_THREAD_REQUIRED",
+    "CODE_EXECUTE_DISABLED",
+    "CODE_EXECUTE_REQUEST_INVALID",
+    "CODE_EXECUTE_UNAVAILABLE",
     "MEMORY_DISABLED_FOR_SESSION",
     "MEMORY_REQUEST_INVALID",
     "MEMORY_TEXT_SECRET_DETECTED",

@@ -65,9 +65,11 @@ metrics/<серия>/provenance.json  способ обхода, темпера�
 
 ## Эксперимент «примеры в промпте» (абляция)
 
-Из `_SOCIAL_VOICE_RULE` убран ровно один блок — `- Three shapes of a spoken turn…` с тремя
-живыми примерами (`prompts.py:260-263`); правила вокруг остались
-(`rules_kept: true`, `example_line_present_after: false` в `run_meta.json`). Прогон — 100
+Исторический эксперимент (до Alive D): из `_SOCIAL_VOICE_RULE` убирали блок
+`- Three shapes of a spoken turn…` с тремя живыми примерами; правила вокруг оставались
+(`rules_kept: true`, `example_line_present_after: false` в `run_meta.json`).
+С 2026-12-01 canned RU-реплики сняты из продукта; абляция якорится на structural
+speech-act / `phatic_opening` / «compose wording yourself». Прогон тогда — 100
 ходов при 0.8, без кэша.
 
 - уникальных ответов **12/100** против **4/100** со штатным промптом при 0.8;

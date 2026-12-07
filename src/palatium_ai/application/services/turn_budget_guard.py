@@ -84,19 +84,61 @@ class TurnBudgetSlot:
     #: Axes already reported this turn — shadow would otherwise write one event per request.
     reported: set[BudgetAxis] = field(default_factory=set)
 
-    def bind(self, budget: TurnBudget, *, enforcement: EnforcementMode, task_kind: TaskKind | None = None) -> None:
-        """Attach the row's ceilings. Idempotent: a second binding is a defect, not a rewrite."""
+    def bind(self, budget: TurnBudget, *, enforcement: EnforcementMode, task_kind: TaskKind | None = None) -> bool:
+        """Attach the row's ceilings. Idempotent: a second binding is a defect, not a rewrite.
+
+        Returns ``True`` when this call installed the budget. A rejected rebound keeps
+        the first ceilings and must not be logged as ``turn.budget.bound`` (F4).
+        """
         if self.budget is not None:
             logger.error(
                 "turn.budget.rebound",
                 mode=enforcement,
                 max_llm_calls=budget.max_llm_calls,
                 previous_max_llm_calls=self.budget.max_llm_calls,
+                latency_budget_ms=budget.latency_budget_ms,
+                previous_latency_budget_ms=self.budget.latency_budget_ms,
             )
-            return
+            return False
         self.budget = budget
         self.enforcement = enforcement
         self.task_kind = task_kind
+        return True
+
+    def raise_ceilings(self, budget: TurnBudget) -> bool:
+        """Raise call/latency ceilings only (Continuity expand overlay, F4).
+
+        Never lowers a bound ceiling and never changes ``enforcement`` / ``task_kind``.
+        A slot that was never bound cannot be raised — callers bind Intent first.
+        """
+        if self.budget is None:
+            logger.error(
+                "turn.budget.raise_without_bind",
+                max_llm_calls=budget.max_llm_calls,
+                latency_budget_ms=budget.latency_budget_ms,
+            )
+            return False
+        previous_calls = self.budget.max_llm_calls
+        previous_latency = self.budget.latency_budget_ms
+        raised_calls = max(previous_calls, budget.max_llm_calls)
+        raised_latency = max(previous_latency, budget.latency_budget_ms)
+        if raised_calls == previous_calls and raised_latency == previous_latency:
+            return False
+        self.budget = self.budget.model_copy(
+            update={
+                "max_llm_calls": raised_calls,
+                "latency_budget_ms": raised_latency,
+            }
+        )
+        logger.info(
+            "turn.budget.raised",
+            previous_max_llm_calls=previous_calls,
+            max_llm_calls=raised_calls,
+            previous_latency_budget_ms=previous_latency,
+            latency_budget_ms=raised_latency,
+            task_kind=self.task_kind,
+        )
+        return True
 
     @property
     def active(self) -> bool:

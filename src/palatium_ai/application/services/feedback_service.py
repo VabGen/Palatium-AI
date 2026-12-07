@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from palatium_ai.core.logging import get_logger
-from palatium_ai.domain.feedback.models import FeedbackAction, FeedbackUpsertResult
+from palatium_ai.domain.feedback.models import FeedbackAction, FeedbackUpsertResult, MessageFeedback
 
 if TYPE_CHECKING:
     from palatium_ai.domain.ports.feedback import MessageFeedbackPort
@@ -50,3 +50,7 @@ class FeedbackService:
             thread_id=thread_id,
         )
         return result
+
+    async def list_for_thread(self, *, user_id: str, thread_id: str) -> list[MessageFeedback]:
+        """Hydrate thumbs from ``message_feedback`` (canonical SoT — not turn payload)."""
+        return await self._repository.list_for_thread(user_id=user_id, thread_id=thread_id)

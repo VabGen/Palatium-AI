@@ -139,6 +139,26 @@ def test_a_prior_bound_enrichment_is_kept_whole() -> None:
     assert effective == enriched
 
 
+def test_file_name_enrichment_is_kept_for_answer_despite_balloon() -> None:
+    """F3: naming the thread file in the rewrite is enrichment, not requirement loss."""
+    raw = "проверь файл на соответствие законодательству РБ"
+    rewritten = (
+        "проверь договор оказания услуг № 15/2026 (файл Договор оказания услуг.docx) "
+        "на соответствие законодательству Республики Беларусь"
+    )
+    coverage = RewriteCoveragePolicy.inspect(user_text=raw, rewritten=rewritten)
+    assert coverage.content_dropped == 0
+    assert coverage.ballooned is True
+    effective = ContinuityPolicy.resolve_effective_user_text(
+        raw_user_text=raw,
+        rewritten_query=rewritten,
+        has_turn_attachments=False,
+        continuation_kind="answer",
+    )
+    assert effective == rewritten
+    assert "Договор оказания услуг.docx" in effective
+
+
 def test_coverage_is_a_closed_contract() -> None:
     coverage = RewriteCoverage(
         units=(),
@@ -149,6 +169,62 @@ def test_coverage_is_a_closed_contract() -> None:
         content_added=0,
         content_dropped=0,
         ballooned=False,
+        ask_content_tokens=0,
     )
     assert coverage.requirement_dropped is False
     assert coverage.dropped_all is False
+    assert coverage.inventing_enrichment is False
+
+
+def test_content_added_budget_flags_inventing_short_ask() -> None:
+    """Alive: «а подробнее» + hedge inventing mass exceeds content_added threshold."""
+    inventing = (
+        "раскрой подробно каждый пункт договора, добавив детали и условия, "
+        "которые обычно содержатся в таких договорах поставки между юридическими лицами"
+    )
+    coverage = RewriteCoveragePolicy.inspect(user_text="а подробнее", rewritten=inventing)
+    assert coverage.ballooned is True
+    assert coverage.content_added > 3
+    assert coverage.inventing_enrichment is True
+    effective = ContinuityPolicy.resolve_effective_user_text(
+        raw_user_text="а подробнее",
+        rewritten_query=inventing,
+        has_turn_attachments=False,
+        continuation_kind="format",
+    )
+    assert effective == "а подробнее"
+
+
+def test_rewrite_changed_ignores_whitespace_and_case_noise() -> None:
+    """Sprint D: strip/case/punct must not set changed when content metrics stay zero."""
+    ask = "что такое Python?"
+    noisy = "  Что такое python  "
+    coverage = RewriteCoveragePolicy.inspect(user_text=ask, rewritten=noisy)
+    assert coverage.added_chars == 0
+    assert coverage.content_added == 0
+    assert coverage.content_dropped == 0
+    assert RewriteCoveragePolicy.rewrite_changed(user_text=ask, rewritten=noisy, coverage=coverage) is False
+    # Trailing space on the raw side used to trip strip()!=raw_ask.
+    assert RewriteCoveragePolicy.rewrite_changed(user_text=ask + " \n", rewritten=ask.strip()) is False
+
+
+def test_rewrite_changed_is_true_for_substantive_enrichment_or_drop() -> None:
+    """Sprint D: novel mass or a lost requirement unit is a real rewrite."""
+    enriched = RewriteCoveragePolicy.inspect(
+        user_text="дай короткую сводку",
+        rewritten="Сводка причин роста цен на иван-чай",
+    )
+    assert enriched.content_added > 0 or enriched.added_chars > 0
+    assert RewriteCoveragePolicy.rewrite_changed(
+        user_text="дай короткую сводку",
+        rewritten="Сводка причин роста цен на иван-чай",
+        coverage=enriched,
+    )
+
+    dropped = RewriteCoveragePolicy.inspect(user_text=_STACKED, rewritten=_PARTIAL_REWRITE)
+    assert dropped.content_dropped > 0 or dropped.requirement_dropped
+    assert RewriteCoveragePolicy.rewrite_changed(
+        user_text=_STACKED,
+        rewritten=_PARTIAL_REWRITE,
+        coverage=dropped,
+    )

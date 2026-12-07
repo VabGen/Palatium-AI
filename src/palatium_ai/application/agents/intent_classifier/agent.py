@@ -8,10 +8,14 @@ import json
 
 from typing import TYPE_CHECKING
 
-from palatium_ai.application.agents.intent_classifier.config import INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS
+from palatium_ai.application.agents.intent_classifier.config import (
+    INTENT_CLASSIFIER_INCOMPLETE_REPAIR_TOKENS,
+    INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS,
+)
 from palatium_ai.application.agents.intent_classifier.parsing import parse_classifier_output
 from palatium_ai.application.agents.intent_classifier.prompts import INTENT_CLASSIFIER_SYSTEM_PROMPT
 from palatium_ai.application.agents.intent_classifier.schema import IntentClassificationWire
+from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.core.observability.tracing import traceable
 from palatium_ai.core.resilience import CircuitOpenError
@@ -20,7 +24,7 @@ from palatium_ai.domain.agents.intent import IntentClassifierOutput
 from palatium_ai.domain.agents.messages import AgentInput, AgentOutput
 from palatium_ai.domain.hitl.choice_resume import ChoiceResumePolicy
 from palatium_ai.domain.llm.errors import EmptyLLMCompletionError, LLMRefusalError
-from palatium_ai.domain.llm.models import completion_outcome
+from palatium_ai.domain.llm.models import ChatMessage, LLMCompletion, completion_outcome
 from palatium_ai.domain.policies.intent_retry import INTENT_FAILURE_PREFIX, IntentFailureKind
 from palatium_ai.domain.policies.llm_retry import is_transient_llm_error
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
@@ -28,6 +32,8 @@ from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
+
+logger = get_logger(__name__)
 
 
 class IntentClassifierAgent(BaseAgent):
@@ -112,15 +118,7 @@ class IntentClassifierAgent(BaseAgent):
         )
         messages = list(assembled.messages)
         try:
-            completion = await self._harness.call_llm(
-                self._config,
-                messages,
-                response_format="json_schema",
-                response_model=IntentClassificationWire,
-                max_tokens=INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS,
-            )
-            # A refusal is an answer, not an outage: the node must not spend the turn's
-            # second call re-asking the same prompt (C25, D9-2 `_RETRYABLE_KINDS`).
+            completion = await self._classify_with_incomplete_repair(input, messages)
             if completion_outcome(completion.finish_reason) == "refusal":
                 agent_metrics.record_error(self._config.role, "LLMRefusal")
                 return _failure_output(
@@ -145,6 +143,38 @@ class IntentClassifierAgent(BaseAgent):
             confidence=parsed.confidence,
             output=parsed,
         )
+
+    async def _classify_once(self, messages: list[ChatMessage], *, max_tokens: int) -> LLMCompletion:
+        return await self._harness.call_llm(
+            self._config,
+            messages,
+            response_format="json_schema",
+            response_model=IntentClassificationWire,
+            max_tokens=max_tokens,
+        )
+
+    async def _classify_with_incomplete_repair(
+        self,
+        input: AgentInput,
+        messages: list[ChatMessage],
+    ) -> LLMCompletion:
+        """One call, then at most one wider-budget repair for ``finish_reason=length``.
+
+        Graph-level D9-2 retry is often ``not_retryable`` via ``latency_guard`` after a
+        long truncated first call; repairing here keeps the turn labelled without
+        dumping ``whole_set`` fences into the writer.
+        """
+        _ = input  # kept for call-site symmetry / future audit fields on the log line
+        completion = await self._classify_once(messages, max_tokens=INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS)
+        if completion_outcome(completion.finish_reason) != "incomplete":
+            return completion
+        logger.warning(
+            "intent_classifier.incomplete_repair",
+            finish_reason=completion.finish_reason,
+            first_max_tokens=INTENT_CLASSIFIER_MAX_OUTPUT_TOKENS,
+            repair_max_tokens=INTENT_CLASSIFIER_INCOMPLETE_REPAIR_TOKENS,
+        )
+        return await self._classify_once(messages, max_tokens=INTENT_CLASSIFIER_INCOMPLETE_REPAIR_TOKENS)
 
 
 def _int_from_context(raw: object) -> int:

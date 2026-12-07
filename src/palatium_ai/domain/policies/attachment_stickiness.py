@@ -99,6 +99,7 @@ class AttachmentStickinessPolicy:
         transformation: TransformationKind | str = TRANSFORMATION_DEFAULT,
         choice_slot_filled: bool = False,
         file_reference: FileReferenceKind | str = FILE_REFERENCE_DEFAULT,
+        user_text: str | None = None,
     ) -> AttachmentRehydrateDecision:
         """After Continuity: optionally re-fence dialog-bound attachments for format.
 
@@ -127,42 +128,59 @@ class AttachmentStickinessPolicy:
         """
         if has_turn_attachments:
             return AttachmentRehydrateDecision(reason="already_fenced", rehydrate_source="none")
-        if choice_slot_filled:
-            if str(file_reference) == "thread_file":
+        kind = str(continuation_kind)
+        # Current ask names a file: that identity wins over sticky prior fence (alive
+        # «файл заявление» after a contract compare must not keep the contracts).
+        named_now = cls._ids_named_by_current_ask(dialog, user_text=user_text)
+        if named_now is not None:
+            if not named_now:
                 return AttachmentRehydrateDecision(
-                    clear_pending=False,
-                    reason="keep_pending:choice_slot_thread_file",
+                    clear_pending=True,
+                    reason="clear_pending:named_file_absent",
                     rehydrate_source="none",
                 )
             return AttachmentRehydrateDecision(
+                attachment_ids=named_now,
+                clear_pending=False,
+                reason="rehydrate_named_ask",
+                rehydrate_source="user_prior",
+            )
+        # Continuity already cleared the file axis (identity / dialog-meta / social):
+        # never rehydrate a prior fence from continuation_kind alone.
+        if str(file_reference) != "thread_file" and kind not in {"answer", "format"}:
+            return AttachmentRehydrateDecision(
                 clear_pending=True,
-                reason="clear_pending:choice_slot_filled",
+                reason=f"clear_pending:{kind}",
                 rehydrate_source="none",
             )
-        if TransformPolicy.needs_reason_over_prior(transformation):
-            # The prior assistant answer IS the source. Keep no fence: an attachment
-            # would re-open a topic the transform must not answer.
+        if choice_slot_filled:
+            return cls._rehydrate_after_choice_slot(
+                kind=kind,
+                file_reference=file_reference,
+                dialog=dialog,
+                prior_context=prior_context,
+            )
+        # Content transform over *prose* must not re-fence the last upload
+        # («перепиши короче» → re-analysis). When Continuity already bound
+        # ``file_reference=thread_file`` (document-analysis follow-up / «полный
+        # разбор файла»), the source IS the file — keep pending and fall through
+        # to the rehydrate bind instead of clearing the fence (alive doc continuity).
+        if TransformPolicy.needs_reason_over_prior(transformation) and str(file_reference) != "thread_file":
             return AttachmentRehydrateDecision(
                 clear_pending=True,
                 reason="clear_pending:transform_over_prior",
                 rehydrate_source="none",
             )
-        kind = str(continuation_kind)
         file_bound = trust_prior_for_workers and (kind == "format" or (kind == "answer" and refers_to_prior))
+        dialog_meta_clear = cls._dialog_meta_clear_decision(file_bound=file_bound, user_text=user_text)
+        if dialog_meta_clear is not None:
+            return dialog_meta_clear
         if not file_bound:
-            # Named thread-file re-read owns identity via storage, not sticky OCR —
-            # still keep session pending so a resolve miss can retry (055).
-            if str(file_reference) == "thread_file":
-                return AttachmentRehydrateDecision(
-                    clear_pending=False,
-                    reason="keep_pending:thread_file",
-                    rehydrate_source="none",
-                )
-            # New topic / social / creative / demoted false format — drop sticky.
-            return AttachmentRehydrateDecision(
-                clear_pending=True,
-                reason=f"clear_pending:{kind}",
-                rehydrate_source="none",
+            return cls._rehydrate_when_unbound(
+                kind=kind,
+                file_reference=file_reference,
+                dialog=dialog,
+                prior_context=prior_context,
             )
         ids, source = cls.attachment_ids_for_prior(
             dialog,
@@ -180,6 +198,185 @@ class AttachmentStickinessPolicy:
             reason="rehydrate_prior_attachments",
             rehydrate_source=source,
         )
+
+    @staticmethod
+    def _dialog_meta_clear_decision(
+        *,
+        file_bound: bool,
+        user_text: str | None,
+    ) -> AttachmentRehydrateDecision | None:
+        """Dialog-meta ask: never fence a document from trusted prior (alive)."""
+        if not file_bound or not (user_text or "").strip():
+            return None
+        from palatium_ai.domain.policies.dialog_meta import DialogMetaPolicy
+
+        if not DialogMetaPolicy.is_dialog_meta_ask(user_text):
+            return None
+        return AttachmentRehydrateDecision(
+            clear_pending=True,
+            reason="clear_pending:dialog_meta",
+            rehydrate_source="none",
+        )
+
+    @classmethod
+    def _rehydrate_after_choice_slot(
+        cls,
+        *,
+        kind: str,
+        file_reference: FileReferenceKind | str,
+        dialog: DialogTurnWindow | None,
+        prior_context: str | None,
+    ) -> AttachmentRehydrateDecision:
+        """HITL choice closed: fence thread_file, else clear pending (055)."""
+        if str(file_reference) == "thread_file":
+            # Continuity already bound the ask to a thread file. Fence it for
+            # answer/format even when trust=False (HITL slot / rewrite demote):
+            # keep_pending alone left workers inventing over an empty fence
+            # («раскрой» / chain «подробнее» — alive).
+            if kind in {"answer", "format"}:
+                ids, source = cls._ids_for_thread_file_fence(
+                    dialog,
+                    prior_context=prior_context,
+                    continuation_kind=kind,
+                )
+                if ids:
+                    return AttachmentRehydrateDecision(
+                        attachment_ids=ids,
+                        clear_pending=False,
+                        reason="rehydrate_prior_attachments",
+                        rehydrate_source=source,
+                    )
+            return AttachmentRehydrateDecision(
+                clear_pending=False,
+                reason="keep_pending:choice_slot_thread_file",
+                rehydrate_source="none",
+            )
+        return AttachmentRehydrateDecision(
+            clear_pending=True,
+            reason="clear_pending:choice_slot_filled",
+            rehydrate_source="none",
+        )
+
+    @classmethod
+    def _rehydrate_when_unbound(
+        cls,
+        *,
+        kind: str,
+        file_reference: FileReferenceKind | str,
+        dialog: DialogTurnWindow | None,
+        prior_context: str | None,
+    ) -> AttachmentRehydrateDecision:
+        """No Continuity file bind: clear sticky unless a named thread_file remains."""
+        # New topic / social / creative — always drop sticky. A stale
+        # ``thread_file`` left on a demoted social ask must not keep_pending
+        # without a fence (alive «что ещё» inventing).
+        if kind not in {"answer", "format"}:
+            return AttachmentRehydrateDecision(
+                clear_pending=True,
+                reason=f"clear_pending:{kind}",
+                rehydrate_source="none",
+            )
+        # Named thread-file re-read: prefer fencing dialog ids so Researcher
+        # sees the document even when Continuity demoted trust (alive). If no
+        # ids resolve, keep session pending for a later storage retry (055).
+        if str(file_reference) == "thread_file":
+            ids, source = cls._ids_for_thread_file_fence(
+                dialog,
+                prior_context=prior_context,
+                continuation_kind=kind,
+            )
+            if ids:
+                return AttachmentRehydrateDecision(
+                    attachment_ids=ids,
+                    clear_pending=False,
+                    reason="rehydrate_prior_attachments",
+                    rehydrate_source=source,
+                )
+            return AttachmentRehydrateDecision(
+                clear_pending=False,
+                reason="keep_pending:thread_file",
+                rehydrate_source="none",
+            )
+        return AttachmentRehydrateDecision(
+            clear_pending=True,
+            reason=f"clear_pending:{kind}",
+            rehydrate_source="none",
+        )
+
+    @classmethod
+    def _ids_named_by_current_ask(
+        cls,
+        dialog: DialogTurnWindow | None,
+        *,
+        user_text: str | None,
+    ) -> tuple[UUID, ...] | None:
+        """Ids uniquely named by the current ask, ``()`` on named miss, else ``None``.
+
+        ``None`` = ask does not engage a file identity (leave sticky to prior path).
+        Empty tuple = engaged identity but no candidate matches (clear sticky).
+        """
+        ask = (user_text or "").strip()
+        if not ask or dialog is None or not dialog.turns:
+            return None
+        from palatium_ai.domain.memory.turns import ATTACHMENT_NAMES_PAYLOAD_KEY, parse_turn_attachment_ids
+        from palatium_ai.domain.policies.file_reference import FileRefCandidate, FileReferencePolicy
+
+        if not FileReferencePolicy.ask_engages_file_identity(ask):
+            return None
+        id_to_name: dict[UUID, str] = {}
+        for turn in dialog.turns:
+            ids = parse_turn_attachment_ids(turn.payload)
+            names_raw = turn.payload.get(ATTACHMENT_NAMES_PAYLOAD_KEY) if isinstance(turn.payload, dict) else None
+            names = [str(n).strip() for n in names_raw] if isinstance(names_raw, (list, tuple)) else []
+            for index, attachment_id in enumerate(ids):
+                if attachment_id in id_to_name:
+                    continue
+                name = names[index] if index < len(names) and names[index] else str(attachment_id)
+                id_to_name[attachment_id] = name
+        if not id_to_name:
+            return None
+        candidates = tuple(FileRefCandidate(attachment_id=aid, filename=name) for aid, name in id_to_name.items())
+        matched = FileReferencePolicy.match_names(candidates, hint_text=ask)
+        if len(matched) == 1:
+            return (matched[0].attachment_id,)
+        if len(matched) > 1:
+            return tuple(item.attachment_id for item in matched)
+        # Doc-role stem with zero name hits → clear sticky (honest no_match upstream).
+        resolution = FileReferencePolicy.resolve(candidates, hint_text=ask)
+        if resolution.status == "no_match" and resolution.reason in {
+            "named_file_absent",
+            "names_foreign_document",
+        }:
+            return ()
+        return None
+
+    @classmethod
+    def _ids_for_thread_file_fence(
+        cls,
+        dialog: DialogTurnWindow | None,
+        *,
+        prior_context: str | None,
+        continuation_kind: str,
+    ) -> tuple[tuple[UUID, ...], RehydrateSource]:
+        """Bind dialog uploads for a Continuity ``thread_file`` ask.
+
+        Prefer Continuity's prior needle; when the prior was cleared (rewrite demote /
+        empty trust) still fence the sole thread file so expand/detail cannot invent
+        over an empty ``untrusted_context`` (alive).
+        """
+        ids, source = cls.attachment_ids_for_prior(
+            dialog,
+            prior_context=prior_context,
+            continuation_kind=continuation_kind,
+        )
+        if ids:
+            return ids, source
+        if dialog is None or not dialog.turns:
+            return (), "none"
+        only = _single_thread_attachment(dialog.turns)
+        if only:
+            return only, "message_binding"
+        return (), "none"
 
     @classmethod
     def thread_has_files(cls, dialog: DialogTurnWindow | None) -> bool:
@@ -233,7 +430,8 @@ class AttachmentStickinessPolicy:
                 return bound, "message_binding"
             last_answer = _ids_from_last_assistant_uploads(dialog.turns)
             if last_answer:
-                return last_answer, "message_binding"
+                sticky = _prefer_last_mentioned(dialog.turns, last_answer)
+                return sticky, "message_binding"
             return (), "none"
         user_ids = _ids_from_user_turn_containing(dialog.turns, needle)
         if user_ids:
@@ -322,6 +520,44 @@ def _ids_from_last_assistant_uploads(
         if turns[idx].role == "assistant":
             return _user_attachment_ids_before(turns, idx)
     return ()
+
+
+def _prefer_last_mentioned(
+    turns: tuple[DialogTurn, ...],
+    candidate_ids: tuple[UUID, ...],
+) -> tuple[UUID, ...]:
+    """When several uploads fence a format turn, stick to the last uniquely named file.
+
+    Alive: two contracts + «про второй» then «а подробнее» must not remint a choice
+    over the whole set — the named file is the sticky referent.
+    """
+    if len(candidate_ids) < 2:
+        return candidate_ids
+    from palatium_ai.domain.memory.turns import ATTACHMENT_NAMES_PAYLOAD_KEY, parse_turn_attachment_ids
+    from palatium_ai.domain.policies.file_reference import FileRefCandidate, last_mentioned_attachment_id
+
+    id_to_name: dict[UUID, str] = {}
+    for turn in turns:
+        ids = parse_turn_attachment_ids(turn.payload)
+        names_raw = turn.payload.get(ATTACHMENT_NAMES_PAYLOAD_KEY) if isinstance(turn.payload, dict) else None
+        names = [str(n).strip() for n in names_raw] if isinstance(names_raw, (list, tuple)) else []
+        for index, attachment_id in enumerate(ids):
+            if attachment_id not in candidate_ids:
+                continue
+            if attachment_id in id_to_name:
+                continue
+            name = names[index] if index < len(names) and names[index] else str(attachment_id)
+            id_to_name[attachment_id] = name
+    if len(id_to_name) < 2:
+        return candidate_ids
+    candidates = tuple(
+        FileRefCandidate(attachment_id=aid, filename=name) for aid, name in id_to_name.items() if aid in candidate_ids
+    )
+    user_texts = tuple(turn.content for turn in turns if turn.role == "user")
+    mentioned = last_mentioned_attachment_id(candidates, user_texts)
+    if mentioned is not None and mentioned in candidate_ids:
+        return (mentioned,)
+    return candidate_ids
 
 
 def _single_thread_attachment(turns: tuple[DialogTurn, ...]) -> tuple[UUID, ...]:

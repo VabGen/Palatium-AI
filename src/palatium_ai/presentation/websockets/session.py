@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
-from palatium_ai.core.logging.context import trace_id_var, user_id_var
+from palatium_ai.core.logging.context import org_id_var, trace_id_var, user_id_var
 from palatium_ai.core.observability.trace_context import resolve_trace_id, trace_id_header_name
+from palatium_ai.core.security.inbound_bearer import reset_inbound_bearer, set_inbound_bearer
 from palatium_ai.domain.sessions.ownership import evaluate_session_access
 from palatium_ai.presentation.resources import get_app_resources
 from palatium_ai.presentation.security.jwt import JwtTokenService, JwtValidationError
@@ -30,10 +31,16 @@ async def session_events(websocket: WebSocket, thread_id: str) -> None:
     trace_id = resolve_trace_id(header_value=websocket.headers.get(trace_id_header_name()))
     trace_token = trace_id_var.set(trace_id)
     user_token = user_id_var.set(None)
+    org_token = org_id_var.set(None)
+    bearer_token = set_inbound_bearer(None)
     try:
-        principal = _authenticate_websocket(websocket)
+        principal, raw_bearer = _authenticate_websocket(websocket)
         user_id_var.reset(user_token)
+        org_id_var.reset(org_token)
+        reset_inbound_bearer(bearer_token)
         user_token = user_id_var.set(principal.subject)
+        org_token = org_id_var.set(principal.org_id)
+        bearer_token = set_inbound_bearer(raw_bearer)
 
         resources = get_app_resources(websocket.app)
         session = await resources.session_service.get_session(thread_id=thread_id)
@@ -76,12 +83,14 @@ async def session_events(websocket: WebSocket, thread_id: str) -> None:
     finally:
         trace_id_var.reset(trace_token)
         user_id_var.reset(user_token)
+        org_id_var.reset(org_token)
+        reset_inbound_bearer(bearer_token)
 
 
-def _authenticate_websocket(websocket: WebSocket) -> AuthPrincipal:
+def _authenticate_websocket(websocket: WebSocket) -> tuple[AuthPrincipal, str | None]:
     security = websocket.app.state.security_config
     if not security.auth_enabled:
-        return AuthPrincipal(subject="anonymous", roles=frozenset())
+        return AuthPrincipal(subject="anonymous", roles=frozenset()), None
 
     token = websocket.query_params.get("token", "").strip()
     if not token:
@@ -92,7 +101,7 @@ def _authenticate_websocket(websocket: WebSocket) -> AuthPrincipal:
         raise JwtValidationError("Missing bearer token")
 
     token_service: JwtTokenService = websocket.app.state.token_service
-    return token_service.verify_bearer(token)
+    return token_service.verify_bearer(token), token
 
 
 def register_websocket_routes(app: FastAPI) -> None:

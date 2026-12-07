@@ -42,6 +42,10 @@ class HitlRespondResponse(BaseModel):
     revision: DocumentRevision | None = None
     #: Declared form of the resumed answer body (C2b) — same axis the SSE frame carries.
     response_shape: str | None = None
+    #: Continuity answer world for composer chrome (ADR 0032) — absent on older turns.
+    answer_source: str | None = None
+    clarify_answer_source: bool = False
+    attachment_scope: str | None = None
 
 
 class EscalatedHitlQueue(BaseModel):
@@ -102,6 +106,9 @@ def _to_response(outcome: HitlRespondOutcome) -> HitlRespondResponse:
         resumed=outcome.resumed,
         revision=outcome.revision,
         response_shape=outcome.response_shape,
+        answer_source=outcome.answer_source,
+        clarify_answer_source=outcome.clarify_answer_source,
+        attachment_scope=outcome.attachment_scope,
     )
 
 

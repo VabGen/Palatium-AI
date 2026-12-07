@@ -208,7 +208,11 @@ class AttachmentPrepareService:
         names = FileChoiceCardPolicy.distinct_names(candidates)
         copy = _copy_for(locale)
         mintable = FileChoiceCardPolicy.mintable(names)
-        actions = FileChoiceCardPolicy.build_actions(names, include_all=mintable)
+        actions = FileChoiceCardPolicy.build_actions(
+            names,
+            include_all=mintable,
+            selection_mode="multiple" if mintable else "single",
+        )
         document = (
             DiscreteChoiceSynthesisPolicy.merge_actions_into_document(
                 None,

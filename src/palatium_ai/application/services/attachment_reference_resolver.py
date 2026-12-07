@@ -20,6 +20,7 @@ from palatium_ai.core.observability.tracing import traceable
 from palatium_ai.domain.attachments.content import AttachmentContent
 from palatium_ai.domain.hitl.file_choice import PendingFileChoice
 from palatium_ai.domain.policies.file_reference import (
+    AMBIGUOUS_CHOICE_REASONS,
     FileRefCandidate,
     FileReferencePolicy,
     FileReferenceResolution,
@@ -79,7 +80,16 @@ class AttachmentReferenceResolver:
 
         ``turn_id`` is the join key back to the turn (C8b): the resolver runs before
         routing, so without it the log answered "what" but not "for which ask".
+
+        Within one IntentService turn, identical ask identity reuses the memo
+        (``turn_file_reference_memo``) so pre-graph / mid-graph / researcher do not
+        re-score the same registry snapshot (sprint C).
         """
+        from palatium_ai.application.services.turn_file_reference_memo import (
+            TurnFileReferenceMemo,
+            get_file_reference_memo,
+        )
+
         scoped_thread = (thread_id or "").strip()
         if not scoped_thread:
             # The read path is thread-scoped by contract (P0-A): without an id no
@@ -93,6 +103,41 @@ class AttachmentReferenceResolver:
                 user_scoped=bool((user_id or "").strip()),
             )
             return FileReferenceResolution(status="no_candidates", reason="thread_has_no_files")
+        memo = get_file_reference_memo()
+        memo_key = TurnFileReferenceMemo.key(
+            hint_text=hint_text,
+            filename=filename,
+            all_requested=all_requested,
+            active_document_id=str(active_document_id) if active_document_id is not None else "",
+        )
+        cached = _peek_memo(memo, memo_key, scoped_thread=scoped_thread, turn_id=turn_id)
+        if cached is not None:
+            return cached
+        resolution = await self._resolve_uncached(
+            user_id=user_id,
+            scoped_thread=scoped_thread,
+            hint_text=hint_text,
+            filename=filename,
+            all_requested=all_requested,
+            active_document_id=active_document_id,
+            turn_id=turn_id,
+        )
+        if memo is not None:
+            memo.store(memo_key, resolution)
+        return resolution
+
+    async def _resolve_uncached(
+        self,
+        *,
+        user_id: str,
+        scoped_thread: str,
+        hint_text: str,
+        filename: str,
+        all_requested: bool,
+        active_document_id: UUID | None,
+        turn_id: str,
+    ) -> FileReferenceResolution:
+        """Registry + policy path once the turn memo has no hit."""
         cfg = resolver_config()
         attachments = await self._repository.list_for_thread(scoped_thread, user_id=user_id)
         candidates = _usable_candidates(attachments)
@@ -145,11 +190,24 @@ class AttachmentReferenceResolver:
             # This resolver runs on *every* turn (the paraphrased-file-name probe), so a
             # thread with no files yet is the ordinary case, not an incident: logging it
             # at WARNING put a "failure" line on every greeting and buried the genuine
-            # refusals. Only a mismatch against existing rows is actionable (040, 055).
+            # refusals. Policy-ambiguous outcomes (several_thread_files, …) are also
+            # expected — they mint a file-choice card — so they stay at info. WARNING
+            # remains for no_match / resolver failures / thread_id_missing (040, 055).
             empty_thread = resolution.status == "no_candidates" and resolution.reason == "thread_has_no_files" and not attachments
-            log_failure = logger.debug if empty_thread else logger.warning
+            policy_ambiguous = (resolution.status == "ambiguous" and resolution.reason in AMBIGUOUS_CHOICE_REASONS) or (
+                all_requested and resolution.status == "ambiguous"
+            )
+            if empty_thread:
+                log_failure = logger.debug
+                event_name = "attachment_reference.resolve_failed"
+            elif policy_ambiguous:
+                log_failure = logger.info
+                event_name = "attachment_reference.resolve_ambiguous"
+            else:
+                log_failure = logger.warning
+                event_name = "attachment_reference.resolve_failed"
             log_failure(
-                "attachment_reference.resolve_failed",
+                event_name,
                 thread_id=scoped_thread,
                 turn_id=turn_id,
                 status=resolution.status,
@@ -357,6 +415,31 @@ class AttachmentReferenceResolver:
         except Exception:  # noqa: BLE001  # corrupt derived JSON → skip content match
             return ""
         return (content.safe_text or "")[:_SEARCH_PREVIEW_CHARS]
+
+
+def _peek_memo(
+    memo: object | None,
+    memo_key: str,
+    *,
+    scoped_thread: str,
+    turn_id: str,
+) -> FileReferenceResolution | None:
+    """Return a turn-memo hit when present; log ``resolve_memo`` once."""
+    from palatium_ai.application.services.turn_file_reference_memo import TurnFileReferenceMemo
+
+    if not isinstance(memo, TurnFileReferenceMemo):
+        return None
+    cached = memo.peek(memo_key)
+    if cached is None:
+        return None
+    logger.info(
+        "attachment_reference.resolve_memo",
+        thread_id=scoped_thread,
+        turn_id=turn_id,
+        status=cached.status,
+        reason=cached.reason,
+    )
+    return cached
 
 
 def _card_rows(attachments: list[Attachment], choice: PendingFileChoice) -> list[Attachment]:

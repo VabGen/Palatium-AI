@@ -10,6 +10,7 @@ Slice 5). Импорт пакета теперь предсказуем: имя 
 
 from __future__ import annotations
 
+from .address_preference import AddressPreferenceDecision, AddressPreferencePolicy
 from .attachment_selection import AttachmentSelection, AttachmentSelectionPolicy
 from .attachment_stickiness import (
     AttachmentRehydrateDecision,
@@ -96,6 +97,7 @@ from .untrusted_content import (
 from .verbosity import BUDGET_DEFAULT, VerbosityPolicy
 from .vision import VisionBlockReason, VisionDecision, VisionPolicy, normalise_image_mime
 from .worker_prose import WorkerProsePolicy
+from .writer_tier import WriterTierDecision, WriterTierPolicy
 
 __all__ = [
     "BUDGET_DEFAULT",
@@ -109,6 +111,8 @@ __all__ = [
     "RESPONSE_SHAPE_DEFAULT",
     "SUBSTANTIVE_USER_PAYLOAD_CHARS",
     "TRANSFORMATION_DEFAULT",
+    "AddressPreferenceDecision",
+    "AddressPreferencePolicy",
     "AgentRole",
     "AnswerFingerprint",
     "AssembledPrompt",
@@ -208,6 +212,8 @@ __all__ = [
     "VisionDecision",
     "VisionPolicy",
     "WorkerProsePolicy",
+    "WriterTierDecision",
+    "WriterTierPolicy",
     "answer_hash",
     "budget_untrusted_text",
     "claims_prior_greeting",

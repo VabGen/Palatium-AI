@@ -79,7 +79,80 @@ from palatium_ai.domain.llm.models import (
     LLMResponseFormat,
     LLMStreamDelta,
 )
-from palatium_ai.domain.mcp.external_schemas import EDMS_SEARCH_DOCUMENTS_SCHEMA
+from palatium_ai.domain.mcp.edms_lexicon import (
+    ARCHIVE_DOCUMENT_LEXICON,
+    ATTACH_DOCUMENT_FILE_LEXICON,
+    BPMN_START_AFTER_LEXICON,
+    BPMN_START_BEFORE_LEXICON,
+    CREATE_CORRESPONDENT_LEXICON,
+    CREATE_DOCUMENT_LEXICON,
+    DOWNLOAD_DOCUMENT_ATTACHMENT_LEXICON,
+    FREE_REGISTER_DOCUMENT_LEXICON,
+    GET_CURRENT_USER_LEXICON,
+    GET_DIRECTORY_ITEM_LEXICON,
+    GET_DOCUMENT_LEXICON,
+    GET_DOCUMENT_PROCESS_SUMMARY_LEXICON,
+    GET_EMPLOYEE_LEXICON,
+    GET_MY_QUEUE_COUNTS_LEXICON,
+    GET_MY_WORK_STATS_LEXICON,
+    GET_SAVED_SEARCH_FILTER_LEXICON,
+    GET_TASK_LEXICON,
+    LIST_CUSTOM_VIEWS_LEXICON,
+    LIST_DEPARTMENT_EMPLOYEES_LEXICON,
+    LIST_DIRECTORIES_LEXICON,
+    LIST_DOCUMENT_ADDITIONAL_DOCUMENTS_LEXICON,
+    LIST_DOCUMENT_ATTACHMENTS_LEXICON,
+    LIST_DOCUMENT_COMMENTS_LEXICON,
+    LIST_DOCUMENT_FACETS_LEXICON,
+    LIST_DOCUMENT_INTRODUCTIONS_LEXICON,
+    LIST_DOCUMENT_RECIPIENTS_LEXICON,
+    LIST_DOCUMENT_TASKS_LEXICON,
+    LIST_RECENT_DOCUMENTS_LEXICON,
+    LIST_RELATED_DOCUMENTS_LEXICON,
+    LIST_SAVED_SEARCH_FILTERS_LEXICON,
+    REGISTER_DOCUMENT_LEXICON,
+    SEARCH_DIRECTORY_LEXICON,
+    SEARCH_DOCUMENTS_LEXICON,
+    SEARCH_EMPLOYEES_LEXICON,
+    SEARCH_TASKS_LEXICON,
+)
+from palatium_ai.domain.mcp.external_schemas import (
+    EDMS_ARCHIVE_DOCUMENT_SCHEMA,
+    EDMS_ATTACH_DOCUMENT_FILE_SCHEMA,
+    EDMS_BPMN_START_AFTER_SCHEMA,
+    EDMS_BPMN_START_BEFORE_SCHEMA,
+    EDMS_CREATE_CORRESPONDENT_SCHEMA,
+    EDMS_CREATE_DOCUMENT_SCHEMA,
+    EDMS_DOWNLOAD_DOCUMENT_ATTACHMENT_SCHEMA,
+    EDMS_FREE_REGISTER_DOCUMENT_SCHEMA,
+    EDMS_GET_CURRENT_USER_SCHEMA,
+    EDMS_GET_DIRECTORY_ITEM_SCHEMA,
+    EDMS_GET_DOCUMENT_PROCESS_SUMMARY_SCHEMA,
+    EDMS_GET_DOCUMENT_SCHEMA,
+    EDMS_GET_EMPLOYEE_SCHEMA,
+    EDMS_GET_MY_QUEUE_COUNTS_SCHEMA,
+    EDMS_GET_MY_WORK_STATS_SCHEMA,
+    EDMS_GET_SAVED_SEARCH_FILTER_SCHEMA,
+    EDMS_GET_TASK_SCHEMA,
+    EDMS_LIST_CUSTOM_VIEWS_SCHEMA,
+    EDMS_LIST_DEPARTMENT_EMPLOYEES_SCHEMA,
+    EDMS_LIST_DIRECTORIES_SCHEMA,
+    EDMS_LIST_DOCUMENT_ADDITIONAL_DOCUMENTS_SCHEMA,
+    EDMS_LIST_DOCUMENT_ATTACHMENTS_SCHEMA,
+    EDMS_LIST_DOCUMENT_COMMENTS_SCHEMA,
+    EDMS_LIST_DOCUMENT_FACETS_SCHEMA,
+    EDMS_LIST_DOCUMENT_INTRODUCTIONS_SCHEMA,
+    EDMS_LIST_DOCUMENT_RECIPIENTS_SCHEMA,
+    EDMS_LIST_DOCUMENT_TASKS_SCHEMA,
+    EDMS_LIST_RECENT_DOCUMENTS_SCHEMA,
+    EDMS_LIST_RELATED_DOCUMENTS_SCHEMA,
+    EDMS_LIST_SAVED_SEARCH_FILTERS_SCHEMA,
+    EDMS_REGISTER_DOCUMENT_SCHEMA,
+    EDMS_SEARCH_DIRECTORY_SCHEMA,
+    EDMS_SEARCH_DOCUMENTS_SCHEMA,
+    EDMS_SEARCH_EMPLOYEES_SCHEMA,
+    EDMS_SEARCH_TASKS_SCHEMA,
+)
 from palatium_ai.domain.mcp.models import MCPToolCall, MCPToolDescriptor, MCPToolResult, MCPToolSummary
 from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
 
@@ -135,6 +208,8 @@ def make_platform_mcp_registry(
     consolidation: object | None = None,
     skill_catalog: object | None = None,
     skills_self_authored_enabled: bool = False,
+    code_runner: object | None = None,
+    code_attachment_stager: object | None = None,
 ) -> PlatformKnowledgeMcpRegistry:
     from palatium_ai.infrastructure.knowledge.in_memory_knowledge_port import InMemoryKnowledgePort
     from palatium_ai.infrastructure.mcp.platform_tool_handler import PlatformToolHandler
@@ -146,6 +221,8 @@ def make_platform_mcp_registry(
         consolidation=consolidation,  # type: ignore[arg-type]
         skill_catalog=skill_catalog,  # type: ignore[arg-type]
         skills_self_authored_enabled=skills_self_authored_enabled,
+        code_runner=code_runner,  # type: ignore[arg-type]
+        code_attachment_stager=code_attachment_stager,  # type: ignore[arg-type]
     )
     return PlatformKnowledgeMcpRegistry(handler)
 
@@ -458,11 +535,215 @@ class FakeMCPRegistry:
         self._tools = {
             "edms": [
                 MCPToolDescriptor(
+                    name="get_current_user",
+                    description=(f"Return the authenticated SED employee (roles, department). {GET_CURRENT_USER_LEXICON}"),
+                    input_schema=EDMS_GET_CURRENT_USER_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
                     name="search_documents",
-                    description="Search EDMS documents by query string.",
+                    description=(f"Search EDMS documents by query string. {SEARCH_DOCUMENTS_LEXICON}"),
                     input_schema=EDMS_SEARCH_DOCUMENTS_SCHEMA,
                     annotations={"readOnlyHint": True},
-                )
+                ),
+                MCPToolDescriptor(
+                    name="get_document",
+                    description=(f"Fetch one EDMS document card by exact document_id. {GET_DOCUMENT_LEXICON}"),
+                    input_schema=EDMS_GET_DOCUMENT_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="search_employees",
+                    description=(f"Search SED employees by name fragment. {SEARCH_EMPLOYEES_LEXICON}"),
+                    input_schema=EDMS_SEARCH_EMPLOYEES_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="get_employee",
+                    description=(f"Fetch one SED employee card. {GET_EMPLOYEE_LEXICON}"),
+                    input_schema=EDMS_GET_EMPLOYEE_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_directories",
+                    description=(f"List SED directory catalogs. {LIST_DIRECTORIES_LEXICON}"),
+                    input_schema=EDMS_LIST_DIRECTORIES_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="search_directory",
+                    description=(f"Search one SED directory catalog. {SEARCH_DIRECTORY_LEXICON}"),
+                    input_schema=EDMS_SEARCH_DIRECTORY_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="get_directory_item",
+                    description=(f"Fetch one SED directory entry. {GET_DIRECTORY_ITEM_LEXICON}"),
+                    input_schema=EDMS_GET_DIRECTORY_ITEM_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_document_attachments",
+                    description=(f"List attachment metadata for one EDMS document. {LIST_DOCUMENT_ATTACHMENTS_LEXICON}"),
+                    input_schema=EDMS_LIST_DOCUMENT_ATTACHMENTS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="download_document_attachment",
+                    description=(f"Download SED attachment with text/OCR extract. {DOWNLOAD_DOCUMENT_ATTACHMENT_LEXICON}"),
+                    input_schema=EDMS_DOWNLOAD_DOCUMENT_ATTACHMENT_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="search_tasks",
+                    description=(f"Search SED tasks/поручения. {SEARCH_TASKS_LEXICON}"),
+                    input_schema=EDMS_SEARCH_TASKS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="get_task",
+                    description=(f"Fetch one SED task card. {GET_TASK_LEXICON}"),
+                    input_schema=EDMS_GET_TASK_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_document_tasks",
+                    description=(f"List tasks on one document. {LIST_DOCUMENT_TASKS_LEXICON}"),
+                    input_schema=EDMS_LIST_DOCUMENT_TASKS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_related_documents",
+                    description=(f"List related documents. {LIST_RELATED_DOCUMENTS_LEXICON}"),
+                    input_schema=EDMS_LIST_RELATED_DOCUMENTS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="get_document_process_summary",
+                    description=(f"BPMN process summary whitelist. {GET_DOCUMENT_PROCESS_SUMMARY_LEXICON}"),
+                    input_schema=EDMS_GET_DOCUMENT_PROCESS_SUMMARY_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_document_facets",
+                    description=(f"Document facets analytics. {LIST_DOCUMENT_FACETS_LEXICON}"),
+                    input_schema=EDMS_LIST_DOCUMENT_FACETS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_recent_documents",
+                    description=(f"Recent documents. {LIST_RECENT_DOCUMENTS_LEXICON}"),
+                    input_schema=EDMS_LIST_RECENT_DOCUMENTS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_saved_search_filters",
+                    description=(f"Saved search filters. {LIST_SAVED_SEARCH_FILTERS_LEXICON}"),
+                    input_schema=EDMS_LIST_SAVED_SEARCH_FILTERS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="get_saved_search_filter",
+                    description=(f"Get saved search filter. {GET_SAVED_SEARCH_FILTER_LEXICON}"),
+                    input_schema=EDMS_GET_SAVED_SEARCH_FILTER_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_custom_views",
+                    description=(f"Custom views. {LIST_CUSTOM_VIEWS_LEXICON}"),
+                    input_schema=EDMS_LIST_CUSTOM_VIEWS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_document_recipients",
+                    description=(f"Document recipients. {LIST_DOCUMENT_RECIPIENTS_LEXICON}"),
+                    input_schema=EDMS_LIST_DOCUMENT_RECIPIENTS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_document_introductions",
+                    description=(f"Document introductions. {LIST_DOCUMENT_INTRODUCTIONS_LEXICON}"),
+                    input_schema=EDMS_LIST_DOCUMENT_INTRODUCTIONS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_document_additional_documents",
+                    description=(f"Additional documents. {LIST_DOCUMENT_ADDITIONAL_DOCUMENTS_LEXICON}"),
+                    input_schema=EDMS_LIST_DOCUMENT_ADDITIONAL_DOCUMENTS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_document_comments",
+                    description=(f"Document comments. {LIST_DOCUMENT_COMMENTS_LEXICON}"),
+                    input_schema=EDMS_LIST_DOCUMENT_COMMENTS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="list_department_employees",
+                    description=(f"Department employees. {LIST_DEPARTMENT_EMPLOYEES_LEXICON}"),
+                    input_schema=EDMS_LIST_DEPARTMENT_EMPLOYEES_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="get_my_work_stats",
+                    description=(f"My work digest stats. {GET_MY_WORK_STATS_LEXICON}"),
+                    input_schema=EDMS_GET_MY_WORK_STATS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="get_my_queue_counts",
+                    description=(f"Home queue counters. {GET_MY_QUEUE_COUNTS_LEXICON}"),
+                    input_schema=EDMS_GET_MY_QUEUE_COUNTS_SCHEMA,
+                    annotations={"readOnlyHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="archive_document",
+                    description=(f"Archive one EDMS document by exact document_id. {ARCHIVE_DOCUMENT_LEXICON}"),
+                    input_schema=EDMS_ARCHIVE_DOCUMENT_SCHEMA,
+                    annotations={"readOnlyHint": False, "destructiveHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="create_correspondent",
+                    description=(f"Create SED correspondent. {CREATE_CORRESPONDENT_LEXICON}"),
+                    input_schema=EDMS_CREATE_CORRESPONDENT_SCHEMA,
+                    annotations={"readOnlyHint": False, "destructiveHint": False},
+                ),
+                MCPToolDescriptor(
+                    name="create_document",
+                    description=(f"Create SED draft document. {CREATE_DOCUMENT_LEXICON}"),
+                    input_schema=EDMS_CREATE_DOCUMENT_SCHEMA,
+                    annotations={"readOnlyHint": False, "destructiveHint": False},
+                ),
+                MCPToolDescriptor(
+                    name="attach_document_file",
+                    description=(f"Attach file to SED document. {ATTACH_DOCUMENT_FILE_LEXICON}"),
+                    input_schema=EDMS_ATTACH_DOCUMENT_FILE_SCHEMA,
+                    annotations={"readOnlyHint": False, "destructiveHint": False},
+                ),
+                MCPToolDescriptor(
+                    name="register_document",
+                    description=(f"Register SED document. {REGISTER_DOCUMENT_LEXICON}"),
+                    input_schema=EDMS_REGISTER_DOCUMENT_SCHEMA,
+                    annotations={"readOnlyHint": False, "destructiveHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="free_register_document",
+                    description=(f"Free-register SED document. {FREE_REGISTER_DOCUMENT_LEXICON}"),
+                    input_schema=EDMS_FREE_REGISTER_DOCUMENT_SCHEMA,
+                    annotations={"readOnlyHint": False, "destructiveHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="bpmn_start_before",
+                    description=(f"BPMN start-before process move. {BPMN_START_BEFORE_LEXICON}"),
+                    input_schema=EDMS_BPMN_START_BEFORE_SCHEMA,
+                    annotations={"readOnlyHint": False, "destructiveHint": True},
+                ),
+                MCPToolDescriptor(
+                    name="bpmn_start_after",
+                    description=(f"BPMN start-after process move. {BPMN_START_AFTER_LEXICON}"),
+                    input_schema=EDMS_BPMN_START_AFTER_SCHEMA,
+                    annotations={"readOnlyHint": False, "destructiveHint": True},
+                ),
             ]
         }
 

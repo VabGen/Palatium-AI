@@ -104,19 +104,27 @@ budgets:
 
 - `shadow` — вердикт считается, пишется `turn.budget.would_exhaust`, ход **не прерывается**
   (поведение-нейтрально: ни отказа, ни клампа таймаута).
-- `enforce` — включается по интентам, начиная с `document_analysis`/`legal_compliance`.
-- **Shadow живёт ≤1 спринт: дедлайн 2026-12-03.** Переход в `enforce` — запись в
-  `tests/invariants/ratchet.json` и строка в `docs/slo.md`; после `enforce` снимается
-  post-fix снапшот (новый файл, старый не перезаписывается).
+- `enforce` — включается **по одному интенту**, начиная с `social_conversation` (детерминированный
+  писатель, низкая цена ошибки UX; затем остальные строки по shadow-отчёту). Не глобальный flip.
+- **Shadow живёт ≤1 спринт: дедлайн 2026-12-17** (продление +14д от 2026-12-03, §5.1). Переход в
+  `enforce` — запись в `tests/invariants/ratchet.json` и строка в `docs/slo.md`; после `enforce`
+  снимается post-fix снапшот (новый файл, старый не перезаписывается).
 - **Оси в таблице «было → стало».** Shadow-отчёт считает `attempts` (`llm_calls`): guard режет
   *запросы*, а не успехи. В таблице «было → стало» сравнивать `llm_calls_successful` (старая
   ось = успехи), attempts показывать отдельной колонкой: `attempts ≥ successes` по построению,
   и смешение осей делает сравнение недействительным (`export_turn_hops.py --unit` это и
   запрещает).
-- **Решение о переходе — по данным, а не по календарю:**
-  `uv run python scripts/measure_slo.py --shadow-report --input <log.jsonl> [--json]` — сколько
-  ходов и по каким осям срезал бы `enforce`, и сколько вызовов/долларов срез снимает.
-  Ход с вердиктом, но без `agent.turn.hops`, попадает в `unfinished`, а не в нулевую экономию.
+- **Решение о переходе — по данным, а не по календарю** (все три условия обязательны):
+  1. **Перемер с обходом кэша gateway** — серии с доказанным `cache_bypass` /
+     `extra_body.cache.no-cache` (как D10; иначе p95 кэша, не модели).
+  2. **Пересчёт D10** — `scripts/measure_intent_latency.py` / hop p95 по узлам на cache-free
+     логе; потолки строк сверяются с `policy.yaml` до любого enforce.
+  3. **Shadow-отчёт** —
+     `uv run python scripts/measure_slo.py --shadow-report --input <log.jsonl> [--json]` —
+     сколько ходов и по каким осям срезал бы `enforce`, и сколько вызовов/долларов срез
+     снимает. Ход с вердиктом, но без `agent.turn.hops`, попадает в `unfinished`, а не в
+     нулевую экономию.
+  4. Первый enforce-интент — `social_conversation`; остальные — отдельным PR после отчёта.
 
 ### 5.1 Продление shadow (запись, которую читает тест)
 
@@ -128,6 +136,7 @@ budgets:
 
 | axis | new_deadline | reason | owner |
 |---|---|---|---|
+| all | 2026-12-17 | +14d from 2026-12-03 (renewed 2026-12-02; confirmed 2026-12-03): original shadow window ended today; keep measuring under shadow. Enforce stays off until §5 conditions are all met: (1) cache-bypass remeasure, (2) D10 latency recalc vs policy.yaml, (3) shadow-report on live log, (4) first enforce intent = social_conversation only (not global flip) | platform/backend |
 
 ## 6. Gherkin
 

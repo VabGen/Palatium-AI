@@ -23,6 +23,12 @@ ALLOWED_HANDOFF_CONTEXT_KEYS: Final[frozenset[str]] = frozenset(
         "execution_plan_json",
         "skill_catalog",
         "mcp_tool_output_max_chars",
+        # Continuity axis for ExpandAnswerPolicy (repair gate); scalar enum, not a dump.
+        "transformation",
+        # Continuity prior-bound flag for expand gate (S5); "true"|"false", not a dump.
+        "refers_to_prior",
+        # Verbatim ask for expand ranking / gate (I23); free text, not a parent dump.
+        "raw_user_text",
         # Graph / tenant meta (not a parent transcript dump).
         "_task_id",
         "_thread_id",
@@ -51,6 +57,9 @@ FORBIDDEN_PARENT_DUMP_KEYS: Final[frozenset[str]] = frozenset(
     }
 )
 
+#: Closed Continuity ``transformation`` axis (same set as TransformPolicy / TransformationKind).
+ALLOWED_HANDOFF_TRANSFORMATION_VALUES: Final[frozenset[str]] = frozenset({"none", "restructure", "expand", "shorten", "rewrite"})
+
 
 def context_char_len(context: Mapping[str, str] | None) -> int:
     if not context:
@@ -75,17 +84,37 @@ def keys_outside_handoff_allowlist(context: Mapping[str, str]) -> list[str]:
     return sorted(k for k in context if k not in ALLOWED_HANDOFF_CONTEXT_KEYS)
 
 
+def invalid_handoff_scalar_values(context: Mapping[str, str]) -> list[str]:
+    """Keys present with a value outside their closed enum (fail-closed).
+
+    ``transformation`` may appear on the allow-list only when its value is a
+    Continuity TransformationKind. Arbitrary strings would smuggle free text.
+    """
+    dirty: list[str] = []
+    if "transformation" in context:
+        value = (context.get("transformation") or "").strip()
+        if value not in ALLOWED_HANDOFF_TRANSFORMATION_VALUES:
+            dirty.append("transformation")
+    return dirty
+
+
 def assert_fresh_handoff_context(context: Mapping[str, str]) -> list[str]:
-    """Return isolation violations: forbidden dumps or keys outside allow-list."""
-    return sorted(set(forbidden_dump_keys(context)) | set(keys_outside_handoff_allowlist(context)))
+    """Return isolation violations: forbidden dumps, unknown keys, or bad scalars."""
+    return sorted(
+        set(forbidden_dump_keys(context))
+        | set(keys_outside_handoff_allowlist(context))
+        | set(invalid_handoff_scalar_values(context))
+    )
 
 
 __all__ = [
     "ALLOWED_HANDOFF_CONTEXT_KEYS",
+    "ALLOWED_HANDOFF_TRANSFORMATION_VALUES",
     "FORBIDDEN_PARENT_DUMP_KEYS",
     "assert_fresh_handoff_context",
     "context_char_len",
     "context_ratio",
     "forbidden_dump_keys",
+    "invalid_handoff_scalar_values",
     "keys_outside_handoff_allowlist",
 ]

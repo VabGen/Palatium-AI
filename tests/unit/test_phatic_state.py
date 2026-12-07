@@ -200,96 +200,17 @@ def _state(*, user_text: str, prior: str | None = None, fact: str | None = None)
     return state
 
 
-def test_the_writer_acknowledges_a_restated_verified_name() -> None:
-    """The renderer wires the decision: no greeting, no model, no capability card either."""
-    result = writer.render_social_greeting(  # type: ignore[arg-type]
-        _state(user_text="гена", prior=_PRIOR_ANSWER),
-        profile=_profile("Гена"),
-    )
+def test_social_greeting_template_is_retired_as_product_voice() -> None:
+    """Alive 2026-12-01: canned social lines are not the assistant's voice (ADR 0020)."""
+    assert writer.render_social_greeting(_state(user_text="привет"), profile=_profile("Гена")) is None  # type: ignore[arg-type]
+    assert writer.renders_deterministic_social(_state(user_text="привет")) is False  # type: ignore[arg-type]
 
-    assert result is not None
-    assert result.output is not None
-    text = result.output.plain_text()
-    assert text == "Помню, тебя зовут Гена. Что нужно сделать?"
+
+def test_name_restatement_still_has_a_deterministic_identity_renderer() -> None:
+    """Identity fact acknowledgment stays — it is a fact card, not social voice."""
+    from palatium_ai.application.services.identity_reply import render_name_restated
+
+    text = render_name_restated(_profile("Гена"), locale="ru-RU", formality="informal")
+    assert text is not None
+    assert "Гена" in text
     assert "Здравствуйте" not in text
-    assert result.status == "success"
-
-
-def test_the_writer_asks_to_confirm_a_restated_inferred_name() -> None:
-    result = writer.render_social_greeting(  # type: ignore[arg-type]
-        _state(user_text="борис", prior=_PRIOR_ANSWER),
-        profile=_profile("Борис", trust="inferred"),
-    )
-
-    assert result is not None
-    assert result.output is not None
-    text = result.output.plain_text()
-    assert text.startswith("Как к тебе обращаться?")
-    assert "Борис" in text
-    assert "Тебя зовут Борис" not in text, "an inferred name is never asserted"
-    assert "Здравствуйте" not in text
-
-
-def test_the_writer_answers_a_prior_greeting_with_a_line_not_a_capability_dump() -> None:
-    """A social turn past the opening owes a line; the capability card belongs to the ask.
-
-    Live defect (2026-11-23): «как у тебя дела» was answered with «Могу помочь так:» and four
-    bullets. The card is still shipped for «что ты умеешь?» (``capability_discovery``).
-    """
-    result = writer.render_social_greeting(  # type: ignore[arg-type]
-        _state(user_text="привет", prior="Здравствуйте! Я на связи."),
-    )
-
-    assert result is not None
-    assert result.output is not None
-    text = result.output.plain_text()
-    assert text == "Я на связи."
-    assert "Могу помочь так:" not in text
-    assert "Здравствуйте" not in text
-
-
-def test_the_state_fact_keeps_a_thread_with_a_composed_answer_from_greeting_again() -> None:
-    """The wording check cannot see a composed answer; the turn's fact can.
-
-    Live 2026-11-26: turn 1 answered «Тебя зовут Гена.»/«Привет! Я на связи.», turn 2 said
-    «привет» and the template path greeted again. The renderer must read ``phatic_opening``.
-    """
-    from palatium_ai.application.i18n import catalog_template
-
-    result = writer.render_social_greeting(  # type: ignore[arg-type]
-        _state(user_text="привет", prior=_PRIOR_ANSWER, fact="prior"),
-    )
-
-    assert result is not None
-    assert result.output is not None
-    text = result.output.plain_text()
-    assert text == catalog_template("ru", "social_continuation")
-    assert "Здравствуйте" not in text
-    assert "Привет" not in text
-
-
-def test_the_template_answers_in_the_users_own_register() -> None:
-    """Live 2026-11-30: «привет» was answered «Здравствуйте! Я на связи.».
-
-    ``TurnState`` records only *evidence* (second-person pronouns), and a greeting carries
-    none, so ``unset`` fell through to the catalog's ``*[formal]`` variant. The template
-    must mirror the user's own register instead of greeting informally-arrived users with
-    «Здравствуйте».
-    """
-    result = writer.render_social_greeting(_state(user_text="привет"))  # type: ignore[arg-type]
-
-    assert result is not None
-    assert result.output is not None
-    assert result.output.plain_text().startswith("Привет!")
-    assert "Здравствуйте" not in result.output.plain_text()
-
-
-def test_a_formal_user_is_answered_formally() -> None:
-    """The mirror is not a blanket informal default: «вы» in the ask still wins."""
-    result = writer.render_social_greeting(  # type: ignore[arg-type]
-        _state(user_text="здравствуйте, как у вас дела?"),
-    )
-
-    assert result is not None
-    assert result.output is not None
-    assert result.output.plain_text().startswith("Здравствуйте!")

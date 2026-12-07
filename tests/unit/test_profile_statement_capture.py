@@ -75,6 +75,7 @@ def test_the_slot_annotation_still_reads_the_same_patterns() -> None:
     assert ExtractAdmissionPolicy.profile_capture_signal("обращайся ко мне по имени") == _NAME
     assert ExtractAdmissionPolicy.profile_capture_signal("пиши по-русски") == "user.locale"
     assert ExtractAdmissionPolicy.profile_capture_signal("я работаю в Ромашка") == "user.org"
+    assert ExtractAdmissionPolicy.profile_capture_signal("я живу в минске") == "user.location"
 
 
 def test_the_statement_carries_no_attachment_text() -> None:

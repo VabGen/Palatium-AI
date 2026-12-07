@@ -34,6 +34,9 @@ ENV_DIR = REPO_ROOT / "env"
 COMPOSE_FILES = (
     REPO_ROOT / "docker-compose.yml",
     REPO_ROOT / "docker-compose.override.yml",
+    REPO_ROOT / "docker-compose.attachments-av.yml",
+    REPO_ROOT / "docker-compose.attachments-s3.yml",
+    REPO_ROOT / "docker-compose.code-execute.yml",
     REPO_ROOT / "deploy" / "observability" / "compose.observability.yml",
 )
 
@@ -67,6 +70,18 @@ NON_SETTINGS_KEYS: frozenset[str] = frozenset(
         "MCP_UPSTREAM_URL",
         "MCP_UPSTREAM_BEARER",
         "MCP_UPSTREAM_HTTP_ALLOWED_HOSTS",
+        # EDMS MCP adapter (mcp_servers/edms/edms_adapter) — empty base URL = stub mode.
+        "EDMS_BASE_URL",
+        "EDMS_HTTP_TIMEOUT_SECONDS",
+        "EDMS_USER_BEARER",
+        "EDMS_TITLE_MAX_CHARS",
+        "EDMS_CIRCUIT_FAILURES",
+        "EDMS_CIRCUIT_OPEN_SECONDS",
+        "EDMS_TLS_VERIFY",
+        "EDMS_FORWARD_INBOUND_BEARER",
+        "EDMS_SED_BEARER_SOURCE",
+        "EDMS_EXCHANGE_TTL_SECONDS",
+        # EDMS_EXCHANGE_ORIGINS / EDMS_EXCHANGE_RATE_LIMIT* are Settings (MCPConfig aliases).
         # Optional Langfuse overlay (deploy/observability).
         "LANGFUSE_PUBLIC_KEY",
         "LANGFUSE_SECRET_KEY",
