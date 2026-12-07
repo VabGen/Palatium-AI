@@ -85,14 +85,15 @@ def test_the_coverage_lines_are_format_templates_not_sentences() -> None:
         assert "{read}" in pages, f"no read/total template for {locale}"
         assert "{total}" in pages
         assert pages.format(read=3, total=4)
-        units = localized_message(locale, "coverage_read_units", user_text="что в файле?")
-        assert units.format(read=3, total=4)
-        evidence = localized_message(locale, "coverage_evidence", user_text="что в файле?")
-        assert evidence.format(with_evidence=1, total=2)
-        unknown = localized_message(locale, "coverage_size_unknown", user_text="что в файле?")
-        # Owner decision 2026-11-21: an unmeasured size has no denominator to print.
-        assert "{total}" not in unknown, f"{locale} invents a total for an unknown size"
-        assert unknown.format(read=3)
+        # P7 (owner 2026-12-06): non-paginated formats get a sentence, never a ratio.
+        partial = localized_message(locale, "coverage_partial_document", user_text="что в файле?")
+        assert partial, f"no partial-read sentence for {locale}"
+        assert "{total}" not in partial
+        # P7-1E: the "N of M" evidence ratio is not copy any more.
+        assert localized_message(locale, "coverage_evidence", user_text="что в файле?") == ""
+        # P7: a paragraph ratio dressed as coverage is not copy any more either.
+        assert localized_message(locale, "coverage_read_units", user_text="что в файле?") == ""
+        assert localized_message(locale, "coverage_size_unknown", user_text="что в файле?") == ""
 
 
 def test_the_merged_coverage_line_is_gone() -> None:

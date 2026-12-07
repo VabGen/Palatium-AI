@@ -94,6 +94,7 @@ class TextIngestorAgent(BaseAgent):
                         user_content=build_context_prefix_user_prompt(
                             document_title=task_input.document_title,
                             chunks=limited,
+                            max_chunk_chars=task_input.max_chunk_chars,
                         ),
                     )
                 )

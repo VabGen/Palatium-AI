@@ -51,6 +51,9 @@ _CONTEXT_PATCH_CALLERS = {
     "palatium_ai/application/services/intent_graph_runner.py",
     "palatium_ai/application/services/intent_hitl_flow.py",
     "palatium_ai/application/services/turn_state_session_repo.py",
+    # P2 TaskState: the goal/coverage state is committed through the same port, so the
+    # advisory lock still serialises it against HITL resolution and sticky-clear.
+    "palatium_ai/application/services/task_state_service.py",
 }
 
 

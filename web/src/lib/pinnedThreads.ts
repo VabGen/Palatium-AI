@@ -25,6 +25,11 @@ export function writePinnedThreadIds(ids: readonly string[]): void {
   }
 }
 
+/** Drop pinned shelf prefs on account switch (pins are not tenant-scoped). */
+export function clearPinnedThreadIds(): void {
+  writePinnedThreadIds([]);
+}
+
 /** Pin moves to front; unpin removes. Returns the next ordered id list. */
 export function togglePinnedThreadId(ids: readonly string[], threadId: string): string[] {
   if (ids.includes(threadId)) return ids.filter(id => id !== threadId);

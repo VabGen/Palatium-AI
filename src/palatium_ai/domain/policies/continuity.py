@@ -61,6 +61,7 @@ from pydantic import BaseModel, Field
 
 from palatium_ai.domain.agents.user_choice_intent import UserChoiceIntentPolicy
 from palatium_ai.domain.memory.budget import DEFAULT_PROMPT_BUDGET
+from palatium_ai.domain.policies.answer_source import information_need_for
 from palatium_ai.domain.policies.clarification import CLARIFY_MIN_CONFIDENCE, ClarificationGatePolicy
 from palatium_ai.domain.policies.copy_template import contains_any_template
 from palatium_ai.domain.policies.file_reference import FileReferencePolicy
@@ -84,7 +85,7 @@ from palatium_ai.domain.policies.types import (
     ContinuationKind,
     FileReferenceKind,
     GroundingMode,
-    IdentityAskAxisKind,
+    IdentityAskAxis,
     ResponseShape,
     TaskKind,
     TransformationKind,
@@ -99,7 +100,7 @@ _EXPLICIT_FILE_SCOPES: frozenset[AttachmentScope] = frozenset({"single", "all"})
 
 #: Capabilities whose answer *is* prose about the turn's own upload. On such a turn the
 #: answer cannot be honest without a verbatim anchor, so grounding may only be raised.
-_ATTACHMENT_EVIDENCE_CAPS: frozenset[str] = frozenset({"draft", "summarize"})
+ATTACHMENT_EVIDENCE_CAPS: frozenset[str] = frozenset({"draft", "summarize"})
 
 
 def _prior_is_org_slot_question(prior: str | None) -> bool:
@@ -187,7 +188,7 @@ class EffectiveRoutingIntent(BaseModel):
     #: W4: medium corpus suggestion vs thread uploads → HITL source card (not Select files).
     clarify_answer_source: bool = False
     #: Closed profile-slot axis for ``identity_question`` (I8); ``none`` otherwise.
-    identity_ask_axis: IdentityAskAxisKind = IDENTITY_ASK_AXIS_DEFAULT
+    identity_ask_axis: IdentityAskAxis = IDENTITY_ASK_AXIS_DEFAULT
     #: Broad «about me» / unlabeled identity demoted to the living path: empty → honest
     #: empty overview; non-empty → writer with verified facts only (alive 2026-12-02).
     memory_overview: bool = False
@@ -195,10 +196,22 @@ class EffectiveRoutingIntent(BaseModel):
     dialog_meta_overview: bool = False
     continuation_kind: ContinuationKind = "new_topic"
     prior_context: str | None = Field(default=None, max_length=_PRIOR_CAP)
-    # Intent may set requires_review due to history-blind clarify — suppress for follow-ups.
+    #: Intent may set requires_review due to history-blind clarify — suppress for follow-ups.
     suppress_intent_hitl: bool = False
     trust_prior_for_workers: bool = False
     reasoning: str = Field(min_length=1, max_length=2000)
+
+    @property
+    def information_need(self) -> str:
+        """P7-A4: the single decision the grounding gate and the value fast path read.
+
+        Projected from ``answer_source`` so the two gates cannot disagree — the P7
+        diagnosis measured a lexicon-driven ``classify_ask`` firing on turns whose
+        resolved source was not the attachment at all.
+        """
+        from palatium_ai.domain.policies.answer_source import information_need_for
+
+        return information_need_for(str(self.answer_source))
 
 
 class ContinuityPolicy:
@@ -602,6 +615,40 @@ class ContinuityPolicy:
         return "assistant"
 
     @classmethod
+    def _gate_source_signal(cls, *, user_text: str, file_reference: str, answer_source: str) -> bool:
+        """True when this turn points at a source (P7 owner 2026-12-06).
+
+        One place for the signals the grounding gate may act on — all *structural*, never
+        the requested lexicon:
+
+        * the Continuity-bound storage re-read (``file_reference == "thread_file"``) — a
+          referential turn over a file, resolved in code from the ask or the file-bound
+          prior;
+        * the already-bound file world (``answer_source == "thread_attachments"``);
+        * an EDMS/corpus world resolved by an explicit cue (``answer_source ==
+          "edms_corpus"``) — a document ask with an empty corpus must refuse, not
+          invent a document number (N6b);
+        * a filled HITL source pick (``srcsel_*``) — the person chose the world;
+        * a doc-role mention in the ask («файл» / «документ» / «file» / «doc»);
+        * an explicit «только по источнику» request.
+
+        The upload-in-this-turn signal is handled by the gate itself
+        (``has_attachment_context``), which returns before this point.
+        """
+        if file_reference == "thread_file" or answer_source in {"thread_attachments", "edms_corpus"}:
+            return True
+        if cls._has_answered_source_pick(user_text):
+            return True
+        return FileReferencePolicy.ask_engages_file_identity(user_text) or FileReferencePolicy.asks_only_from_source(user_text)
+
+    @staticmethod
+    def _has_answered_source_pick(user_text: str) -> bool:
+        """True when the ask is a filled ``srcsel_*`` HITL resume (lazy: avoids a cycle)."""
+        from palatium_ai.domain.hitl.source_choice import SourceChoiceCardPolicy
+
+        return SourceChoiceCardPolicy.decision_from_resume_text(user_text) is not None
+
+    @classmethod
     def _finalize(
         cls,
         *,
@@ -622,11 +669,12 @@ class ContinuityPolicy:
         file_reference: FileReferenceKind = FILE_REFERENCE_DEFAULT,
         answer_source: AnswerSource = ANSWER_SOURCE_DEFAULT,
         clarify_answer_source: bool = False,
-        identity_ask_axis: IdentityAskAxisKind = IDENTITY_ASK_AXIS_DEFAULT,
+        identity_ask_axis: IdentityAskAxis = IDENTITY_ASK_AXIS_DEFAULT,
         attachment_scope: AttachmentScope = ATTACHMENT_SCOPE_DEFAULT,
         clarify_underspec_default: bool = False,
         has_prior_dialog: bool = False,
         has_attachment_context: bool = False,
+        has_thread_files: bool = False,
         user_text: str = "",
         force_suppress_hitl: bool = False,
         force_memory_overview: bool = False,
@@ -634,6 +682,9 @@ class ContinuityPolicy:
         has_sed_session: bool = False,
     ) -> EffectiveRoutingIntent:
         """Apply UserChoiceIntentPolicy (sole choice-axis owner) then build routing intent."""
+        # P7-A4: what Intent *declared*, before any gate raises the floor. The clamp below
+        # lowers only this value — never a ``required`` another policy set fail-closed.
+        declared_grounding = grounding
         if clarify_underspec_default and underspec == "none":
             clarified: UnderspecificationKind = "discrete_choice" if requires_user_choice else "open_text"
             underspec = clarified
@@ -661,6 +712,12 @@ class ContinuityPolicy:
             has_prior_dialog=has_prior_dialog or prior_present,
             has_attachment_context=gate_attachments,
             user_text=user_text,
+            explicit_source_signal=cls._gate_source_signal(
+                user_text=user_text,
+                file_reference=file_reference,
+                answer_source=answer_source,
+            ),
+            dialog_holds_files=has_thread_files,
         )
         # Trusted-prior follow-ups suppress history-blind Intent review unless choice HITL.
         # Closed choice slots also suppress (trust may be false so sticky stays clear).
@@ -690,7 +747,7 @@ class ContinuityPolicy:
             capabilities=normalized.candidate_capabilities,
             has_attachment_context=has_attachment_context,
         )
-        axis_raw: IdentityAskAxisKind | str | None = normalized.identity_ask_axis
+        axis_raw: IdentityAskAxis | str | None = normalized.identity_ask_axis
         reasoning = normalized.reasoning
         axis = IdentityAskPolicy.coerce_for_task(
             task_kind=task_kind,
@@ -725,14 +782,32 @@ class ContinuityPolicy:
         effective_scope = attachment_scope
         if effective_file != "thread_file" and effective_scope == "all":
             effective_scope = ATTACHMENT_SCOPE_DEFAULT
+        # P7-A4 (owner 2026-12-06): grounding, the refusal gate and the value fast path
+        # engage only when a *source* must answer the turn. ``memory_facts`` and
+        # ``dialog_transcript`` are answered from stored/dialog text by template; asking a
+        # worker for evidence there produced «нет подтверждений» over a question the facts
+        # already answer. One projection of the source decision, never a second axis.
+        effective_grounding = living.grounding
+        effective_grounding_reason = living.grounding_reason
+        # ``ClarificationGatePolicy`` raises an empty-thread fact ask to ``required``
+        # (P7: retrieve then refuse) when Intent left it lower. A4 must not undo that
+        # fail-closed raise: the source projection lowers what Intent declared, and a
+        # gate that *raised* the floor owns the value (a degraded classification on
+        # «привет» otherwise turned a no-call refusal into a free-form research pass).
+        gate_raised_grounding = grounding == "required" and declared_grounding != "required"
+        if information_need_for(effective_source) == "none" and effective_grounding != "none" and not gate_raised_grounding:
+            effective_grounding_reason = (
+                f"{(effective_grounding_reason or '').rstrip()}; A4 source={effective_source}→grounding none"
+            )[:500]
+            effective_grounding = "none"
         return EffectiveRoutingIntent(
             task_kind=living.task_kind,
             requires_mcp=effective_requires_mcp,
             requires_user_choice=normalized.requires_user_choice,
             underspecification_kind=normalized.underspecification_kind,
             candidate_capabilities=normalized.candidate_capabilities,
-            grounding=living.grounding,
-            grounding_reason=living.grounding_reason,
+            grounding=effective_grounding,
+            grounding_reason=effective_grounding_reason,
             transformation=(living.transformation if living.dialog_meta_overview else normalized.transformation),
             response_shape=response_shape,
             file_reference=effective_file,
@@ -778,7 +853,7 @@ class ContinuityPolicy:
         cls,
         *,
         task_kind: TaskKind,
-        axis: IdentityAskAxisKind,
+        axis: IdentityAskAxis,
         memory_overview: bool,
         requires_mcp: bool,
         answer_source_override: AnswerSource | None,
@@ -793,7 +868,7 @@ class ContinuityPolicy:
         has_sed: bool,
     ) -> tuple[
         TaskKind,
-        IdentityAskAxisKind,
+        IdentityAskAxis,
         bool,
         bool,
         AnswerSource | None,
@@ -841,10 +916,15 @@ class ContinuityPolicy:
                 reasoning,
             )
         # Live SED session closes the org slot: never re-ask «в какой организации».
-        if has_sed and IdentityAskPolicy.slot(axis) == "user.org" and task_kind in {
-            "identity_question",
-            "social_conversation",
-        }:
+        if (
+            has_sed
+            and IdentityAskPolicy.slot(axis) == "user.org"
+            and task_kind
+            in {
+                "identity_question",
+                "social_conversation",
+            }
+        ):
             task_kind = "knowledge_request"
             axis = "none"
             memory_overview = False
@@ -926,7 +1006,7 @@ class ContinuityPolicy:
         cls,
         *,
         task_kind: TaskKind,
-        axis: IdentityAskAxisKind,
+        axis: IdentityAskAxis,
         confidence: float,
         force_memory_overview: bool,
         user_text: str,
@@ -1070,11 +1150,11 @@ class ContinuityPolicy:
         if not has_attachment_context or grounding == "required":
             return grounding, grounding_reason
         asked = {cap.strip().lower() for cap in capabilities if cap.strip()}
-        if not asked & _ATTACHMENT_EVIDENCE_CAPS:
+        if not asked & ATTACHMENT_EVIDENCE_CAPS:
             return grounding, grounding_reason
         reason = (
             f"{(grounding_reason or '').rstrip()}; attachment clamp→required "
-            f"(attachment + {sorted(asked & _ATTACHMENT_EVIDENCE_CAPS)})"
+            f"(attachment + {sorted(asked & ATTACHMENT_EVIDENCE_CAPS)})"
         )
         return "required", reason[:500]
 
@@ -1130,6 +1210,7 @@ class ContinuityPolicy:
         assistant excerpt (force-majeure drift).
         """
         snap = _ResolveSnapshot.from_inputs(contextualizer=contextualizer, raw_intent=raw_intent)
+        snap.has_thread_files = bool(has_thread_files)
         snap.active_goal = (active_goal or "").strip() or None
         snap.session_org_id = IdentityOrgSessionPolicy.session_org_id(session_org_id)
         snap.has_sed_session = bool(has_sed_session)
@@ -1199,7 +1280,7 @@ class ContinuityPolicy:
 
         formatted = cls._try_resolve_format(snap=snap, assistant_prior=assistant_prior, dialog=dialog)
         if formatted is not None:
-            return formatted
+            return cls._apply_general_task(snap, formatted)
 
         answered = cls._try_resolve_answer(
             snap=snap,
@@ -1209,14 +1290,53 @@ class ContinuityPolicy:
             user_text=user_text,
         )
         if answered is not None:
-            return answered
+            return cls._apply_general_task(snap, answered)
 
-        return cls._finalize_untrusted_prior(
-            snap=snap,
-            assistant_prior=assistant_prior,
-            dialog=dialog,
-            has_turn_attachments=has_turn_attachments,
-            user_text=user_text,
+        return cls._apply_general_task(
+            snap,
+            cls._finalize_untrusted_prior(
+                snap=snap,
+                assistant_prior=assistant_prior,
+                dialog=dialog,
+                has_turn_attachments=has_turn_attachments,
+                user_text=user_text,
+            ),
+        )
+
+    @staticmethod
+    def _apply_general_task(snap: _ResolveSnapshot, intent: EffectiveRoutingIntent) -> EffectiveRoutingIntent:
+        """Project an admitted general ask onto the neutral route (P7 step 3).
+
+        The label is already code-owned (``GeneralTaskPolicy``), but the axes assembled by
+        the recovery/format/living passes can still drag document work back in: a raised
+        ``grounding``, a storage fence, a source card, a tool claim. The general path is
+        «answered by its own payload», so those axes are rewired here in one place rather
+        than at every branch above. Two guards keep it fail-closed:
+
+        * a turn later bound to a concrete world (``thread_attachments``/``edms_corpus``) is
+          *not* projected — a source that got bound outranks the neutral label;
+        * a turn the recovery passes retyped as social/identity/clarify keeps its own route:
+          those answers are not «general task» answers.
+        """
+        if not snap.general_task:
+            return intent
+        if intent.task_kind not in {"general_request", "knowledge_request"}:
+            return intent
+        if intent.answer_source in {"thread_attachments", "edms_corpus"}:
+            return intent
+        reason = f"{(intent.grounding_reason or '').rstrip()}; general_task → grounding none".lstrip("; ")
+        return intent.model_copy(
+            update={
+                "task_kind": "general_request",
+                "requires_mcp": False,
+                "requires_user_choice": False,
+                "grounding": "none",
+                "grounding_reason": reason[:500],
+                "file_reference": FILE_REFERENCE_DEFAULT,
+                "attachment_scope": ATTACHMENT_SCOPE_DEFAULT,
+                "answer_source": "knowledge_corpus",
+                "clarify_answer_source": False,
+            }
         )
 
     @staticmethod
@@ -1291,6 +1411,7 @@ class ContinuityPolicy:
     ) -> None:
         """Resolve AnswerSource first; promote ``thread_file`` only for thread_attachments (W2)."""
         from palatium_ai.domain.policies.answer_source import AnswerSourceInputs, AnswerSourcePolicy
+        from palatium_ai.domain.policies.general_task import GeneralTaskInputs, GeneralTaskPolicy
 
         ask = (user_text or "").strip()
         prior_file_bound = (
@@ -1298,19 +1419,55 @@ class ContinuityPolicy:
             if snap.choice_slot_filled
             else ContinuityPolicy.prior_user_turn_was_file_bound(dialog)
         )
+        snap.prior_file_bound = prior_file_bound
+        # P7 step 3 (owner 2026-12-07): the neutral label is derived here, in code, from
+        # structural facts — never read off the prompt classifier's answer. A source signal
+        # demotes a model-emitted ``general_request``; no signal promotes a neutral ask.
+        general = GeneralTaskPolicy.resolve(
+            GeneralTaskInputs(
+                user_text=ask,
+                task_kind=str(snap.raw_task),
+                requires_mcp=bool(snap.requires_mcp),
+                grounding=str(snap.grounding),
+                capabilities=snap.caps,
+                attachment_scope=str(snap.attachment_scope),
+                file_reference=str(snap.file_reference),
+                thread_file_named=thread_file_named,
+                has_turn_attachments=has_turn_attachments,
+                has_thread_files=has_thread_files,
+                prior_user_file_bound=prior_file_bound,
+                refers_to_prior=bool(snap.refers_to_prior),
+            )
+        )
+        snap.general_task = general.admitted
+        if general.admitted:
+            snap.raw_task = "general_request"
+        elif str(snap.raw_task) == "general_request":
+            # Fail-closed veto: the model's label never outranks a code-owned source signal.
+            snap.raw_task = "knowledge_request"
+            snap.intent_reasoning = (f"{snap.intent_reasoning}; general_task veto ({general.reason}) → knowledge_request")[:2000]
         decision = AnswerSourcePolicy.resolve(
             AnswerSourceInputs(
                 user_text=ask,
                 has_turn_attachments=has_turn_attachments,
                 has_thread_files=has_thread_files,
                 thread_file_named=thread_file_named,
+                file_reference=str(snap.file_reference),
                 prior_user_file_bound=prior_file_bound,
+                refers_to_prior=bool(snap.refers_to_prior),
                 attachment_scope=str(snap.attachment_scope),
                 edms_capability_available=True,
                 task_kind=str(snap.raw_task),
+                general_task=general.admitted,
             )
         )
         snap.answer_source = decision.source
+        if general.reason == "edms_cue":
+            # P7 step 3 acceptance (live S30/S36): an ask naming a SED object is answerable
+            # only through tools. A classifier that said ``requires_mcp=false`` for «кто
+            # работает в отделе закупок?» / «найди приказ 51-ОД и вложения» used to strand
+            # the turn with zero calls once the general capture was removed.
+            snap.requires_mcp = True
         # Medium corpus vs local uploads → clarify *source*, never Select files (W4).
         if AnswerSourcePolicy.needs_source_clarify(decision, has_thread_files=has_thread_files):
             if not snap.choice_slot_filled:
@@ -1385,12 +1542,18 @@ class ContinuityPolicy:
             and not ContinuityPolicy._ask_is_phatic_only(ask)
             and not meta_not_file
         )
+        # P7-A2 (owner 2026-12-06): a thread file answers a *referential* follow-up or an
+        # ask that names the file — never a bare ``kind`` label. ``kind in {"answer",
+        # "format"}`` was how «сделай таблицей» / «продолжи» re-bound a contract the user
+        # had stopped talking about (H-e): a transform formats the prior answer, it does
+        # not re-read a file the ask did not mention.
+        explicit_file = FileReferencePolicy.ask_binds_thread_storage(ask)
         if (
             has_thread_files
             and not has_turn_attachments
             and snap.file_reference != "thread_file"
-            and (snap.refers_to_prior or snap.kind in {"answer", "format"})
-            and (FileReferencePolicy.ask_binds_thread_storage(ask) or elliptical_over_file)
+            and (snap.refers_to_prior or explicit_file)
+            and (explicit_file or elliptical_over_file)
         ):
             snap.file_reference = "thread_file"
             return
@@ -1398,7 +1561,14 @@ class ContinuityPolicy:
             return
         # Intent said the ask is *not* about uploads — never keep a storage re-read
         # from a bare LLM guess (paste-text analysis with prior dialog files, 055).
-        if snap.attachment_focus == "none":
+        # P7-A2 (owner 2026-12-06): the absent focus axis is ``none``, so a classifier
+        # that wrote ``thread_file`` on «сделай таблицей» must not outrank it. The file is
+        # kept only on a typed signal in the ask itself («перечитай файл», an elliptical
+        # deepen over a file-bound prior) — a model claim alone is not consent.
+        referential_over_file = bool(snap.refers_to_prior) and file_bound_prior
+        # Plural compare (``scope=all``) is a closed Intent plurality signal — it keeps
+        # the storage re-read even without the doc-role token («договоры»).
+        if snap.attachment_focus == "none" and snap.attachment_scope != "all" and not (explicit_file or referential_over_file):
             snap.file_reference = FILE_REFERENCE_DEFAULT
             return
         if snap.attachment_scope not in _EXPLICIT_FILE_SCOPES:
@@ -1417,7 +1587,6 @@ class ContinuityPolicy:
         if not FileReferencePolicy.ask_binds_thread_storage(user_text or ""):
             snap.file_reference = FILE_REFERENCE_DEFAULT
 
-    @staticmethod
     @staticmethod
     def _try_promote_compare_or_named(
         snap: _ResolveSnapshot,
@@ -1510,7 +1679,7 @@ class ContinuityPolicy:
             return
         if snap.file_reference == "thread_file":
             return
-        if (snap.transformation or "").strip() != "expand":
+        if snap.transformation.strip() != "expand":
             return
         ask = (user_text or "").strip()
         if not (0 < len(ask) < SUBSTANTIVE_USER_PAYLOAD_CHARS):
@@ -1614,6 +1783,7 @@ class ContinuityPolicy:
                 clarify_underspec_default=True,
                 has_prior_dialog=gate_prior,
                 has_attachment_context=has_turn_attachments,
+                has_thread_files=snap.has_thread_files,
                 user_text=gate_user,
                 session_org_id=snap.session_org_id,
                 has_sed_session=snap.has_sed_session,
@@ -1654,6 +1824,7 @@ class ContinuityPolicy:
             identity_ask_axis=snap.identity_ask_axis,
             has_prior_dialog=gate_prior,
             has_attachment_context=has_turn_attachments,
+            has_thread_files=snap.has_thread_files,
             user_text=gate_user,
             session_org_id=snap.session_org_id,
             has_sed_session=snap.has_sed_session,
@@ -1734,6 +1905,8 @@ class ContinuityPolicy:
             and not snap.refers_to_prior
             and not snap.choice_slot_filled
             and snap.file_reference != "thread_file"
+            # I8: a profile identity ask («как меня зовут?») is self-contained — binding it
+            # to prior demoted it to social and the answer lost the stored fact.
             and snap.raw_task != "identity_question"
             and user_text is not None
             and 0 < len(user_text.strip()) < SUBSTANTIVE_USER_PAYLOAD_CHARS
@@ -1807,7 +1980,7 @@ class ContinuityPolicy:
         Intent may already say ``expand`` while Contextualizer left ``new_topic`` —
         remount format so sticky does not ``clear_pending:new_topic``.
         """
-        already_expand = (snap.transformation or "").strip() == "expand"
+        already_expand = snap.transformation.strip() == "expand"
         has_prior_material = bool((assistant_prior or "").strip()) or (
             already_expand and snap.kind == "new_topic" and cls.prior_user_content(dialog) is not None
         )
@@ -1820,7 +1993,6 @@ class ContinuityPolicy:
         elliptical = (
             snap.raw_task in {"social_conversation", "knowledge_request", "response_formatting"}
             and snap.kind in {"answer", "format", "new_topic"}
-            and snap.raw_task != "identity_question"
             and user_text is not None
             and 0 < len(ask) < SUBSTANTIVE_USER_PAYLOAD_CHARS
             and has_prior_material
@@ -2045,6 +2217,7 @@ class ContinuityPolicy:
                 answer_source=snap.answer_source,
                 clarify_answer_source=snap.clarify_answer_source,
                 identity_ask_axis=snap.identity_ask_axis,
+                has_thread_files=snap.has_thread_files,
                 user_text=ask,
                 session_org_id=snap.session_org_id,
                 has_sed_session=snap.has_sed_session,
@@ -2075,6 +2248,7 @@ class ContinuityPolicy:
                 answer_source=snap.answer_source,
                 clarify_answer_source=snap.clarify_answer_source,
                 identity_ask_axis=snap.identity_ask_axis,
+                has_thread_files=snap.has_thread_files,
                 user_text=ask,
                 session_org_id=snap.session_org_id,
                 has_sed_session=snap.has_sed_session,
@@ -2100,6 +2274,7 @@ class ContinuityPolicy:
                 answer_source="memory_facts",
                 clarify_answer_source=False,
                 identity_ask_axis="none",
+                has_thread_files=snap.has_thread_files,
                 user_text=ask,
                 force_memory_overview=True,
                 session_org_id=snap.session_org_id,
@@ -2134,6 +2309,7 @@ class ContinuityPolicy:
             answer_source=snap.answer_source,
             clarify_answer_source=snap.clarify_answer_source,
             identity_ask_axis=snap.identity_ask_axis,
+            has_thread_files=snap.has_thread_files,
             user_text=ask,
             session_org_id=snap.session_org_id,
             has_sed_session=snap.has_sed_session,
@@ -2146,7 +2322,7 @@ class _LivingAxes:
     """Post-normalize living/identity/dialog-meta clamps for ContinuityPolicy._finalize."""
 
     task_kind: TaskKind
-    axis: IdentityAskAxisKind
+    axis: IdentityAskAxis
     grounding: GroundingMode
     grounding_reason: str
     requires_mcp: bool
@@ -2179,7 +2355,7 @@ class _ResolveSnapshot:
     file_reference: FileReferenceKind
     answer_source: AnswerSource
     clarify_answer_source: bool
-    identity_ask_axis: IdentityAskAxisKind
+    identity_ask_axis: IdentityAskAxis
     attachment_scope: AttachmentScope
     attachment_focus: AttachmentFocus
     intent_reasoning: str
@@ -2192,6 +2368,16 @@ class _ResolveSnapshot:
     active_goal: str | None = None
     #: When continue remounts over user_goal, use this as worker prior instead of assistant prose.
     goal_prior: str | None = None
+    #: The dialog (or storage) already holds at least one upload — the grounding gate
+    #: needs it to tell «a file merely sits in the thread» from «nothing could answer».
+    has_thread_files: bool = False
+    #: The user ask that produced the last assistant answer was file-bound — one of the
+    #: signals that can refuse a neutral label for a referential fragment.
+    prior_file_bound: bool = False
+    #: P7 step 3: ``GeneralTaskPolicy`` admitted this turn (code-derived label). The routing
+    #: projection below rewrites the axes to the general path — grounding none, no file
+    #: fence, no source card, no tool — whatever the classifier said.
+    general_task: bool = False
 
     @classmethod
     def from_inputs(

@@ -54,7 +54,14 @@ type RouteSpec = { key: string; method: string; pattern: RegExp };
  */
 const ROUTES: readonly RouteSpec[] = [
   { key: 'auth.dev-token', method: 'POST', pattern: /^\/auth\/dev-token$/ },
+  { key: 'auth.edms-exchange', method: 'POST', pattern: /^\/auth\/edms-exchange$/ },
   { key: 'sessions.turns', method: 'GET', pattern: /^\/sessions\/[^/]+\/turns$/ },
+  // History rail / project picker / skills catalog are part of the shell: the widget
+  // reads them on mount, so the closed contract lists them (a call without a row here
+  // is still a test failure, by design).
+  { key: 'sessions.list', method: 'GET', pattern: /^\/sessions\/$/ },
+  { key: 'projects.list', method: 'GET', pattern: /^\/projects\/$/ },
+  { key: 'skills.list', method: 'GET', pattern: /^\/skills\/$/ },
   // SSE-путь — тот, куда ходит виджет. JSON-двойник оставлен как контракт
   // fallback'а: клиент уходит в него только на 404/405 от стрима.
   { key: 'intents.process.stream', method: 'POST', pattern: /^\/intents\/process\/stream$/ },
@@ -65,12 +72,21 @@ const ROUTES: readonly RouteSpec[] = [
   { key: 'memory.save', method: 'POST', pattern: /^\/memory\/save$/ },
   { key: 'memory.forget', method: 'POST', pattern: /^\/memory\/forget$/ },
   { key: 'memory.extract', method: 'POST', pattern: /^\/memory\/extract$/ },
+  { key: 'memory.clear', method: 'DELETE', pattern: /^\/memory\/clear$/ },
   { key: 'attachments.init', method: 'POST', pattern: /^\/attachments\/init$/ },
   { key: 'attachments.connectors', method: 'GET', pattern: /^\/attachments\/connectors$/ },
+  // Thread file list — server-authoritative rail source (ADR-0040). Registered before
+  // the `{id}` patterns so `/attachments` is never read as an id.
+  { key: 'attachments.list', method: 'GET', pattern: /^\/attachments$/ },
   { key: 'attachments.content', method: 'PUT', pattern: /^\/attachments\/[^/]+\/content$/ },
+  // Server projection of a DOCX/XLSX/CSV/MD/TXT into answer blocks (rail preview).
+  { key: 'attachments.preview', method: 'GET', pattern: /^\/attachments\/[^/]+\/preview$/ },
   { key: 'attachments.complete', method: 'POST', pattern: /^\/attachments\/[^/]+\/complete$/ },
   { key: 'attachments.delete', method: 'DELETE', pattern: /^\/attachments\/[^/]+$/ },
   { key: 'feedback', method: 'POST', pattern: /^\/feedback$/ },
+  // Лента читает уже поставленные оценки треда, чтобы восстановить состояние
+  // пальцев после перезагрузки: GET — часть того же эндпоинта.
+  { key: 'feedback.read', method: 'GET', pattern: /^\/feedback$/ },
   { key: 'documents.pdf', method: 'POST', pattern: /^\/documents\/export\/pdf$/ },
 ];
 

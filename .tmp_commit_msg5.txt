@@ -1,0 +1,13 @@
+chore(integration): take the P3b-aligned wiring/i18n unit tests
+
+Two unit tests were stale against the P3b register default in the same way the
+contract tests were: the base worktree already carries their updated versions
+(uncommitted), so the candidate copied those two files verbatim:
+
+- test_formatter_turn_context_wiring.py (register reaches writer only when known)
+- test_i18n_catalog_parity.py (Fluent default variant is formal)
+
+Deliberately NOT taken (they assume code outside this candidate):
+- test_phatic_state.py / test_agent_n_live_harness.py / test_edms_exchange_i1.py:
+  the base versions assert P4 social retirement and the untracked
+  mcp_servers/edms adapter pins, neither of which this candidate contains.

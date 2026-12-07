@@ -259,7 +259,11 @@ async def test_graph_social_skips_researcher_and_composes_with_the_formatter() -
 async def test_process_returns_formatter_result() -> None:
     harness, intent_agent = _intent_stack(
         FakeLLMPort(
-            '{"task_kind": "knowledge_request", "requires_mcp": false, "candidate_capabilities": ["summarize"], "confidence": 0.94, "reasoning": "Answer request"}',
+            # ``comparison_table`` keeps the Formatter the writer (ADR-0014): a neutral
+            # knowledge question is otherwise rendered by the worker, so this test would
+            # stop exercising the Formatter document at all.
+            '{"task_kind": "knowledge_request", "requires_mcp": false, "candidate_capabilities": ["summarize"], '
+            '"response_shape": "comparison_table", "confidence": 0.94, "reasoning": "Answer request"}',
         )
     )
     service = _intent_service(

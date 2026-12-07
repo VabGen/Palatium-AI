@@ -1,0 +1,48 @@
+{
+  "case_id": "ch_ordinal_anaphora",
+  "hold_class": "ordinal_anaphora",
+  "note": "«второй вариант» must see the enumerated list from prior assistant turn.",
+  "turns": [
+    {
+      "role": "user",
+      "content": "предложи три названия для отчёта"
+    },
+    {
+      "role": "assistant",
+      "content": "1) Итоги квартала 2) Сводка за период 3) Квартальный обзор"
+    },
+    {
+      "role": "user",
+      "content": "первое слишком сухое"
+    },
+    {
+      "role": "assistant",
+      "content": "Тогда «Квартал в цифрах» вместо первого."
+    },
+    {
+      "role": "user",
+      "content": "а второй вариант?"
+    }
+  ],
+  "check_turn_index": 4,
+  "writer": {
+    "task_kind": "social_conversation",
+    "refers_to_prior": true,
+    "user_text": "а второй вариант?"
+  },
+  "expected": {
+    "min_assistant_messages": 1,
+    "must_retain": [
+      "Сводка за период"
+    ],
+    "must_absent": []
+  },
+  "ideal": {
+    "min_assistant_messages": 2,
+    "must_retain": [
+      "Сводка за период",
+      "Квартал в цифрах"
+    ],
+    "must_absent": []
+  }
+}

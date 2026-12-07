@@ -1,0 +1,41 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "suite": "test",
+  "arm": "pipeline",
+  "case_id": "H37",
+  "run_index": 1,
+  "attachment_chars": 0,
+  "parse_gaps": [],
+  "preferred_name_after": "Артём",
+  "turns": [
+    {
+      "role": "user",
+      "text": "назови моё полное имя",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "Вас зовут Артём.",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "Вас зовут Артём.",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "missing_required_field:Соколов,Викторович"
+  ],
+  "harness_error": null,
+  "token_total": 7686,
+  "llm_calls": 1,
+  "tokens_by_turn": [
+    {
+      "turn": 1,
+      "token_total": 7686,
+      "llm_calls": 1
+    }
+  ]
+}

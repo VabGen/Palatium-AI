@@ -265,6 +265,26 @@ def _formatter_from_code_execute_payload(
     )
 
 
+def code_execute_result_document(
+    *,
+    task_id: str,
+    payload: dict[str, object],
+    locale: str,
+    prose_hint: str = "",
+) -> FormatterTaskResult | None:
+    """Public entry for the Run-click path (ADR 0045): one renderer, both approvers.
+
+    The card approve and the Run click must produce the same answer body, so this
+    delegates to the mapping the resume path already uses instead of a second copy.
+    """
+    return _formatter_from_code_execute_payload(
+        task_id=task_id,
+        payload=payload,
+        locale=locale,
+        prose_hint=prose_hint,
+    )
+
+
 class HitlPendingMutationUnavailableError(RuntimeError):
     """An approved off-graph mutation has no configured service to execute it.
 

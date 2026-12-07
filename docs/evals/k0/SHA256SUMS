@@ -1,0 +1,6 @@
+# K0 skill-selection request set — frozen hashes (CRLF normalised to LF before hashing).
+# dev=60 items, test=55 items, total=115.
+# Regenerate ONLY with a documented reason: changing an expectation after seeing a result
+# is the overfitting this freeze exists to prevent.
+0c468c620f40490210a8d6df1fa5de9181d119863c4fbd83ce4fadb92a3f5d41  docs/evals/k0/requests_dev.json
+96a727da927201fd9340aa8a0459e83c74b5103c0d1549ad89db996ad7ac608a  docs/evals/k0/requests_test.json

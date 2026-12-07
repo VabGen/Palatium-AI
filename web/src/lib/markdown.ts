@@ -82,6 +82,45 @@ export function closeDanglingMarkdown(text: string): string {
   return result;
 }
 
+/**
+ * LLM table/kv cells often leak CommonMark-illegal bold:
+ * ``**Скан 1`` (unclosed) or ``** Вводит…`` (space after opener).
+ * CommonMark then paints the markers literally — BlockRenderer must not.
+ *
+ * Trim whitespace glued to ``**`` delimiters, then close an odd trailing pair.
+ * Idempotent on already-valid ``**bold**``.
+ */
+export function normalizeInlineMarkdown(text: string): string {
+  if (!text || !text.includes('*')) return text;
+  return closeDanglingMarkdown(trimSpacedBoldDelimiters(text));
+}
+
+/** Walk ``**`` pairs: drop spaces after an opener and before a closer. */
+function trimSpacedBoldDelimiters(text: string): string {
+  let result = '';
+  let i = 0;
+  let open = false;
+  while (i < text.length) {
+    if (text.startsWith('**', i) && text[i - 1] !== '\\') {
+      if (!open) {
+        result += '**';
+        i += 2;
+        while (i < text.length && /\s/u.test(text[i]!)) i += 1;
+        open = true;
+      } else {
+        result = result.replace(/\s+$/u, '');
+        result += '**';
+        i += 2;
+        open = false;
+      }
+      continue;
+    }
+    result += text[i];
+    i += 1;
+  }
+  return result;
+}
+
 /** Coerce a raw icon name to a known IconToken, or null. */
 export function coerceIconToken(raw: string | null | undefined): IconToken | null {
   if (!raw) return null;
@@ -145,5 +184,7 @@ export function sanitizeStreamMarkdown(markdown: string): string {
     .replace(EMOJI_RUN, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  // Preview may contain fences — only close dangling markers here. Spaced-bold
+  // repair belongs to InlineMarkdown (typed cell/kv fields, no fences).
   return closeDanglingMarkdown(repairIconAttrRemnants(iconTokensToMarkdownImages(cleaned)));
 }

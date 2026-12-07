@@ -1,0 +1,18 @@
+chore(integration): align P3b contract tests, restore profile write glue
+
+Contract suite (710) is green again:
+- five contract tests updated to the P3b behaviour they were written against
+  (unset → formal block). Their counterparts live uncommitted in the base
+  worktree; the committed branch only carried the new unit test, so base tests
+  asserted the opposite. test_fast_path keeps the baseline case except the
+  slot-read assertion, which now counts every PROFILE_SLOTS key (P2a).
+- memory_write_service.put_profile_slot(trust=…) restored: sed_profile_seed
+  (P2a) calls it, the commit did not include the signature.
+- domain/mcp/agent_n_eval.py: current base version, so the restored
+  edms_eval_cases import is used under TYPE_CHECKING (ruff F401/F811 gone;
+  only the pre-existing C901 remains, same as the base worktree).
+
+Still red and out of reach without merging uncommitted base code (documented
+in the report): 4 identity/slot unit tests need the newer identity layer in
+nodes.py, env-template parity needs env/*.example updates (not touched – safety
+rule), prompt pins are stale in the base tree as well.

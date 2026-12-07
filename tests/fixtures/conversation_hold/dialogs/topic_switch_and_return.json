@@ -1,0 +1,57 @@
+{
+  "case_id": "ch_topic_switch_and_return",
+  "hold_class": "topic_switch_and_return",
+  "note": "Leave topic A for B, then return; writer must still see A's binding fact.",
+  "turns": [
+    {
+      "role": "user",
+      "content": "по договору №77 штраф — 2%"
+    },
+    {
+      "role": "assistant",
+      "content": "Зафиксировал: договор №77, штраф 2%."
+    },
+    {
+      "role": "user",
+      "content": "какая погода в Минске?"
+    },
+    {
+      "role": "assistant",
+      "content": "Я не вижу живую погоду; скажи, если нужен другой источник."
+    },
+    {
+      "role": "user",
+      "content": "ок, неважно"
+    },
+    {
+      "role": "assistant",
+      "content": "Хорошо."
+    },
+    {
+      "role": "user",
+      "content": "вернёмся: какой штраф по тому договору?"
+    }
+  ],
+  "check_turn_index": 6,
+  "writer": {
+    "task_kind": "social_conversation",
+    "refers_to_prior": true,
+    "user_text": "вернёмся: какой штраф по тому договору?"
+  },
+  "expected": {
+    "min_assistant_messages": 1,
+    "must_retain": [
+      "№77",
+      "2%"
+    ],
+    "must_absent": []
+  },
+  "ideal": {
+    "min_assistant_messages": 2,
+    "must_retain": [
+      "договор №77",
+      "штраф 2%"
+    ],
+    "must_absent": []
+  }
+}

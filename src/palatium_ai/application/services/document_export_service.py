@@ -19,9 +19,11 @@ class DocumentExportService:
         self,
         exporter: ContentDocumentExporterPort,
         docx_exporter: ContentDocumentExporterPort | None = None,
+        xlsx_exporter: ContentDocumentExporterPort | None = None,
     ) -> None:
         self._exporter = exporter
         self._docx_exporter = docx_exporter
+        self._xlsx_exporter = xlsx_exporter
 
     def export_pdf(self, document: ContentDocument) -> bytes:
         """Serialize a typed document to PDF bytes."""
@@ -36,3 +38,13 @@ class DocumentExportService:
         if self._docx_exporter is None:
             raise ExportFormatUnavailableError("docx export is not configured")
         return self._docx_exporter.export(document)
+
+    def export_xlsx(self, document: ContentDocument) -> bytes:
+        """Serialize the *same* typed document to XLSX bytes (ADR-0041).
+
+        No exporter means 503 for the caller: a ``.xlsx`` download filled with
+        another format's bytes would be a corrupt artifact, not a degradation.
+        """
+        if self._xlsx_exporter is None:
+            raise ExportFormatUnavailableError("xlsx export is not configured")
+        return self._xlsx_exporter.export(document)

@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.agents.evidence import FindingKind, WorkerResult
+from palatium_ai.domain.agents.evidence import QUOTE_MAX_CHARS, FindingKind, WorkerResult
 from palatium_ai.domain.memory import DialogTurnWindow
 
 from .context_packet import ContextPacket
@@ -80,6 +80,15 @@ class ResearcherInput(BaseModel):
     #: the ExpandAnswerPolicy gate prefer this over ``context_packet.user_text`` so a
     #: ballooned rewrite cannot drop the topic token («неустойку») — I23 / ADR 0028.
     raw_user_text: str = Field(default="", max_length=8_000)
+    #: Dialog locale (sticky thread locale), never the prose of the previous assistant
+    #: answer: expand copy follows the person's language, not the language of the answer
+    #: it is expanding (P7-D). Empty means "not supplied" and resolves from the ask alone.
+    response_locale: str = Field(default="", max_length=35)
+    #: The turn's resolved source decision (P7-A4), supplied by orchestration from the
+    #: routing intent — the same value the writer and the refusal gate read. Empty means
+    #: "not supplied" (a replay or a unit fixture): the fast path then trusts the fence it
+    #: was handed, because a source decision invented here would be a second axis.
+    answer_source: str = Field(default="", max_length=32)
 
 
 class ResearcherFinding(BaseModel):
@@ -98,7 +107,7 @@ class ResearcherFinding(BaseModel):
     claim: str = Field(min_length=1, max_length=500)
     #: Copied text, not a paraphrase. ``min_length=8`` matches ``Evidence.quote``: short norms
     #: are legitimate, and uniqueness in the source (not length) is the real defence.
-    quote: str = Field(min_length=8, max_length=2000)
+    quote: str = Field(min_length=8, max_length=QUOTE_MAX_CHARS)
     #: Closed set; salvage parsers default unknown/absent labels to ``fact``.
     kind: FindingKind = "fact"
 

@@ -1,0 +1,19 @@
+fix(integration): close the mypy gap the merged branches left behind
+
+mypy --strict went 1 -> 11 errors because three merged branches import code
+that only ever existed uncommitted in the owner worktree:
+
+- src/palatium_ai/domain/mcp/edms_lexicon.py (769 lines, closed RU/EN lexicon)
+  imported by identity_ask.admits_memory_lookup.
+- src/palatium_ai/domain/code_execute/*.py (domain contracts only — types,
+  payload, ports, staging, hashing, isolation) imported by the ADR 0033
+  `record_code_execute_outcome` metric enum.
+- identity_ask: `IdentityAskAxis` was narrower than `ProfileSlot`, so
+  normalize/axis_for_slot could not return name-part slots. The alias now
+  matches the docstring (one ProfileSlot or none); no runtime change.
+- expand_answer: reuse of `selected` (tuple) as a str; renamed to ranked_slice.
+- cassette_llm: narrow the cassette `usage` dict before `.get` calls.
+
+Left untouched: the pre-existing graphiti_adapter unreachable error (present
+on 4c6a545 too) and the application-level sandbox services, which stay on the
+owner worktree.

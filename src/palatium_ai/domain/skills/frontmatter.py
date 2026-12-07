@@ -10,6 +10,7 @@ from typing import NamedTuple, cast
 
 import yaml
 
+from palatium_ai.domain.skills.types import SKILL_CATEGORIES, SkillCategory
 from palatium_ai.domain.types.axes import ResponseShape
 
 _FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.DOTALL)
@@ -29,6 +30,8 @@ class ParsedSkillFrontmatter(NamedTuple):
     #: Answer shapes this skill applies to. Empty = no axis claim (selection falls back
     #: to description overlap). Declared by the skill, never guessed by the pipeline.
     shapes: tuple[ResponseShape, ...] = ()
+    #: Declared area (``category`` or ``metadata.category``); ``None`` = no claim.
+    category: SkillCategory | None = None
 
 
 def parse_skill_frontmatter(raw: str) -> ParsedSkillFrontmatter:
@@ -66,6 +69,7 @@ def parse_skill_frontmatter(raw: str) -> ParsedSkillFrontmatter:
         version=version,
         body=body.strip(),
         shapes=shapes,
+        category=_parse_category(meta),
     )
 
 
@@ -97,6 +101,30 @@ def _parse_shapes(raw: object) -> tuple[ResponseShape, ...]:
         if shape not in out:
             out.append(shape)
     return tuple(out)
+
+
+def _parse_category(meta: dict[str, object]) -> SkillCategory | None:
+    """``category: analysis`` (or ``metadata.category``) → closed-vocabulary value.
+
+    Agent Skills allows arbitrary ``metadata``, so the area travels with the skill instead
+    of an out-of-band table in the UI. An unknown value is a fail-closed error for the same
+    reason as ``shapes``: a typo would silently drop the skill into "no area" and no test
+    would notice.
+    """
+    raw: object = meta.get("category")
+    if raw is None:
+        nested = meta.get("metadata")
+        if isinstance(nested, dict):
+            raw = cast("dict[str, object]", nested).get("category")
+    if raw is None:
+        return None
+    value = str(raw).strip().lower()
+    if not value:
+        return None
+    if value not in SKILL_CATEGORIES:
+        msg = f"SKILL.md frontmatter.category: unknown category {value!r}"
+        raise ValueError(msg)
+    return value
 
 
 def is_safe_skill_name(name: str) -> bool:

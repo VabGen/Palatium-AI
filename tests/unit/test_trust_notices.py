@@ -88,7 +88,10 @@ def test_a_callout_inside_the_body_is_not_mistaken_for_the_notice() -> None:
 
     marked = TrustNotices.apply(document, unverified=False)
 
-    assert marked == document
+    # The user's own callout is content, not our notice: no block is stripped. The legacy
+    # boolean call still stamps ``verified`` on a document that had no measurement, which
+    # is why only the blocks are compared here (production passes the typed state).
+    assert marked.blocks == document.blocks
 
 
 def test_an_unknown_locale_records_the_measurement_without_borrowing_another_script() -> None:
@@ -161,7 +164,7 @@ def test_a_minimal_verbosity_budget_cannot_strip_the_notice() -> None:
 
 def test_trust_state_types_are_the_only_values_the_meta_accepts() -> None:
     """A typo cannot silently persist an unknown trust state into a stored document."""
-    assert set(ProvenanceState.__args__) == {"verified", "unverified"}  # type: ignore[attr-defined]
+    assert set(ProvenanceState.__args__) == {"verified", "unverified", "not_applicable"}  # type: ignore[attr-defined]
     assert set(AssumptionState.__args__) == {"none", "assumed"}  # type: ignore[attr-defined]
 
 
@@ -298,7 +301,7 @@ def test_a_policy_refusal_is_not_double_labelled() -> None:
 
     task_input = build_formatter_input(snapshot, state)  # type: ignore[arg-type]
 
-    assert task_input.provenance == "verified"
+    assert task_input.provenance == "not_applicable"
     assert task_input.policy_refusal is True
 
 

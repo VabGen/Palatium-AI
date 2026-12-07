@@ -1,0 +1,435 @@
+FILE: src/palatium_ai/application/agents/evals/prompt_revisions.py
+@@ -72,44 +72,44 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
+     PromptRevision(
+         prompt_id="formatter.shape_rules",
+         relative_path="application/agents/formatter/shape_rules.py",
+-        sha256="7d37463192069b139c473a40c6db9aea3c161b4cc50971c0c7e8f079002df5ca",
++        sha256="5eaf912f8bc1581b0a7634c48089aae1e3d16c3a98286f2677024f84e29a275a",
+         changed_on="2026-11-25",
+         adr_or_eval="MASTER_PLAN §3.4 (T3/D2–D3) + tests/unit/test_formatter_shape_rules.py",
+     ),
+     PromptRevision(
+         prompt_id="memory_keeper.system",
+         relative_path="application/agents/memory_keeper/prompts.py",
+-        sha256="1179dc328d3342d2b3562fe65028684a02068c03f2a2828c0ecba86aca44eab0",
+-        changed_on="2026-11-25",
++        sha256="2845fc8fdb46ffaaf2757dce3654abede2f110b1063754e6b988e032d7a12e03",
++        changed_on="2026-12-04",
+         adr_or_eval="ADR-0019 + tests/unit/test_memory_keeper_evidence.py",
+     ),
+     PromptRevision(
+         prompt_id="contextualizer.system",
+         relative_path="application/agents/context_enricher/continuation/prompts.py",
+-        sha256="531f789c2d04b4ee911935678bdd3b6348a937160042ab82adbdfeb57740045a",
+-        changed_on="2026-12-01",
++        sha256="fded389318d6052878f5a5a86738e9ab78d804d82250410bc5a693e17a5c769f",
++        changed_on="2026-12-04",
+         adr_or_eval="golden_manifest:context_enricher + tests/unit/test_prompt_audit_closures.py",
+     ),
+     PromptRevision(
+         prompt_id="critic.system",
+         relative_path="application/agents/critic/prompts.py",
+-        sha256="0480e901858cbc05abc878cef36a573320307ea2826a694150a1e857da9a5571",
+-        changed_on="2026-11-25",
++        sha256="5b1ee19a56b875e9a43f7c7554505f2e4b0bf72113a307d891b05f3f30a566ec",
++        changed_on="2026-12-04",
+         adr_or_eval="ADR-0010 verify_prompts_sha256 + tests/eval/test_w78_observability_contracts.py",
+     ),
+     PromptRevision(
+         prompt_id="researcher.system",
+         relative_path="application/agents/researcher/prompts.py",
+-        sha256="0527cf572fed82665e93404291f2003b5544dd797f13d4011dcbc16cf59c1f8e",
+-        changed_on="2026-12-02",
++        sha256="07838d7ed4caaa2436a6e83d54c657deb866f1ea1effbd04ccc3e2d8366a424d",
++        changed_on="2026-12-04",
+         adr_or_eval="golden_manifest:researcher + tests/unit/test_document_synthesis_policy.py",
+     ),
+     PromptRevision(
+         prompt_id="intent_classifier.system",
+         relative_path="application/agents/intent_classifier/prompts.py",
+-        sha256="e44ee9fa3a6e38ad602c3d18c53d2a00cedf5968eb64e538a4f5ba8bf93eac43",
+-        changed_on="2026-12-02",
+-        adr_or_eval="golden_manifest:intent_classifier + tests/unit/test_intent_file_reference_bridge.py",
++        sha256="7cdf993f7a89ab873990e4325abe8f0cff265693c66ae56d2ce1e89dc23c6e97",
++        changed_on="2026-12-07",
++        adr_or_eval="P7 step 3 general_request + golden_manifest:intent_classifier + tests/unit/test_p7_step3_general_task.py",
+     ),
+     PromptRevision(
+         prompt_id="option_synthesizer.system",
+FILE: src/palatium_ai/application/agents/formatter/lead.py
+@@ -49,6 +49,11 @@ def lead_key(
+     """
+     if task_kind in _SILENT_KINDS:
+         return None
++    if task_kind == "general_request":
++        # P7 step 3: the neutral answer is composed from the ask itself. There is no
++        # document to narrate («разбираюсь с материалами» would be a false statement) and
++        # no search to announce, so the writer's own first sentence is the lead.
++        return None
+     if response_shape == "comparison_table":
+         return "lead_comparison"
+     if response_shape == "plan":
+FILE: src/palatium_ai/application/agents/intent_classifier/agent.py
+@@ -65,6 +65,13 @@ class IntentClassifierAgent(BaseAgent):
+             return False
+         if body.task_kind in {"social_conversation", "identity_question"} and body.grounding == "required":
+             return False
++        # P7 step 3: the neutral kind means "no source"; the parser already coerces that
++        # axis, so a surviving MCP claim can only route a neutral ask into a tool it never
++        # asked for. A declared ``grounding=required`` is *not* a contradiction: it is the
++        # classifier's own "this needs a document", and Continuity demotes the label to
++        # ``knowledge_request`` when a source gesture exists.
++        if body.task_kind == "general_request" and body.requires_mcp:
++            return False
+         if body.memory_mutation != "none" and not body.memory_text.strip():
+             return False
+         return not (body.residual_ask and body.memory_mutation == "none")
+FILE: src/palatium_ai/application/agents/intent_classifier/parsing.py
+@@ -44,6 +44,10 @@ _VALID_TASK_KINDS: frozenset[str] = frozenset(
+         "social_conversation",
+         "identity_question",
+         "clarification_needed",
++        # P7 step 3 (owner 2026-12-07): neutral kind. A checkpoint written before this
++        # label existed still parses — an unknown value takes the default answer path
++        # (``knowledge_request``), so old turns replay with the old routing.
++        "general_request",
+     },
+ )
+ 
+@@ -71,6 +75,13 @@ def parse_classifier_output(raw_content: str, *, has_thread_files: bool = False)
+         # Neither axis is meaningful on a turn that answers from persona/profile: a
+         # mislabeled MCP ask would route a stored fact through a tool (055).
+         requires_mcp = False
++    if task_kind == "general_request":
++        # P7 step 3: the neutral kind answers from its own text and model knowledge. Code
++        # drafts still reach the sandbox through ``code_sandbox`` (HITL-gated) — that is a
++        # strategy, not an external MCP system — so an MCP claim here can only route a
++        # neutral ask into a tool it never asked for. Code owns the invariant; the prompt
++        # already asks for false.
++        requires_mcp = False
+     raw_capabilities = payload.get("candidate_capabilities", [])
+     capabilities: tuple[str, ...] = (
+         tuple(str(item) for item in raw_capabilities if str(item)) if isinstance(raw_capabilities, list) else ()
+@@ -223,6 +234,13 @@ def _coerce_grounding(
+         # The answer is a stored fact: retrieval cannot improve it, and a "required"
+         # label would fail I2 closed on a turn that never reads a document.
+         return "none"
++    if task_kind == "general_request" and (not isinstance(value, str) or value.strip() not in {"required", "optional", "none"}):
++        # P7 step 3: the neutral kind is *defined* by needing no source, so a missing or
++        # unreadable label defaults to ``none``. A *declared* ``required`` is preserved:
++        # that is the classifier saying "this needs a document", and the turn is then
++        # demoted to ``knowledge_request`` by Continuity when a source gesture exists —
++        # dropping the label here would turn a mislabelled N10 into a free-form answer.
++        return "none"
+     mode = GroundingPolicy.coerce_mode(value)
+     if isinstance(value, str) and value.strip() in {"required", "optional", "none"}:
+         return mode
+FILE: src/palatium_ai/application/agents/intent_classifier/prompts.py
+@@ -20,6 +20,14 @@ Classify into exactly one task kind:
+   use knowledge_request (no MCP) or tool_execution (needs MCP/tool). A safety net may
+   still collapse a mistaken multi_step label, but never emit it intentionally.
+ - tool_execution: direct execution against a tool or MCP server
++- general_request: a self-contained ask whose answer is produced from the message itself
++  and model knowledge — write, repair or explain code; run a calculation; define or
++  explain a concept; draft a letter or text; build an interactive example; translate the
++  turn's own text. It needs NO source: grounding="none", requires_mcp=false,
++  file_reference="none", attachment_focus="none", attachment_scope="auto". Use this kind
++  only when the ask does not point at a source (no uploaded file in this turn, no file /
++  document / number mention, no «only from the source» request, no follow-up fragment
++  that leans on a file answer) — otherwise use knowledge_request / tool_execution.
+ - response_formatting: primarily transform/format already produced data
+ - social_conversation: a spoken turn with no external work in it — greetings, thanks,
+   farewell, empty acknowledgment, an elliptical continuation of an ongoing spoken
+@@ -344,6 +352,16 @@ Examples (input → output axes; reasoning omitted):
+ - {"text":"что лучше: облако или коробка?","has_prior_dialog":false} →
+   knowledge_request, grounding="optional", response_shape="auto"
+   (open evaluation, not a specified side-by-side)
++- {"text":"разбери мой код и подскажи, где ошибка","has_prior_dialog":true,
++  "has_thread_files":true} → general_request, grounding="none", requires_mcp=false,
++  file_reference="none", attachment_focus="none", candidate_capabilities=["code"]
++  (the code is in the message; the thread file is not the subject — no source needed)
++- {"text":"покажи интерактивный пример с вкладками","has_prior_dialog":true,
++  "has_thread_files":true} → general_request, grounding="none", requires_mcp=false,
++  candidate_capabilities=["code"], attachment_focus="none"
++- {"text":"какие условия в договоре?","has_prior_dialog":true,"has_thread_files":true} →
++  knowledge_request, grounding="required", file_reference="thread_file"
++  (a document question — never general_request even when the wording is short)
+ - {"text":"составь план внедрения по шагам","has_prior_dialog":false} →
+   knowledge_request, grounding="optional", response_shape="plan"
+ - {"text":"проанализируй договор: разделы, риски, рекомендации","has_prior_dialog":false} →
+@@ -404,7 +422,7 @@ Examples (input → output axes; reasoning omitted):
+   knowledge_request, requires_mcp=true, memory_mutation="none"
+ 
+ Respond ONLY with valid JSON:
+-{"task_kind":"capability_discovery|knowledge_request|tool_execution|response_formatting|social_conversation|identity_question|clarification_needed",
++{"task_kind":"capability_discovery|knowledge_request|general_request|tool_execution|response_formatting|social_conversation|identity_question|clarification_needed",
+ "requires_mcp":false,"requires_user_choice":false,
+ "underspecification_kind":"none|discrete_choice|open_text","candidate_capabilities":["..."],
+ "grounding":"required|optional|none","grounding_reason":"<brief>",
+FILE: src/palatium_ai/application/agents/supervisor/routing.py
+@@ -20,6 +20,7 @@ _DEFAULT_PLANS: dict[TaskKind, str] = {
+     "social_conversation": "Кратко ответить на phatic/social реплику без tools и retrieval.",
+     "identity_question": "Ответить о пользователе из его профиля детерминированно, без LLM.",
+     "clarification_needed": "Сформировать уточняющий вопрос до дальнейшего исполнения.",
++    "general_request": "Ответить по тексту запроса и общим знаниям: код, расчёт, объяснение, черновик — без источника.",
+ }
+ 
+ FALLBACK_PLAN = "Исполнить запрос по общему сценарию researcher → formatter."
+@@ -29,6 +30,9 @@ ROUTE_MATRIX: dict[str, tuple[WorkerRoute, str]] = {
+     "response_formatting": ("formatter", "formatter"),
+     "clarification_needed": ("clarification", "formatter"),
+     "multi_step_workflow": ("researcher", "researcher"),
++    # P7 step 3: neutral asks are worker turns; the planner names the worker from the
++    # capability hints (code → coder, analysis → analyst, otherwise researcher).
++    "general_request": ("researcher", "researcher"),
+ }
+ 
+ 
+FILE: src/palatium_ai/application/orchestration/policy.yaml
+@@ -142,6 +142,25 @@ intents:
+     latency_budget_ms: 30000
+     budget_exhausted_writer: honest_exit
+     max_tool_hops: 4
++  general_request:
++    # P7 step 3 (owner 2026-12-07): the neutral ask — code, a calculation, an explanation,
++    # a draft, an interactive example — is answered from its own text and model knowledge.
++    # No retrieval, no document floor (``grounding_overlay`` does not list this intent), so
++    # an empty corpus can never turn it into «нужен источник». The planner still upgrades
++    # the strategy from capability hints: code → ``code_sandbox`` (coder), analysis →
++    # ``data_analysis`` (analyst); everything else stays ``reason_only`` (researcher).
++    strategy: reason_only
++    grounding: none
++    writer: worker
++    tier: frontier
++    # classifier + worker + critic + writer (the pass path), and one Critic revision adds
++    # worker + critic again: 4 + 2 × budgets.max_revisions. Sized to cover the revision on
++    # purpose — exhausting into ``honest_exit`` would answer a neutral ask with a template
++    # refusal, which is the exact defect this row exists to remove.
++    max_llm_calls: 8
++    latency_budget_ms: 30000
++    budget_exhausted_writer: honest_exit
++    max_tool_hops: 1
+   tool_execution:
+     strategy: direct_tool_call
+     grounding: optional
+FILE: src/palatium_ai/domain/hitl/interaction_policy.py
+@@ -74,7 +74,9 @@ class HitlInteractionPolicy:
+     #: promoting it to a required card swallowed the answer the user asked for
+     #: (live UI: «Что ты умеешь?» became "choose one of 5 capabilities").
+     _INFORMATIONAL_TASK_KINDS: frozenset[str] = frozenset(
+-        {"capability_discovery", "social_conversation", "identity_question"},
++        # P7 step 3: a neutral ask («напиши демо», «объясни», «посчитай») is informational by
++        # definition — a required card on it swallows the answer the user asked for.
++        {"capability_discovery", "social_conversation", "identity_question", "general_request"},
+     )
+     #: Explicit ``response_shape`` whose structure *is* the answer body (W10 p1_list).
+     #: A catalogue ListBlock must not be rewritten into exclusive HITL options —
+FILE: src/palatium_ai/domain/policies/continuity.py
+@@ -1199,7 +1280,7 @@ class ContinuityPolicy:
+ 
+         formatted = cls._try_resolve_format(snap=snap, assistant_prior=assistant_prior, dialog=dialog)
+         if formatted is not None:
+-            return formatted
++            return cls._project_general_task(formatted, snap=snap)
+ 
+         answered = cls._try_resolve_answer(
+             snap=snap,
+@@ -1209,16 +1290,50 @@ class ContinuityPolicy:
+             user_text=user_text,
+         )
+         if answered is not None:
+-            return answered
++            return cls._project_general_task(answered, snap=snap)
+ 
+-        return cls._finalize_untrusted_prior(
++        return cls._project_general_task(
++            cls._finalize_untrusted_prior(
++                snap=snap,
++                assistant_prior=assistant_prior,
++                dialog=dialog,
++                has_turn_attachments=has_turn_attachments,
++                user_text=user_text,
++            ),
+             snap=snap,
+-            assistant_prior=assistant_prior,
+-            dialog=dialog,
+-            has_turn_attachments=has_turn_attachments,
+-            user_text=user_text,
+         )
+ 
++    @staticmethod
++    def _project_general_task(intent: EffectiveRoutingIntent, *, snap: _ResolveSnapshot) -> EffectiveRoutingIntent:
++        """Clear every source axis of an admitted neutral turn (P7 step 3, owner 2026-12-07).
++
++        The admitted ask is answered from its own text and model knowledge, so the intent
++        carries no world, no grounding need, no storage fence and no source card. The
++        dialog prior is dropped only when it was produced over a file: an assistant answer
++        that quoted the contract is itself a leak channel, and "self-contained" is taken
++        literally there (the turn already refused to lean on the file).
++        """
++        if not snap.general_task or intent.task_kind != "general_request":
++            return intent
++        updates: dict[str, object] = {
++            "grounding": "none",
++            "grounding_reason": f"{(intent.grounding_reason or '').rstrip()}; general_task→grounding none"[:500],
++            "answer_source": "none",
++            "file_reference": "none",
++            "requires_mcp": False,
++            "clarify_answer_source": False,
++            "attachment_scope": ATTACHMENT_SCOPE_DEFAULT,
++        }
++        if snap.prior_file_bound:
++            updates.update(
++                {
++                    "prior_context": None,
++                    "trust_prior_for_workers": False,
++                    "continuation_kind": "new_topic",
++                }
++            )
++        return intent.model_copy(update=updates)
++
+     @staticmethod
+     def prior_user_turn_was_file_bound(dialog: DialogTurnWindow | None) -> bool:
+         """True when the user ask that produced the last assistant answer was file-bound.
+@@ -1298,16 +1413,37 @@ class ContinuityPolicy:
+             if snap.choice_slot_filled
+             else ContinuityPolicy.prior_user_turn_was_file_bound(dialog)
+         )
++        snap.prior_file_bound = prior_file_bound
++        # P7 step 3 (owner 2026-12-07): admit the neutral kind only when the ask carries
++        # no source gesture. A file question mislabelled neutral falls back to the P4
++        # document path *here*, before any world is resolved — the protection lives in
++        # code, not in the classifier's wording.
++        from palatium_ai.domain.policies.general_task import GeneralTaskPolicy
++
++        snap.general_task = GeneralTaskPolicy.admits(
++            task_kind=str(snap.raw_task),
++            user_text=ask,
++            has_turn_attachments=has_turn_attachments,
++            has_thread_files=has_thread_files,
++            file_reference=str(snap.file_reference),
++            thread_file_named=thread_file_named,
++            prior_user_file_bound=prior_file_bound,
++        )
++        if GeneralTaskPolicy.is_candidate(str(snap.raw_task)) and not snap.general_task:
++            snap.raw_task = "knowledge_request"
+         decision = AnswerSourcePolicy.resolve(
+             AnswerSourceInputs(
+                 user_text=ask,
+                 has_turn_attachments=has_turn_attachments,
+                 has_thread_files=has_thread_files,
+                 thread_file_named=thread_file_named,
++                file_reference=str(snap.file_reference),
+                 prior_user_file_bound=prior_file_bound,
++                refers_to_prior=bool(snap.refers_to_prior),
+                 attachment_scope=str(snap.attachment_scope),
+                 edms_capability_available=True,
+                 task_kind=str(snap.raw_task),
++                general_task=snap.general_task,
+             )
+         )
+         snap.answer_source = decision.source
+@@ -2192,6 +2347,15 @@ class _ResolveSnapshot:
+     active_goal: str | None = None
+     #: When continue remounts over user_goal, use this as worker prior instead of assistant prose.
+     goal_prior: str | None = None
++    #: The dialog (or storage) already holds at least one upload — the grounding gate
++    #: needs it to tell «a file merely sits in the thread» from «nothing could answer».
++    has_thread_files: bool = False
++    #: P7 step 3 (owner 2026-12-07): the neutral ``general_request`` label survived every
++    #: source-gesture check (``GeneralTaskPolicy``); the turn owes no world at all.
++    general_task: bool = False
++    #: The user ask that produced the last assistant answer was file-bound — one of the
++    #: signals that can refuse a neutral label for a referential fragment.
++    prior_file_bound: bool = False
+ 
+     @classmethod
+     def from_inputs(
+FILE: src/palatium_ai/domain/policies/presentation.py
+@@ -35,7 +35,7 @@ from palatium_ai.domain.policies.types import (
+ 
+ #: Task kinds whose answer is written by the worker when no composition is requested.
+ WORKER_OWNED_TASK_KINDS: frozenset[str] = frozenset(
+-    {"knowledge_request", "tool_execution", "multi_step_workflow"},
++    {"knowledge_request", "tool_execution", "multi_step_workflow", "general_request"},
+ )
+ 
+ #: Shapes a worker-owned turn can still render from its own measured findings (A-серия,
+FILE: src/palatium_ai/domain/types/axes.py
+@@ -38,6 +38,15 @@ ModelTier = Literal["nano", "small", "mid", "frontier", "deep_reasoning"]
+ #: store deterministically (I8), so the turn owes no retrieval and no generation.
+ #: Expanding the closed list is a contract change with a written reason (010/055) —
+ #: SPEC-004 §10 п.1, ratified in Wave 0.
++#:
++#: ``general_request`` (P7 step 3, owner 2026-12-07) is the *neutral* ask whose answer is
++#: produced from the message itself and model knowledge — code, a calculation, an
++#: explanation, a draft, an interactive example. It is a first-class kind, not a flavour
++#: of ``knowledge_request``: the graph must be able to answer such a turn with no
++#: document grounding, so the source axes must be *absent* rather than "optional and
++#: then empty". Continuity admits this label only when no source gesture is present
++#: (``GeneralTaskPolicy``); a file question mislabelled here is demoted to
++#: ``knowledge_request``, so document behaviour (P4) is unchanged.
+ TaskKind = Literal[
+     "capability_discovery",
+     "knowledge_request",
+@@ -47,6 +56,7 @@ TaskKind = Literal[
+     "social_conversation",
+     "identity_question",
+     "clarification_needed",
++    "general_request",
+ ]
+ 
+ UnderspecificationKind = Literal[
+FILE: tests/contract/fixtures/turn_healthy_calls.json
+@@ -21,6 +21,17 @@
+         "owner": "owner (2026-11-26, decision 'accepted_canonical_card')"
+       }
+     },
++    "general_request": {
++      "evidence": "derived",
++      "source": "P7 step 3 row (owner 2026-12-07): intent 1 + worker 1 + critic 0-1 + writer 1 on the pass path; one revision adds worker + critic (revision_calls = 2). The row is sized 4 + 2 x 2 = 8 so a revision cannot exhaust a neutral ask into honest_exit (condition 3: no template refusals)",
++      "components": {
++        "intent": 1,
++        "continuation": 0,
++        "worker": 1,
++        "critic": 1,
++        "writer": 1
++      }
++    },
+     "knowledge_request": {
+       "evidence": "derived",
+       "source": "MASTER_PLAN §3.2.6 п.2 table: intent 1 + worker 1 + critic 0-1 + writer 0-1 (writer is 'worker', so the Formatter may still compose: +1)",
+FILE: tests/golden/fixtures/turn_latency_p95_2026-11-26.json
+@@ -128,6 +142,10 @@
+     "multi_step_workflow": {
+       "why": "No measured path: no capture in this repository drives a multi-step workflow, so there is no per-node p95 to sum. The 30 s budget stays a design ceiling, not a measurement.",
+       "owner": "no calibration series yet"
++    },
++    "general_request": {
++      "why": "No measured path: this row is new (P7 step 3, owner 2026-12-07) and no cache-free per-node capture of a neutral turn exists yet. The 30 s budget is a design ceiling sized by the call axis (4 pass-path calls + one revision), not by a p95 sum from this fixture.",
++      "owner": "P7 step 3 live G-dev/G-test series (next measurement run)"
+     }
+   }
+ }
+FILE: tests/golden/test_budgets.py
+@@ -126,6 +126,20 @@ _MATRIX: dict[TaskKind, _Row] = {
+         latency_budget_ms=15000,
+         budget_exhausted_writer="honest_exit",
+     ),
++    "general_request": _Row(
++        node=NODE_CONTEXT_ENRICHER_CONTINUATION,
++        route="researcher",
++        # No capability index in this harness, so the planner cannot name ``coder`` and
++        # fails closed to ``reason_only``; the row itself is ``reason_only`` (P7 step 3).
++        planner_strategy="reason_only",
++        writer="worker",
++        # 2026-12-07 (P7 step 3): healthy 4 (intent + worker + critic + writer) + one
++        # revision 2 × budgets.max_revisions = 8. A neutral ask must not exhaust into
++        # ``honest_exit`` — that would answer it with the template refusal the row removes.
++        max_llm_calls=8,
++        latency_budget_ms=30000,
++        budget_exhausted_writer="honest_exit",
++    ),
+     "multi_step_workflow": _Row(
+         node=NODE_CONTEXT_ENRICHER_CONTINUATION,
+         route="researcher",

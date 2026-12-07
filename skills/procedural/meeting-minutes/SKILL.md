@@ -1,6 +1,7 @@
 ---
 name: meeting-minutes
-version: 1.0.0
+version: 1.0.1
+category: planning
 description: >-
   Meeting minutes and recap. Триггеры: протокол, совещание, встреча, планёрка,
   стенограмма, итоги встречи, recap, договорились, решения.

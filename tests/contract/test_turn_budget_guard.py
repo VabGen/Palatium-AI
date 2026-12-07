@@ -251,12 +251,16 @@ async def test_the_harness_does_not_call_the_provider_with_no_budget_left() -> N
 # ── the terminal writer ────────────────────────────────────────────────────────────────
 
 
-def _intent(task_kind: str) -> EffectiveRoutingIntent:
+def _intent(task_kind: str, *, answer_source: str = "none") -> EffectiveRoutingIntent:
     return EffectiveRoutingIntent(
         task_kind=task_kind,  # type: ignore[arg-type]
         requires_mcp=False,
         grounding="none",
         grounding_reason="test",
+        # P7-A4: the axis must name the world the answer draws on. A source-backed turn
+        # (a worker measured pages) that left the default ``none`` would describe itself
+        # as sourceless and lose its coverage line — the fixture, not the gate, is wrong.
+        answer_source=answer_source,  # type: ignore[arg-type]
         reasoning="test",
         identity_ask_axis="user.preferred_name" if task_kind == "identity_question" else "none",
     )
@@ -282,7 +286,9 @@ def _worker(*, findings: int) -> WorkerResult:
     return WorkerResult(
         status="success",
         findings=(finding,),
-        missing=("pages_unread",),
+        # P7-1E: a *human* gap label. A job code here would be dropped from the answer
+        # (``_human_missing_items``), so the fixture names the gap the person can read.
+        missing=("Часть страниц не прочитана",),
         coverage=coverage,
     )
 
@@ -306,13 +312,13 @@ def _verified_profile(name: str) -> ProfileProjection:
     )
 
 
-def _state(task_kind: str, **extra: Any) -> dict[str, Any]:
+def _state(task_kind: str, *, answer_source: str = "none", **extra: Any) -> dict[str, Any]:
     state: dict[str, Any] = {
         "task_id": "task-1",
         "thread_id": "thread-1",
         "user_text": "что в моём файле?",
         "response_locale": "ru-RU",
-        "routing_intent": _intent(task_kind),
+        "routing_intent": _intent(task_kind, answer_source=answer_source),
         "budget_exhausted": "calls",
     }
     state.update(extra)
@@ -347,7 +353,7 @@ def test_honest_exit_is_a_partial_answer_from_findings_and_missing() -> None:
     assert rendered.error == "budget_exhausted:calls"
     text = rendered.output.plain_text()
     assert "чего не хватило" in text.lower()
-    assert "pages_unread" in text
+    assert "Часть страниц не прочитана" in text
 
 
 def test_the_writer_takes_weights_from_the_table_not_from_literals(
@@ -608,16 +614,22 @@ def test_an_open_coverage_does_not_invent_a_total(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(answer_delta, "emit_content_document", lambda document: None)
     worker = _worker(findings=1)
     open_coverage = worker.coverage.model_copy(update={"units_total": None})
+    partial = worker.model_copy(update={"coverage": open_coverage, "read_complete": False})
     state = _state(
-        "knowledge_request", execution=SimpleNamespace(worker_result=worker.model_copy(update={"coverage": open_coverage}))
+        "knowledge_request",
+        answer_source="thread_attachments",
+        execution=SimpleNamespace(worker_result=partial),
     )
 
     rendered = render_budget_exhausted(state)
 
     assert rendered is not None
     text = rendered.output.plain_text()
-    assert "Прочитано: 3 — объём источника не определён." in text, "an unknown total is stated, not replaced by what was read"
+    # P7 (owner 2026-12-06): without a measured total there is no ratio to paint, only
+    # the qualitative statement — and never the reader's own count dressed as a total.
+    assert "Просмотрена часть документа." in text
     assert "3 из 3" not in text, "the reader's own count must not be dressed as a denominator"
+    assert "Прочитано" not in text
 
 
 def test_a_capability_card_without_items_is_not_painted(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -713,7 +725,7 @@ def test_an_honest_exit_with_findings_but_no_coverage_copy_still_names_what_is_m
     assert rendered is not None
     text = rendered.output.plain_text()
     assert "Прочитано" not in text
-    assert "pages_unread" in text
+    assert "Часть страниц не прочитана" in text
 
 
 def test_an_honest_exit_without_the_missing_copy_still_answers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -734,7 +746,7 @@ def test_an_honest_exit_without_the_missing_copy_still_answers(monkeypatch: pyte
     assert rendered is not None
     text = rendered.output.plain_text()
     assert "по лимиту вызовов" in text
-    assert "pages_unread" not in text
+    assert "Часть страниц не прочитана" not in text
 
 
 def test_a_deterministic_row_without_a_card_is_not_greeted(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -12,7 +12,7 @@ import { TokenIcon } from '../icons/TokenIcon';
 import { KimiActionIcon } from '../icons/kimiActionIcons';
 import { IconCheck, IconLightbulb } from '../icons/kimiStroke';
 import { iconForStepStatus, iconForTone } from '../icons/semanticIcons';
-import { InlineMarkdown, stripResolvableCites } from './InlineMarkdown';
+import { InlineMarkdown, stripResolvableCites, type CiteClickHandler } from './InlineMarkdown';
 import { IconButton } from './ui/IconButton';
 import { WidgetEmbed } from './WidgetEmbed';
 import { t } from '../i18n';
@@ -22,7 +22,13 @@ import {
   highlightCode,
   visibleCodeContent,
 } from '../lib/codeHighlight';
-import { buildPreviewSrcDoc } from '../lib/codePreview';
+import {
+  buildPreviewSrcDoc,
+  collectWebPreviewBlocks,
+  previewKindForLanguage,
+  PREVIEW_SANDBOX,
+  readPreviewHeightMessage,
+} from '../lib/codePreview';
 import { isRecommendationChrome } from '../lib/recommendations';
 import { changedBlockIndices } from '../lib/revision';
 import { plainInline } from '../lib/streamA11y';
@@ -50,7 +56,24 @@ type BlockRendererProps = {
    * сервера — см. `DocumentRevision.changed_block_indices`.
    */
   revision?: DocumentRevision | null;
+  /**
+   * Kimi dual-pane: inline ``[n]`` opens the cited file / citation panel.
+   * Must not hash-scroll — that jumped the chat layout (live 2026-12-01).
+   */
+  onCiteClick?: CiteClickHandler;
+  /** ADR 0029: user-click Python Run → mint HITL card (never silent exec). */
+  onPythonRun?: (sourceText: string) => void | Promise<void>;
+  /**
+   * Где рисуется `WidgetBlock`: в ленте это указатель (`inline`), в правой
+   * панели — сам объект (`pane`, ADR 0006 §2).
+   */
+  widgetSurface?: 'inline' | 'pane';
 };
+
+function isPythonLanguage(language: string): boolean {
+  const normalized = language.trim().toLowerCase();
+  return normalized === 'python' || normalized === 'py';
+}
 
 /**
  * Long answers: render every section inline — kimi.ai never folds answer H2s
@@ -107,69 +130,103 @@ function segmentDocumentBlocks(blocks: readonly ContentBlock[]): DocSegment[] {
   return segments;
 }
 
-export const BlockRenderer = memo(({ document, revision }: BlockRendererProps) => {
-  const changed = useMemo(() => changedBlockIndices(revision), [revision]);
-  const sourceRefs = document.meta.source_refs ?? [];
-  const segments = useMemo(() => segmentDocumentBlocks(document.blocks), [document.blocks]);
-
-  const wrapChanged = (index: number, node: ReactNode) => {
-    if (!changed.has(index)) return node;
-    return (
-      <div className="doc-block-changed" data-revision="changed">
-        <span className="sr-only">{t('revision.changedBlock')}</span>
-        {node}
-      </div>
+export const BlockRenderer = memo(
+  ({ document, revision, onCiteClick, onPythonRun, widgetSurface }: BlockRendererProps) => {
+    const changed = useMemo(() => changedBlockIndices(revision), [revision]);
+    const sourceRefs = document.meta.source_refs ?? [];
+    const segments = useMemo(() => segmentDocumentBlocks(document.blocks), [document.blocks]);
+    // Kimi multi-file: HTML/CSS/JS may sit in separate cards with prose between —
+    // Preview still stitches every web fence from the answer into one page.
+    const webProjectBlocks = useMemo(
+      () => collectWebPreviewBlocks(document.blocks),
+      [document.blocks]
     );
-  };
 
-  return (
-    <article className="doc" lang={document.locale}>
-      {document.title && (
-        <header className="doc-title">
-          <InlineMarkdown text={document.title} />
-        </header>
-      )}
-      <div className="doc-blocks">
-        {segments.map(segment => {
-          if (segment.kind === 'single') {
-            const block = document.blocks[segment.index];
-            if (!block) return null;
+    const wrapChanged = (index: number, node: ReactNode) => {
+      if (!changed.has(index)) return node;
+      return (
+        <div className="doc-block-changed" data-revision="changed">
+          <span className="sr-only">{t('revision.changedBlock')}</span>
+          {node}
+        </div>
+      );
+    };
+
+    return (
+      <article className="doc" lang={document.locale}>
+        {document.title && (
+          <header className="doc-title">
+            <InlineMarkdown text={document.title} />
+          </header>
+        )}
+        <div className="doc-blocks">
+          {segments.map(segment => {
+            if (segment.kind === 'single') {
+              const block = document.blocks[segment.index];
+              if (!block) return null;
+              return (
+                <div key={`${block.type}-${segment.index}`}>
+                  {wrapChanged(
+                    segment.index,
+                    <BlockView
+                      block={block}
+                      sourceRefs={sourceRefs}
+                      onCiteClick={onCiteClick}
+                      webProjectBlocks={webProjectBlocks}
+                      onPythonRun={onPythonRun}
+                      widgetSurface={widgetSurface}
+                    />
+                  )}
+                </div>
+              );
+            }
+            if (segment.kind === 'code_tabs') {
+              const codeBlocks = segment.indices
+                .map(i => document.blocks[i])
+                .filter((b): b is CodeBlock => b?.type === 'code');
+              if (codeBlocks.length === 0) return null;
+              const node = (
+                <CodeView
+                  blocks={codeBlocks}
+                  projectBlocks={webProjectBlocks}
+                  onPythonRun={onPythonRun}
+                />
+              );
+              const changedHere = segment.indices.some(i => changed.has(i));
+              return (
+                <div key={`code-tabs-${segment.indices[0]}`}>
+                  {changedHere ? wrapChanged(segment.indices[0]!, node) : node}
+                </div>
+              );
+            }
+            const body = segment.bodyIndices.map(bodyIndex => {
+              const block = document.blocks[bodyIndex];
+              if (!block) return null;
+              return (
+                <div key={`${block.type}-${bodyIndex}`}>
+                  {wrapChanged(
+                    bodyIndex,
+                    <BlockView
+                      block={block}
+                      sourceRefs={sourceRefs}
+                      onCiteClick={onCiteClick}
+                      webProjectBlocks={webProjectBlocks}
+                      onPythonRun={onPythonRun}
+                      widgetSurface={widgetSurface}
+                    />
+                  )}
+                </div>
+              );
+            });
             return (
-              <div key={`${block.type}-${segment.index}`}>
-                {wrapChanged(segment.index, <BlockView block={block} sourceRefs={sourceRefs} />)}
-              </div>
+              <RecommendationsCard key={`rec-${segment.headingIndex}`}>{body}</RecommendationsCard>
             );
-          }
-          if (segment.kind === 'code_tabs') {
-            const codeBlocks = segment.indices
-              .map(i => document.blocks[i])
-              .filter((b): b is CodeBlock => b?.type === 'code');
-            if (codeBlocks.length === 0) return null;
-            const node = <CodeView blocks={codeBlocks} />;
-            const changedHere = segment.indices.some(i => changed.has(i));
-            return (
-              <div key={`code-tabs-${segment.indices[0]}`}>
-                {changedHere ? wrapChanged(segment.indices[0]!, node) : node}
-              </div>
-            );
-          }
-          const body = segment.bodyIndices.map(bodyIndex => {
-            const block = document.blocks[bodyIndex];
-            if (!block) return null;
-            return (
-              <div key={`${block.type}-${bodyIndex}`}>
-                {wrapChanged(bodyIndex, <BlockView block={block} sourceRefs={sourceRefs} />)}
-              </div>
-            );
-          });
-          return (
-            <RecommendationsCard key={`rec-${segment.headingIndex}`}>{body}</RecommendationsCard>
-          );
-        })}
-      </div>
-    </article>
-  );
-});
+          })}
+        </div>
+      </article>
+    );
+  }
+);
 
 function RecommendationsCard({ children }: { children: ReactNode }) {
   return (
@@ -183,60 +240,82 @@ function RecommendationsCard({ children }: { children: ReactNode }) {
   );
 }
 
-type WithSources = { sourceRefs: readonly string[] };
+type WithSources = {
+  sourceRefs: readonly string[];
+  onCiteClick?: CiteClickHandler;
+  webProjectBlocks?: readonly CodeBlock[];
+  onPythonRun?: (sourceText: string) => void | Promise<void>;
+  /** `pane` — правая панель рисует объект, а не карточку-указатель из ленты. */
+  widgetSurface?: 'inline' | 'pane';
+};
 
-const BlockView = memo(({ block, sourceRefs }: { block: ContentBlock } & WithSources) => {
-  switch (block.type) {
-    case 'heading':
-      return <HeadingView block={block} sourceRefs={sourceRefs} />;
-    case 'paragraph':
-      return <ParagraphView block={block} sourceRefs={sourceRefs} />;
-    case 'list':
-      return <ListView block={block} sourceRefs={sourceRefs} />;
-    case 'table':
-      return <TableView block={block} sourceRefs={sourceRefs} />;
-    case 'callout':
-      return <CalloutView block={block} sourceRefs={sourceRefs} />;
-    case 'code':
-      return <CodeView blocks={[block]} />;
-    case 'formula':
-      return <FormulaView block={block} />;
-    case 'kv':
-      return <KeyValueView block={block} sourceRefs={sourceRefs} />;
-    case 'steps':
-      return <StepsView block={block} sourceRefs={sourceRefs} />;
-    case 'chart':
-      return <ChartView block={block} />;
-    case 'divider':
-      return <hr className="block-divider" />;
-    case 'widget':
-      return <WidgetView block={block} />;
-    default:
-      return null;
+const BlockView = memo(
+  ({
+    block,
+    sourceRefs,
+    onCiteClick,
+    webProjectBlocks,
+    onPythonRun,
+    widgetSurface,
+  }: { block: ContentBlock } & WithSources) => {
+    switch (block.type) {
+      case 'heading':
+        return <HeadingView block={block} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />;
+      case 'paragraph':
+        return <ParagraphView block={block} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />;
+      case 'list':
+        return <ListView block={block} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />;
+      case 'table':
+        return <TableView block={block} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />;
+      case 'callout':
+        return <CalloutView block={block} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />;
+      case 'code':
+        return (
+          <CodeView blocks={[block]} projectBlocks={webProjectBlocks} onPythonRun={onPythonRun} />
+        );
+      case 'formula':
+        return <FormulaView block={block} />;
+      case 'kv':
+        return <KeyValueView block={block} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />;
+      case 'steps':
+        return <StepsView block={block} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />;
+      case 'chart':
+        return <ChartView block={block} />;
+      case 'divider':
+        return <hr className="block-divider" />;
+      case 'widget':
+        return <WidgetView block={block} surface={widgetSurface} />;
+      default:
+        return null;
+    }
   }
-});
+);
 
 // ---- Вьюхи с мемоизацией ----
-const HeadingView = memo(({ block, sourceRefs }: { block: HeadingBlock } & WithSources) => {
-  const Tag = `h${block.level}` as 'h1' | 'h2' | 'h3';
-  return (
-    <Tag className={`block-heading level-${block.level}`}>
-      <TokenIcon token={block.icon} size={block.level === 1 ? 22 : 18} />
-      <span>
-        <InlineMarkdown text={block.text} sourceRefs={sourceRefs} />
-      </span>
-    </Tag>
-  );
-});
+const HeadingView = memo(
+  ({ block, sourceRefs, onCiteClick }: { block: HeadingBlock } & WithSources) => {
+    const Tag = `h${block.level}` as 'h1' | 'h2' | 'h3';
+    return (
+      <Tag className={`block-heading level-${block.level}`}>
+        <TokenIcon token={block.icon} size={block.level === 1 ? 22 : 18} />
+        <span>
+          <InlineMarkdown text={block.text} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />
+        </span>
+      </Tag>
+    );
+  }
+);
 
-const ParagraphView = memo(({ block, sourceRefs }: { block: ParagraphBlock } & WithSources) => (
-  <p className="block-paragraph">
-    <TokenIcon token={block.icon} size={16} />
-    <span>
-      <InlineMarkdown text={block.text} sourceRefs={sourceRefs} />
-    </span>
-  </p>
-));
+const ParagraphView = memo(
+  ({ block, sourceRefs, onCiteClick }: { block: ParagraphBlock } & WithSources) => (
+    <p className="block-paragraph">
+      <TokenIcon token={block.icon} size={16} />
+      <span>
+        <InlineMarkdown text={block.text} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />
+      </span>
+    </p>
+  )
+);
 
 /** Legacy text marker before ``ListItem.level`` existed (server still strips it). */
 const NESTED_ITEM_PREFIX = '· ';
@@ -272,7 +351,7 @@ function listItemDisplayParts(
   return { lead, body };
 }
 
-const ListView = memo(({ block, sourceRefs }: { block: ListBlock } & WithSources) => {
+const ListView = memo(({ block, sourceRefs, onCiteClick }: { block: ListBlock } & WithSources) => {
   const Tag = block.style === 'ordered' ? 'ol' : 'ul';
   return (
     <Tag className={`block-list style-${block.style}`}>
@@ -290,7 +369,9 @@ const ListView = memo(({ block, sourceRefs }: { block: ListBlock } & WithSources
             <span>
               {lead ? <strong>{lead}</strong> : null}
               {lead && body ? ' — ' : null}
-              {body ? <InlineMarkdown text={body} sourceRefs={sourceRefs} /> : null}
+              {body ? (
+                <InlineMarkdown text={body} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />
+              ) : null}
             </span>
           </li>
         );
@@ -306,46 +387,52 @@ const ListView = memo(({ block, sourceRefs }: { block: ListBlock } & WithSources
 // ``tests/unit/test_content_lint.py`` fails if they drift.
 const WIDE_TABLE_COLUMNS = 4;
 
-const TableView = memo(({ block, sourceRefs }: { block: TableBlock } & WithSources) => {
-  // Cards are a layout decision, not a content change: the table stays the same table,
-  // only the mobile presentation stacks it. Threshold is column count, not text length —
-  // a table with fewer columns still reads fine and keeps its grid.
-  const stacked = block.columns.length > WIDE_TABLE_COLUMNS;
-  return (
-    <div className={stacked ? 'block-table-wrap block-table-wrap--stacked' : 'block-table-wrap'}>
-      <table className="block-table">
-        <thead>
-          <tr>
-            {block.columns.map((col, ci) => (
-              // Index keys: two columns may legitimately share a label, and a duplicate
-              // key made React reuse the wrong header cell.
-              <th key={ci} scope="col">
-                <InlineMarkdown text={col} sourceRefs={sourceRefs} />
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {block.rows.map((row, ri) => (
-            <tr key={ri}>
-              {row.map((cell, ci) => (
-                <td key={ci} data-label={cellLabel(block.columns[ci], sourceRefs)}>
-                  {/* Own box for the value: on a phone the cell is a two-column row
+const TableView = memo(
+  ({ block, sourceRefs, onCiteClick }: { block: TableBlock } & WithSources) => {
+    // Cards are a layout decision, not a content change: the table stays the same table,
+    // only the mobile presentation stacks it. Threshold is column count, not text length —
+    // a table with fewer columns still reads fine and keeps its grid.
+    const stacked = block.columns.length > WIDE_TABLE_COLUMNS;
+    return (
+      <div className={stacked ? 'block-table-wrap block-table-wrap--stacked' : 'block-table-wrap'}>
+        <table className="block-table">
+          <thead>
+            <tr>
+              {block.columns.map((col, ci) => (
+                // Index keys: two columns may legitimately share a label, and a duplicate
+                // key made React reuse the wrong header cell.
+                <th key={ci} scope="col">
+                  <InlineMarkdown text={col} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((row, ri) => (
+              <tr key={ri}>
+                {row.map((cell, ci) => (
+                  <td key={ci} data-label={cellLabel(block.columns[ci], sourceRefs)}>
+                    {/* Own box for the value: on a phone the cell is a two-column row
                       (label + value), and a bare `<td>` as flex container would split
                       inline markdown — `**bold**` or a cite chip would become a separate
                       flex item with its own gap. */}
-                  <span className="block-table__value">
-                    <InlineMarkdown text={cell} sourceRefs={sourceRefs} />
-                  </span>
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-});
+                    <span className="block-table__value">
+                      <InlineMarkdown
+                        text={cell}
+                        sourceRefs={sourceRefs}
+                        onCiteClick={onCiteClick}
+                      />
+                    </span>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+);
 
 /**
  * Plain column name for the stacked card label.
@@ -358,237 +445,310 @@ function cellLabel(column: string | undefined, sourceRefs: readonly string[]): s
   return plainInline(stripResolvableCites(column, sourceRefs));
 }
 
-const CalloutView = memo(({ block, sourceRefs }: { block: CalloutBlock } & WithSources) => {
-  if (isRecommendationChrome(block.icon)) {
+const CalloutView = memo(
+  ({ block, sourceRefs, onCiteClick }: { block: CalloutBlock } & WithSources) => {
+    if (isRecommendationChrome(block.icon)) {
+      return (
+        <aside className="block-recommendations" aria-label={t('doc.recommendations')}>
+          <header className="block-recommendations__header">
+            <IconLightbulb size={18} aria-hidden className="block-recommendations__icon" />
+            <span className="block-recommendations__title">{t('doc.recommendations')}</span>
+          </header>
+          <div className="block-recommendations__body">
+            <p className="block-recommendations__text">
+              <InlineMarkdown text={block.body} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />
+            </p>
+          </div>
+        </aside>
+      );
+    }
     return (
-      <aside className="block-recommendations" aria-label={t('doc.recommendations')}>
-        <header className="block-recommendations__header">
-          <IconLightbulb size={18} aria-hidden className="block-recommendations__icon" />
-          <span className="block-recommendations__title">{t('doc.recommendations')}</span>
-        </header>
-        <div className="block-recommendations__body">
-          <p className="block-recommendations__text">
-            <InlineMarkdown text={block.body} sourceRefs={sourceRefs} />
+      <aside className={`block-callout tone-${block.tone}`}>
+        <TokenIcon token={block.icon ?? iconForTone(block.tone)} size={18} animated />
+        <div>
+          {block.title && (
+            <strong>
+              <InlineMarkdown
+                text={block.title}
+                sourceRefs={sourceRefs}
+                onCiteClick={onCiteClick}
+              />
+            </strong>
+          )}
+          <p>
+            <InlineMarkdown text={block.body} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />
           </p>
         </div>
       </aside>
     );
   }
-  return (
-    <aside className={`block-callout tone-${block.tone}`}>
-      <TokenIcon token={block.icon ?? iconForTone(block.tone)} size={18} animated />
-      <div>
-        {block.title && (
-          <strong>
-            <InlineMarkdown text={block.title} sourceRefs={sourceRefs} />
-          </strong>
-        )}
-        <p>
-          <InlineMarkdown text={block.body} sourceRefs={sourceRefs} />
-        </p>
-      </div>
-    </aside>
-  );
-});
+);
 
 /**
- * Smart Code Block (Big Tech 2026): pinned filename/language + Copy; optional
- * file tabs; Code|Preview for HTML/CSS/SVG in an empty ``sandbox`` iframe
- * (no scripts — Run/Python stays deferred behind HITL + sandbox runtime, 020);
- * sugar-high; collapse past 24 lines; copy always ships full raw content.
+ * Smart Code Block (Big Tech 2026 / Kimi): pinned filename/language + Copy;
+ * optional file tabs; Code|Preview for HTML/CSS/SVG in ``sandbox="allow-scripts"``
+ * without ``allow-same-origin`` (inline JS for live demos; opaque origin).
+ * ``projectBlocks`` stitches document-wide HTML+CSS+JS into Preview when the
+ * answer splits files with prose between them (kimi.ai multi-file pattern).
+ * Python/Run stays deferred behind HITL + sandbox runtime (020).
  */
 type CodeCopyState = 'idle' | 'copied' | 'failed';
 type CodeViewMode = 'code' | 'preview';
 
 const CODE_COPY_FEEDBACK_MS = 2000;
 
-const CodeView = memo(({ blocks }: { blocks: readonly CodeBlock[] }) => {
-  const bodyId = useId();
-  const [active, setActive] = useState(0);
-  const [viewMode, setViewMode] = useState<CodeViewMode>('code');
-  const [copyState, setCopyState] = useState<CodeCopyState>('idle');
-  const [expanded, setExpanded] = useState(false);
-  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+const CodeView = memo(
+  ({
+    blocks,
+    projectBlocks,
+    onPythonRun,
+  }: {
+    blocks: readonly CodeBlock[];
+    projectBlocks?: readonly CodeBlock[];
+    onPythonRun?: (sourceText: string) => void | Promise<void>;
+  }) => {
+    const bodyId = useId();
+    const [active, setActive] = useState(0);
+    // ``null`` = "no explicit choice yet": the mode follows the fence kind, so an HTML
+    // demo opens in Просмотр immediately like kimi.ai (a Python fence stays Код).
+    const [viewMode, setViewMode] = useState<CodeViewMode | null>(null);
+    const [copyState, setCopyState] = useState<CodeCopyState>('idle');
+    const [expanded, setExpanded] = useState(false);
+    const [runBusy, setRunBusy] = useState(false);
+    const [previewHeight, setPreviewHeight] = useState<number | null>(null);
+    const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
+    const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(
-    () => () => {
-      if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
-    },
-    []
-  );
-
-  const safeActive = Math.min(active, Math.max(blocks.length - 1, 0));
-  const block = blocks[safeActive] ?? null;
-  const language = block?.language.trim() ?? '';
-  const filename = block?.filename?.trim() || '';
-  const content = block?.content ?? '';
-  const lineCount = codeLineCount(content);
-  const hiddenLines = hiddenCodeLineCount(content);
-  const needsCollapse = hiddenLines > 0;
-  const displayContent = visibleCodeContent(content, expanded || !needsCollapse);
-  const highlightedHtml = useMemo(
-    () => (block ? highlightCode(displayContent, language || 'text') : ''),
-    [block, displayContent, language]
-  );
-  const previewSrcDoc = useMemo(() => buildPreviewSrcDoc(blocks, safeActive), [blocks, safeActive]);
-  const canPreview = previewSrcDoc !== null;
-  const showingPreview = viewMode === 'preview' && previewSrcDoc !== null;
-
-  const regionLabel = filename
-    ? t('a11y.codeFile', { filename, language: language || 'text', lines: lineCount })
-    : language
-      ? t('a11y.code', { language, lines: lineCount })
-      : t('a11y.codeNoLanguage', { lines: lineCount });
-
-  const copyLabel =
-    copyState === 'copied'
-      ? t('action.copied')
-      : copyState === 'failed'
-        ? t('code.copyFailed')
-        : t('code.copy');
-
-  const announceCopy = useCallback((next: Exclude<CodeCopyState, 'idle'>) => {
-    setCopyState(next);
-    if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
-    resetTimerRef.current = setTimeout(() => setCopyState('idle'), CODE_COPY_FEEDBACK_MS);
-  }, []);
-
-  const onCopy = useCallback(() => {
-    if (!block) return;
-    const write = navigator.clipboard?.writeText?.(block.content);
-    if (!write) {
-      announceCopy('failed');
-      return;
-    }
-    void write.then(
-      () => announceCopy('copied'),
-      () => announceCopy('failed')
+    useEffect(
+      () => () => {
+        if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
+      },
+      []
     );
-  }, [announceCopy, block]);
 
-  const onSelectTab = useCallback((index: number) => {
-    setActive(index);
-    setExpanded(false);
-    setCopyState('idle');
-    setViewMode('code');
-  }, []);
+    const safeActive = Math.min(active, Math.max(blocks.length - 1, 0));
+    const block = blocks[safeActive] ?? null;
+    const language = block?.language.trim() ?? '';
+    const filename = block?.filename?.trim() || '';
+    const content = block?.content ?? '';
+    const lineCount = codeLineCount(content);
+    const hiddenLines = hiddenCodeLineCount(content);
+    const needsCollapse = hiddenLines > 0;
+    const displayContent = visibleCodeContent(content, expanded || !needsCollapse);
+    const highlightedHtml = useMemo(
+      () => (block ? highlightCode(displayContent, language || 'text') : ''),
+      [block, displayContent, language]
+    );
+    const previewSrcDoc = useMemo(
+      () => buildPreviewSrcDoc(blocks, safeActive, { projectBlocks }),
+      [blocks, projectBlocks, safeActive]
+    );
+    const canPreview = previewSrcDoc !== null;
+    const previewKind = block ? previewKindForLanguage(block.language) : null;
+    const defaultMode: CodeViewMode =
+      canPreview && (previewKind === 'html' || previewKind === 'svg') ? 'preview' : 'code';
+    const mode = viewMode ?? defaultMode;
+    const showingPreview = mode === 'preview' && previewSrcDoc !== null;
+    const canRunPython =
+      Boolean(onPythonRun) && isPythonLanguage(language) && content.trim().length > 0;
 
-  if (!block) return null;
+    const regionLabel = filename
+      ? t('a11y.codeFile', { filename, language: language || 'text', lines: lineCount })
+      : language
+        ? t('a11y.code', { language, lines: lineCount })
+        : t('a11y.codeNoLanguage', { lines: lineCount });
 
-  const showTabs = blocks.length > 1;
+    const copyLabel =
+      copyState === 'copied'
+        ? t('action.copied')
+        : copyState === 'failed'
+          ? t('code.copyFailed')
+          : t('code.copy');
 
-  return (
-    <figure className="block-code">
-      {showTabs ? (
-        <div className="block-code__tabs" role="tablist" aria-label={t('code.files')}>
-          {blocks.map((file, index) => {
-            const tabName = file.filename?.trim() || file.language.trim() || 'text';
-            const selected = index === safeActive;
-            return (
-              <button
-                key={`${tabName}-${index}`}
-                type="button"
-                role="tab"
-                id={`${bodyId}-tab-${index}`}
-                className={selected ? 'block-code__tab is-active' : 'block-code__tab'}
-                aria-selected={selected}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => onSelectTab(index)}
-              >
-                {tabName}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      <figcaption className="block-code__meta">
-        <span
-          className={filename ? 'block-code__lang' : 'block-code__lang block-code__lang--token'}
-        >
-          {filename || language || 'text'}
-        </span>
-        {filename && language ? <span className="block-code__lang-sub">{language}</span> : null}
-        {canPreview ? (
-          <div className="block-code__mode" role="group" aria-label={t('code.viewPreview')}>
-            <button
-              type="button"
-              className={showingPreview ? 'block-code__mode-btn' : 'block-code__mode-btn is-active'}
-              aria-pressed={!showingPreview}
-              onClick={() => setViewMode('code')}
-            >
-              {t('code.viewCode')}
-            </button>
-            <button
-              type="button"
-              className={showingPreview ? 'block-code__mode-btn is-active' : 'block-code__mode-btn'}
-              aria-pressed={showingPreview}
-              onClick={() => setViewMode('preview')}
-            >
-              {t('code.viewPreview')}
-            </button>
+    const announceCopy = useCallback((next: Exclude<CodeCopyState, 'idle'>) => {
+      setCopyState(next);
+      if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = setTimeout(() => setCopyState('idle'), CODE_COPY_FEEDBACK_MS);
+    }, []);
+
+    const onCopy = useCallback(() => {
+      if (!block) return;
+      const write = navigator.clipboard?.writeText?.(block.content);
+      if (!write) {
+        announceCopy('failed');
+        return;
+      }
+      void write.then(
+        () => announceCopy('copied'),
+        () => announceCopy('failed')
+      );
+    }, [announceCopy, block]);
+
+    const onRun = useCallback(() => {
+      if (!block || !onPythonRun || runBusy) return;
+      setRunBusy(true);
+      void Promise.resolve(onPythonRun(block.content)).finally(() => setRunBusy(false));
+    }, [block, onPythonRun, runBusy]);
+
+    const onSelectTab = useCallback((index: number) => {
+      setActive(index);
+      setExpanded(false);
+      setCopyState('idle');
+      setViewMode(null);
+      setPreviewHeight(null);
+    }, []);
+
+    // The frame is opaque-origin: trust a height only when it comes from *this* frame.
+    useEffect(() => {
+      if (!showingPreview) return undefined;
+      const onMessage = (event: MessageEvent) => {
+        const frame = previewFrameRef.current;
+        if (!frame || event.source !== frame.contentWindow) return;
+        const height = readPreviewHeightMessage(event.data);
+        if (height !== null) setPreviewHeight(height);
+      };
+      window.addEventListener('message', onMessage);
+      return () => window.removeEventListener('message', onMessage);
+    }, [showingPreview]);
+
+    if (!block) return null;
+
+    const showTabs = blocks.length > 1;
+
+    return (
+      <figure className={showingPreview ? 'block-code block-code--preview' : 'block-code'}>
+        {showTabs ? (
+          <div className="block-code__tabs" role="tablist" aria-label={t('code.files')}>
+            {blocks.map((file, index) => {
+              const tabName = file.filename?.trim() || file.language.trim() || 'text';
+              const selected = index === safeActive;
+              return (
+                <button
+                  key={`${tabName}-${index}`}
+                  type="button"
+                  role="tab"
+                  id={`${bodyId}-tab-${index}`}
+                  className={selected ? 'block-code__tab is-active' : 'block-code__tab'}
+                  aria-selected={selected}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => onSelectTab(index)}
+                >
+                  {tabName}
+                </button>
+              );
+            })}
           </div>
         ) : null}
-        <IconButton
-          size="sm"
-          className="block-code__copy"
-          aria-label={copyLabel}
-          title={copyLabel}
-          onClick={onCopy}
-        >
-          {copyState === 'copied' ? (
-            <IconCheck size={14} aria-hidden />
-          ) : (
-            <KimiActionIcon name="copy" size={14} />
-          )}
-        </IconButton>
-      </figcaption>
-      {showingPreview ? (
-        <iframe
-          className="block-code__preview"
-          title={t('code.previewFrame')}
-          sandbox=""
-          referrerPolicy="no-referrer"
-          srcDoc={previewSrcDoc}
-        />
-      ) : (
-        <pre
-          id={bodyId}
-          className="block-code__pre"
-          tabIndex={0}
-          dir="ltr"
-          role={showTabs ? 'tabpanel' : undefined}
-          aria-labelledby={showTabs ? `${bodyId}-tab-${safeActive}` : undefined}
-          aria-label={regionLabel}
-        >
-          <code
-            className="block-code__source"
-            data-language={block.language}
-            // eslint-disable-next-line @eslint-react/dom-no-dangerously-set-innerhtml -- sugar-high escapes; plaintext fallback; covered by code-highlight.test.ts
-            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+        <figcaption className="block-code__meta">
+          <span
+            className={filename ? 'block-code__lang' : 'block-code__lang block-code__lang--token'}
+          >
+            {filename || language || 'text'}
+          </span>
+          {filename && language ? <span className="block-code__lang-sub">{language}</span> : null}
+          {canPreview ? (
+            <div className="block-code__mode" role="group" aria-label={t('code.viewPreview')}>
+              <button
+                type="button"
+                className={
+                  showingPreview ? 'block-code__mode-btn' : 'block-code__mode-btn is-active'
+                }
+                aria-pressed={!showingPreview}
+                onClick={() => {
+                  setViewMode('code');
+                  setPreviewHeight(null);
+                }}
+              >
+                {t('code.viewCode')}
+              </button>
+              <button
+                type="button"
+                className={
+                  showingPreview ? 'block-code__mode-btn is-active' : 'block-code__mode-btn'
+                }
+                aria-pressed={showingPreview}
+                onClick={() => setViewMode('preview')}
+              >
+                {t('code.viewPreview')}
+              </button>
+            </div>
+          ) : null}
+          {canRunPython ? (
+            <button
+              type="button"
+              className="block-code__mode-btn"
+              disabled={runBusy}
+              onClick={onRun}
+              aria-label={runBusy ? t('code.runBusy') : t('code.run')}
+              title={runBusy ? t('code.runBusy') : t('code.run')}
+            >
+              {runBusy ? t('code.runBusy') : t('code.run')}
+            </button>
+          ) : null}
+          <IconButton
+            size="sm"
+            className="block-code__copy"
+            aria-label={copyLabel}
+            title={copyLabel}
+            onClick={onCopy}
+          >
+            {copyState === 'copied' ? (
+              <IconCheck size={14} aria-hidden />
+            ) : (
+              <KimiActionIcon name="copy" size={14} />
+            )}
+          </IconButton>
+        </figcaption>
+        {showingPreview ? (
+          <iframe
+            ref={previewFrameRef}
+            className="block-code__preview"
+            style={previewHeight !== null ? { height: `${previewHeight}px` } : undefined}
+            title={t('code.previewFrame')}
+            sandbox={PREVIEW_SANDBOX}
+            referrerPolicy="no-referrer"
+            srcDoc={previewSrcDoc}
           />
-        </pre>
-      )}
-      {!showingPreview && needsCollapse ? (
-        <button
-          type="button"
-          className="block-code__more"
-          aria-expanded={expanded}
-          aria-controls={bodyId}
-          onClick={() => setExpanded(current => !current)}
-        >
-          {expanded ? t('code.showLess') : t('code.showMore', { count: hiddenLines })}
-        </button>
-      ) : null}
-      <span className="sr-only" aria-live="polite">
-        {copyState === 'copied'
-          ? t('action.copied')
-          : copyState === 'failed'
-            ? t('code.copyFailed')
-            : ''}
-      </span>
-    </figure>
-  );
-});
+        ) : (
+          <pre
+            id={bodyId}
+            className="block-code__pre"
+            tabIndex={0}
+            dir="ltr"
+            role={showTabs ? 'tabpanel' : undefined}
+            aria-labelledby={showTabs ? `${bodyId}-tab-${safeActive}` : undefined}
+            aria-label={regionLabel}
+          >
+            <code
+              className="block-code__source"
+              data-language={block.language}
+              // eslint-disable-next-line @eslint-react/dom-no-dangerously-set-innerhtml -- sugar-high escapes; plaintext fallback; covered by code-highlight.test.ts
+              dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+            />
+          </pre>
+        )}
+        {!showingPreview && needsCollapse ? (
+          <button
+            type="button"
+            className="block-code__more"
+            aria-expanded={expanded}
+            aria-controls={bodyId}
+            onClick={() => setExpanded(current => !current)}
+          >
+            {expanded ? t('code.showLess') : t('code.showMore', { count: hiddenLines })}
+          </button>
+        ) : null}
+        <span className="sr-only" aria-live="polite">
+          {copyState === 'copied'
+            ? t('action.copied')
+            : copyState === 'failed'
+              ? t('code.copyFailed')
+              : ''}
+        </span>
+      </figure>
+    );
+  }
+);
 
 const FormulaView = memo(({ block }: { block: FormulaBlock }) => (
   <div className="block-formula" title="LaTeX">
@@ -610,59 +770,71 @@ function kvDisplayParts(label: string, value: string): { title: string; detail: 
   return { title: labelText, detail: valueText };
 }
 
-const KeyValueView = memo(({ block, sourceRefs }: { block: KeyValueBlock } & WithSources) => (
-  <dl className="block-kv">
-    {block.items.map(item => {
-      const { title, detail } = kvDisplayParts(item.label, item.value);
-      return (
-        <div
-          className={`kv-row${detail ? '' : ' kv-row--single'}`}
-          key={`${item.label}-${item.value}`}
-        >
-          <dt>
-            <TokenIcon token={item.icon} size={16} />
-            <span className="kv-row__label">
-              <InlineMarkdown text={title} sourceRefs={sourceRefs} />
-            </span>
-          </dt>
-          {detail ? (
-            <dd>
-              <InlineMarkdown text={detail} sourceRefs={sourceRefs} />
-            </dd>
-          ) : null}
-        </div>
-      );
-    })}
-  </dl>
-));
+const KeyValueView = memo(
+  ({ block, sourceRefs, onCiteClick }: { block: KeyValueBlock } & WithSources) => (
+    <dl className="block-kv">
+      {block.items.map(item => {
+        const { title, detail } = kvDisplayParts(item.label, item.value);
+        return (
+          <div
+            className={`kv-row${detail ? '' : ' kv-row--single'}`}
+            key={`${item.label}-${item.value}`}
+          >
+            <dt>
+              <TokenIcon token={item.icon} size={16} />
+              <span className="kv-row__label">
+                <InlineMarkdown text={title} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />
+              </span>
+            </dt>
+            {detail ? (
+              <dd>
+                <InlineMarkdown text={detail} sourceRefs={sourceRefs} onCiteClick={onCiteClick} />
+              </dd>
+            ) : null}
+          </div>
+        );
+      })}
+    </dl>
+  )
+);
 
-const StepsView = memo(({ block, sourceRefs }: { block: StepsBlock } & WithSources) => (
-  <ol className="block-steps">
-    {block.items.map((item, i) => {
-      const icon = item.icon ?? iconForStepStatus(item.status);
-      return (
-        <li key={i} className={item.status ? `step status-${item.status}` : 'step'}>
-          <div className="step-marker">
-            {/*
-              Маркер несёт порядковый номер, пока не известно состояние: номер —
-              факт из данных, а иконка статуса без статуса была бы выдумкой
-              (и одинаковой у всех строк).
-            */}
-            {icon ? <TokenIcon token={icon} size={16} /> : <span aria-hidden>{i + 1}</span>}
-          </div>
-          <div className="step-body">
-            <strong>
-              <InlineMarkdown text={item.title} sourceRefs={sourceRefs} />
-            </strong>
-            <p>
-              <InlineMarkdown text={item.body} sourceRefs={sourceRefs} />
-            </p>
-          </div>
-        </li>
-      );
-    })}
-  </ol>
-));
+const StepsView = memo(
+  ({ block, sourceRefs, onCiteClick }: { block: StepsBlock } & WithSources) => (
+    <ol className="block-steps">
+      {block.items.map((item, i) => {
+        const icon = item.icon ?? iconForStepStatus(item.status);
+        return (
+          <li key={i} className={item.status ? `step status-${item.status}` : 'step'}>
+            <div className="step-marker">
+              {/*
+                Маркер несёт порядковый номер, пока не известно состояние: номер —
+                факт из данных, а иконка статуса без статуса была бы выдумкой
+                (и одинаковой у всех строк).
+              */}
+              {icon ? <TokenIcon token={icon} size={16} /> : <span aria-hidden>{i + 1}</span>}
+            </div>
+            <div className="step-body">
+              <strong>
+                <InlineMarkdown
+                  text={item.title}
+                  sourceRefs={sourceRefs}
+                  onCiteClick={onCiteClick}
+                />
+              </strong>
+              <p>
+                <InlineMarkdown
+                  text={item.body}
+                  sourceRefs={sourceRefs}
+                  onCiteClick={onCiteClick}
+                />
+              </p>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  )
+);
 
 const ChartView = memo(({ block }: { block: ChartBlock }) => {
   const series = block.series[0];
@@ -727,4 +899,8 @@ const ChartView = memo(({ block }: { block: ChartBlock }) => {
   );
 });
 
-const WidgetView = memo(({ block }: { block: WidgetBlock }) => <WidgetEmbed block={block} />);
+const WidgetView = memo(
+  ({ block, surface }: { block: WidgetBlock; surface?: 'inline' | 'pane' }) => (
+    <WidgetEmbed block={block} surface={surface} />
+  )
+);

@@ -42,6 +42,10 @@ WORKDIR /app
 
 # Pin exact versions — mirror root uv.lock / pyproject extras.
 #
+# This `pip install` is the declaration of record for the image: `scripts/check_declared_deps.py`
+# parses it and fails when a module-level import is not pinned, when a pin is neither imported
+# nor recorded as runtime-only, or when a feature (JWTVerifier → pyjwt) loses its pin.
+#
 # Required by stubs / edms_adapter (do not assume transitive pulls):
 #   - fastmcp            : FastMCP, JWTVerifier, FastMCPProxy, ProxyClient
 #   - fastapi            : Header, HTTPException, status (mcp_stub_auth)
@@ -76,6 +80,8 @@ COPY --chown=mcp:mcp mcp_servers/${MCP_NAME}/ /app/mcp_servers/${MCP_NAME}/
 
 # Domain SoT for lean MCP images — only modules the adapters import.
 # Other files in domain/mcp/ (models, tool_policy, api_redaction, …) stay out.
+# `scripts/check_declared_deps.py` fails if an adapter imports a palatium_ai module that
+# has no COPY line below (this subset is not covered by pyproject.toml).
 COPY --chown=mcp:mcp src/palatium_ai/__init__.py /app/src/palatium_ai/__init__.py
 COPY --chown=mcp:mcp src/palatium_ai/domain/__init__.py /app/src/palatium_ai/domain/__init__.py
 COPY --chown=mcp:mcp src/palatium_ai/domain/mcp/__init__.py /app/src/palatium_ai/domain/mcp/__init__.py

@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ThinkingIndicator } from '../../src/components/ThinkingIndicator';
 import { MessageRow } from '../../src/components/MessageList';
 import { t } from '../../src/i18n';
@@ -119,5 +119,44 @@ describe('ThinkingIndicator', () => {
     );
 
     expect(screen.getByRole('status')).toHaveTextContent(t('msg.pending.composing'));
+  });
+
+  it('crossfades a mode change through a dying layer, then drops it', () => {
+    // Смена режима = новый слой поверх старого: у пресетов разная раскладка
+    // точек, поэтому подменять кадр в том же canvas'е нельзя — точки телепортируются.
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(
+        <ThinkingIndicator phase={{ state: 'solving', label: 'msg.pending.solving' }} />
+      );
+      const layers = () => document.querySelectorAll('.thinking-indicator__orb-layer');
+      expect(layers()).toHaveLength(1);
+      expect(layers()[0]).toHaveClass('thinking-indicator__orb-layer--active');
+
+      rerender(
+        <ThinkingIndicator phase={{ state: 'composing', label: 'msg.pending.composing' }} />
+      );
+      expect(layers()).toHaveLength(2);
+      expect(layers()[0]).not.toHaveClass('thinking-indicator__orb-layer--active');
+      expect(layers()[1]).toHaveClass('thinking-indicator__orb-layer--active');
+
+      // Уходящий слой живёт ровно длительность фейда из токена.
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+      expect(layers()).toHaveLength(1);
+      expect(layers()[0]).toHaveClass('thinking-indicator__orb-layer--active');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not stack a second layer when the mode is unchanged', () => {
+    const { rerender } = render(
+      <ThinkingIndicator phase={{ state: 'weaving', label: 'msg.pending.planning' }} />
+    );
+    rerender(<ThinkingIndicator phase={{ state: 'weaving', label: 'msg.pending.planning' }} />);
+
+    expect(document.querySelectorAll('.thinking-indicator__orb-layer')).toHaveLength(1);
   });
 });

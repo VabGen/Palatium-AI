@@ -144,13 +144,13 @@ def test_detach_reason_is_observable() -> None:
     assert AttachmentPromptPolicy.detach_reason(task_kind="knowledge_request", focus="current_uploads") == "attached"
 
 
-def test_unknown_focus_label_keeps_the_uploads() -> None:
-    """A malformed label must not silently drop evidence (fail-safe default)."""
+def test_unknown_focus_label_is_not_consent() -> None:
+    """A malformed label must not become «answer from the file» (P7-A2 fail-closed default)."""
     parsed = parse_classifier_output(
         '{"task_kind": "knowledge_request", "requires_mcp": false, "attachment_focus": "bogus", '
         '"confidence": 0.9, "reasoning": "x"}',
     )
-    assert parsed.attachment_focus == "current_uploads"
+    assert parsed.attachment_focus == "none"
 
 
 def test_explicit_none_focus_is_parsed() -> None:

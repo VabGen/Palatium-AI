@@ -147,6 +147,12 @@ async def test_followup_answer_overrides_false_clarification() -> None:
         content=("План встречи\n• Утреннее собрание (9:00–9:30)\n• Завершение встречи (15:00–15:15) — подведение итогов"),
     )
 
+    # Wording keeps the open goal's key terms («завершение», «встречи») so the P3 topic
+    # verifier holds the draft; an inflected-only answer («встреча завершается») reads
+    # as off-goal and would burn the bounded topic revision.
+    researcher_json = (
+        '{"summary": "Завершение встречи — в 15:00–15:15", "findings": [], "confidence": 0.95, "sources_used": ["prior_context"]}'
+    )
     harness, contextualizer, intent_agent, _pipeline_llm = make_dual_agent_stack(
         '{"task_kind": "clarification_needed", "requires_mcp": false, '
         '"candidate_capabilities": [], "confidence": 0.9, '
@@ -159,6 +165,9 @@ async def test_followup_answer_overrides_false_clarification() -> None:
                   "prior_assistant_excerpt": "Завершение встречи (15:00–15:15)",
                   "reasoning": "anaphora to prior schedule"
                 }""",
+        # The remapped false-clarify turn now reaches the Researcher, whose node is
+        # wired to the shared harness — its synthesis answer must be queued here.
+        extra_responses=[researcher_json],
     )
     graph = build_agent_graph(
         GraphAgents(
@@ -166,9 +175,7 @@ async def test_followup_answer_overrides_false_clarification() -> None:
             supervisor_agent=make_supervisor_agent(harness),
             weaving_agent=make_weaving_agent(harness=harness),
             researcher_agent=make_researcher_agent(
-                FakeLLMPort(
-                    '{"summary": "Встреча завершается в 15:00–15:15", "confidence": 0.95, "sources_used": ["prior_context"]}'
-                ),
+                FakeLLMPort(researcher_json),
                 harness=harness,
             ),
             coder_agent=make_coder_agent(harness=harness),
@@ -302,8 +309,10 @@ async def test_phatic_followup_skips_researcher_not_critic() -> None:
     assert len(llm_critic.calls) == 0
     # ADR 0020: the phatic turn goes to the writer; the template is not the live answer.
     assert len(formatter_llm.calls) == 1, "I20: a greeting is an utterance, not a report"
-    # Intent LLM only on the shared pipeline; Contextualizer skips social.
-    assert len(pipeline_llm.calls) == 1
+    # 055: Intent (shared pipeline) + Continuity. A short «как дела» after prior passes the
+    # elliptical length gate before the social exemption, so Continuity is consulted once and
+    # answers new_topic — the extra hop is the price of not dropping genuine follow-ups.
+    assert len(pipeline_llm.calls) == 2
     assert result.output is not None
     assert result.output.title is None
     paragraphs = [block.text for block in result.output.blocks if block.type == "paragraph"]

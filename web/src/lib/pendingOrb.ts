@@ -75,3 +75,49 @@ export function pendingPhaseForNode(node: string | null): PendingPhase {
   if (node === null || !Object.hasOwn(NODE_PHASES, node)) return DEFAULT_PENDING_PHASE;
   return NODE_PHASES[node] ?? DEFAULT_PENDING_PHASE;
 }
+
+/**
+ * Темп режимов сверх скорости пресета (`speed` из `thinking-orbs`).
+ *
+ * `solving` — пресет `rubik`: `solveCycle` крутит РОВНО ОДИН слой куба за слот.
+ * С запечённой `speed` 1.82 слот длится 0.42 / 1.82 ≈ 0.23 с, и на 64 px это
+ * читается не как «собираю кубик», а как рябь: точки дёргаются вразнобой.
+ * Множитель растягивает ход слоя до ≈0.42 с — движение становится осознанным
+ * шагом (подтверждено пользователем 2026-12-07).
+ *
+ * Значение 1 — режим как задуман библиотекой; менять чужие режимы незачем.
+ */
+const ORB_SPEED_SCALE: Readonly<Record<PendingOrbState, number>> = {
+  working: 1,
+  weaving: 1,
+  connecting: 1,
+  searching: 1,
+  solving: 0.55,
+  composing: 1,
+  shaping: 1,
+};
+
+/** Множитель темпа для режима орба; неизвестный режим — 1 (никакой магии). */
+export function orbSpeedScale(state: PendingOrbState): number {
+  const scale = ORB_SPEED_SCALE[state];
+  return Number.isFinite(scale) && scale > 0 ? scale : 1;
+}
+
+/**
+ * Длительность фейда слоя орба из CSS-токена: `--duration-fast` читается у
+ * элемента внутри scope темы, чтобы правка токена не оставляла орб с чужим
+ * таймингом.
+ *
+ * Кривую и саму интерполяцию владеет CSS (`transition: opacity`), здесь живёт
+ * только жизнь слоя: сколько он висит на экране после потери активности.
+ *
+ * `fallbackMs` — значение из `tokens.css` и заодно результат в jsdom, где
+ * `getComputedStyle` не резолвит custom properties.
+ */
+export function readCssTimeMs(raw: string, fallbackMs: number): number {
+  const value = raw.trim();
+  if (value === '') return fallbackMs;
+  const amount = Number.parseFloat(value);
+  if (!Number.isFinite(amount) || amount <= 0) return fallbackMs;
+  return /ms$/.test(value) ? amount : amount * 1000;
+}

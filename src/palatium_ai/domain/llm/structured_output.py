@@ -97,20 +97,38 @@ def strict_json_schema_from_dict(schema: Mapping[str, Any]) -> dict[str, Any]:
     return cast("dict[str, Any]", _strictify(dict(schema)))
 
 
+#: Keywords dropped from the wire schema because they break the *decoder*, not the contract.
+#:
+#: Measured against the corporate gateway (2026-12-07, deterministic across retries): a
+#: string property carrying ``minLength``/``maxLength`` makes the constrained decoder stop
+#: emitting ``\n`` escapes and write spaces instead. ``CoderOutput.summary`` declares
+#: ``min_length=1``, so every coder draft lost every line break — the ```python / ```html
+#: fences stopped being fences and the answer reached the screen as one wall of code
+#: (live log ``formatter.worker_writer blocks=1`` for a two-file draft). ``title``,
+#: ``description`` and numeric bounds were measured harmless and stay.
+#:
+#: Dropping them loses no guarantee: the completion is validated against the same pydantic
+#: model (``min_length``/``max_length`` included) after the call, which is where the
+#: contract was enforced anyway — the decoder only ever optimised against it.
+_DECODER_HOSTILE_KEYWORDS: frozenset[str] = frozenset({"minLength", "maxLength"})
+
+
 def _strictify(node: Any) -> Any:
     """Recursively enforce the strict-mode contract on a JSON Schema node.
 
-    ``default`` is dropped (it is what makes the model skip a field). Every
-    object with explicit ``properties`` gets ``additionalProperties: false`` and
-    a full ``required`` list. Map-shaped nodes (``additionalProperties`` as a
-    schema, no ``properties``) are left untouched — forcing them to object with
-    fixed keys would reject the free-form payload they exist to carry.
+    ``default`` is dropped (it is what makes the model skip a field), and so are
+    the length keywords the gateway's decoder cannot handle (see
+    ``_DECODER_HOSTILE_KEYWORDS``). Every object with explicit ``properties`` gets
+    ``additionalProperties: false`` and a full ``required`` list. Map-shaped nodes
+    (``additionalProperties`` as a schema, no ``properties``) are left untouched —
+    forcing them to object with fixed keys would reject the free-form payload they
+    exist to carry.
     """
     if isinstance(node, list):
         return [_strictify(item) for item in node]
     if not isinstance(node, dict):
         return node
-    result = {key: _strictify(value) for key, value in node.items() if key != "default"}
+    result = {key: _strictify(value) for key, value in node.items() if key != "default" and key not in _DECODER_HOSTILE_KEYWORDS}
     if result.get("type") == "object" and "properties" in result:
         result["additionalProperties"] = False
         result["required"] = list(result["properties"].keys())

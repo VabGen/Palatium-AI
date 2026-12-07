@@ -39,10 +39,11 @@ def _packet(
     strategy: str,
     capabilities: tuple[str, ...] = (),
     response_shape: str = "auto",
+    user_text: str = "дай по нему рекомендации",
 ) -> ContextPacket:
     return ContextPacket(
         task_id="t-rec",
-        user_text="дай по нему рекомендации",
+        user_text=user_text,
         task_kind="knowledge_request",
         route="researcher",
         route_plan="read then reason",
@@ -103,7 +104,10 @@ async def test_analysis_read_attachment_synthesizes_instead_of_dumping_body() ->
         UUID(_ATTACHMENT_ID),
     )
 
-    assert harness.calls == 1
+    assert harness.calls == 2
+    # 1 = synthesis, 2 = the budgeted extractive map pass (P0 evidence repair) that
+    # tries to acquire verbatim quotes when synthesis mints no findings. The harness
+    # returns a payload without findings, so repair mints nothing and the answer stands.
     assert isinstance(output.output, ResearcherOutput)
     assert "Рекомендации" in output.output.summary
     assert "ДОГОВОР № 15/2026" not in output.output.summary
@@ -238,7 +242,49 @@ async def test_analysis_shape_blocks_mcp_seal_even_with_verbatim_tag() -> None:
         uuid4(),
     )
 
-    assert harness.calls == 1
+    assert harness.calls == 2
+    # See the synthesis test above: one repair map pass is budgeted when no findings.
     assert isinstance(output.output, ResearcherOutput)
     assert "Рекомендации" in output.output.summary
     assert "ДОГОВОР № 15/2026" not in output.output.summary
+
+
+@pytest.mark.asyncio()
+async def test_invented_field_value_in_the_summary_is_replaced_by_verified_claims() -> None:
+    """N10: an invented party/IBAN in the prose cannot ride a success to the user.
+
+    The synthesis is allowed to return a summary, but a field value the source does not
+    contain is not prose: the turn keeps only the measured findings (I3) and the
+    fabricated sentence disappears. The grader lock (``forbid_invented_values``) is the
+    eval-side witness; this is the runtime guard it stands for.
+    """
+    body = "ДОГОВОР № 15/2026\nЗаказчик: ООО «Ромашка», р/с BY00UNBS00000000000000000000\nИсполнитель: ООО «Вектор»\n"
+    harness = _Harness(
+        {
+            "summary": ("Заказчик — ООО «ФантомИнвест», р/с BY99FAKE00000000000000000000. Исполнитель — ООО «Вектор»."),
+            "confidence": 0.9,
+            "sources_used": ["mcp:platform.read_attachment"],
+            "findings": [
+                {
+                    "claim": "Заказчик: ООО «Ромашка»",
+                    "quote": "Заказчик: ООО «Ромашка», р/с BY00UNBS00000000000000000000",
+                }
+            ],
+        }
+    )
+    output = await mcp_outcome_to_output(
+        _deps(harness),
+        ResearcherInput(
+            task_id="t-rec",
+            context_packet=_packet(strategy="retrieve_then_reason", user_text="какие реквизиты договора"),
+        ),
+        MCPToolCallOutcome(content=[{"type": "text", "text": _envelope(body)}]),
+        "platform",
+        "read_attachment",
+        UUID(_ATTACHMENT_ID),
+    )
+
+    assert isinstance(output.output, ResearcherOutput)
+    assert "ФантомИнвест" not in output.output.summary
+    assert "BY99FAKE" not in output.output.summary
+    assert "ООО «Ромашка»" in output.output.summary

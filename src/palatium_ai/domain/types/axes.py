@@ -38,9 +38,18 @@ ModelTier = Literal["nano", "small", "mid", "frontier", "deep_reasoning"]
 #: store deterministically (I8), so the turn owes no retrieval and no generation.
 #: Expanding the closed list is a contract change with a written reason (010/055) —
 #: SPEC-004 §10 п.1, ratified in Wave 0.
+#:
+#: ``general_request`` (P7 step 3, owner 2026-12-07): an ask that carries its own payload
+#: (pasted code, a calculation, a definition, a standalone text) and points at no source.
+#: The *label* is owned by code, not by the model: ``GeneralTaskPolicy`` derives it from
+#: structural facts (no upload, no thread-file bind, no doc-role mention, no «only from the
+#: source» request, no declared need for the user's data) and the classifier's own label is
+#: only advisory — a source signal demotes it back to ``knowledge_request``. That is why the
+#: kind may exist on the wire without any prompt instruction ever having to guess it.
 TaskKind = Literal[
     "capability_discovery",
     "knowledge_request",
+    "general_request",
     "multi_step_workflow",
     "tool_execution",
     "response_formatting",
@@ -109,6 +118,21 @@ IdentityAskAxisKind = Literal[
 ]
 IDENTITY_ASK_AXIS_DEFAULT: IdentityAskAxisKind = "none"
 
+#: Normalized *output* axis. ``IdentityAskPolicy.normalize`` maps the closed wire
+#: label onto one ``ProfileSlot``; the confirm path (``axis_for_slot``) can also
+#: carry SED-captured name parts, so the normalized value is wider than the label
+#: the classifier prompt declares. Wire stays ``IdentityAskAxisKind``.
+IdentityAskAxis = Literal[
+    "none",
+    "user.preferred_name",
+    "user.first_name",
+    "user.middle_name",
+    "user.last_name",
+    "user.locale",
+    "user.org",
+    "user.location",
+]
+
 # Which attachments of the current turn the ask targets (Level 1 priority hierarchy).
 #   auto   — no explicit plurality; a general ask covers every eligible file;
 #   all    — the ask explicitly covers the whole set ("по всем документам");
@@ -132,14 +156,18 @@ AttachmentKind = Literal["any", "image", "document"]
 ATTACHMENT_KIND_DEFAULT: AttachmentKind = "any"
 
 # Whether the ask targets the files uploaded in *this* turn (the Intent Guard).
-#   current_uploads — the uploads are the subject of the ask (default; fail-safe);
-#   none            — the ask is explicitly not about them ("вопрос не про файлы"):
-#                     the fenced text is withheld from every prompt, so a chitchat
-#                     or memory turn cannot quote a document the user asked to ignore.
-# Default keeps the evidence: dropping a fence the model needed causes invention,
-# which is the more dangerous error (055). Only an explicit intent label detaches it.
+#   current_uploads — the uploads are the subject of the ask;
+#   none            — the ask is not about them: the fenced text is withheld from
+#                     every prompt, so a chitchat or memory turn cannot quote a
+#                     document the user set aside.
+# P7-A2 (owner 2026-12-06): the *default* is ``none``. A file that is merely sitting
+# in the thread is not a request to answer from it; the old default read a missing
+# axis as consent and put a whole contract into every later prompt (34.4 % source
+# leak in the P7 baseline). A file uploaded in this turn is kept by the upload itself
+# (``AttachmentTurnContext``) and an explicit file signal promotes ``current_uploads``,
+# so the fail-closed direction loses no evidence the ask actually asked for.
 AttachmentFocus = Literal["current_uploads", "none"]
-ATTACHMENT_FOCUS_DEFAULT: AttachmentFocus = "current_uploads"
+ATTACHMENT_FOCUS_DEFAULT: AttachmentFocus = "none"
 
 # Interactive memory mutation (E2E-01/03). Orthogonal to task_kind: the ask is an
 # execution against the memory gate, so a worker must never answer it from prose.
@@ -449,6 +477,7 @@ __all__ = [
     "FormatterSchemaOutcome",
     "FormatterStyleHint",
     "GroundingMode",
+    "IdentityAskAxis",
     "IdentityAskAxisKind",
     "LocaleRepairOutcome",
     "MemoryMutationKind",

@@ -60,13 +60,18 @@ def _block(filename: str, *, mime_type: str = "application/pdf") -> AttachmentCo
 
 
 def _classification(**overrides: object) -> IntentTaskResult:
-    output = IntentClassifierOutput(
-        task_kind="knowledge_request",
-        requires_mcp=False,
-        confidence=0.9,
-        reasoning="test",
-        **overrides,
-    )
+    payload: dict[str, object] = {
+        "task_kind": "knowledge_request",
+        "requires_mcp": False,
+        # The classifier schema requires this axis; a fixture that omitted it used to
+        # get "include" from the default. P7-A2 makes the default ``none``, so the
+        # fixture states the same fact the real payload states.
+        "attachment_focus": "current_uploads",
+        "confidence": 0.9,
+        "reasoning": "test",
+    }
+    payload.update(overrides)
+    output = IntentClassifierOutput(**payload)  # type: ignore[arg-type]
     return IntentTaskResult(
         task_id="task-1",
         agent_role="intent_classifier",

@@ -156,6 +156,30 @@ class AttachmentIntegrityError(AttachmentError):
         super().__init__(f"attachment {attachment_id} failed content integrity check")
 
 
+class AttachmentPreviewUnsupportedError(AttachmentError):
+    """No preview projection is wired for this media type (415, not a refusal).
+
+    PDF and images are rendered by the client from the original bytes; other
+    formats without a projector fall back to download rather than to a guess.
+    """
+
+    def __init__(self, *, mime_type: str) -> None:
+        self.mime_type = mime_type
+        super().__init__(f"no preview projection for media type {mime_type!r}")
+
+
+class AttachmentPreviewFailedError(AttachmentError):
+    """The projector could not read the stored bytes (corrupt/encrypted archive).
+
+    Distinct from an unsupported type: the type is known, the file is unreadable,
+    and the UI must offer the original download instead of a blank pane.
+    """
+
+    def __init__(self, attachment_id: UUID) -> None:
+        self.attachment_id = attachment_id
+        super().__init__(f"preview projection failed for attachment {attachment_id}")
+
+
 __all__ = [
     "AttachmentChunkedUploadError",
     "AttachmentConnectorUnavailableError",
@@ -166,6 +190,8 @@ __all__ = [
     "AttachmentModeMismatchError",
     "AttachmentNotFoundError",
     "AttachmentNotUsableError",
+    "AttachmentPreviewFailedError",
+    "AttachmentPreviewUnsupportedError",
     "AttachmentRestoreNotAllowedError",
     "AttachmentThreadRequiredError",
     "AttachmentTooLargeError",

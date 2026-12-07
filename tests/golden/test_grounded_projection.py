@@ -96,10 +96,16 @@ def test_one_grounded_turn_reads_as_the_measured_findings() -> None:
     assert headings == ["Факты", "Риски", "Пробелы в документе"]
     paragraphs = [block.text for block in document.blocks if isinstance(block, ParagraphBlock)]
     # Block 0 is the measured verdict line (answer-first); every claim follows it.
-    assert paragraphs[0] == ("Подтверждённых пунктов: 3. Прочитано: 9 из 9 страниц. Пунктов с дословным подтверждением: 3 из 3.")
+    # P7-1E: two measurements only — the evidence ratio «N of M» is not copy.
+    # P7 (2026-12-06): the read is complete, so no coverage sentence is painted at all.
+    assert paragraphs[0] == "Подтверждённых пунктов: 3."
     claims = paragraphs[1:]
     assert len(claims) == len(measured.findings), "no finding may be dropped"
-    assert claims == [finding.claim + f" [{index}]" for index, finding in enumerate(measured.findings, start=1)]
+    # One chip per *source*, not per quote (P4): the client resolves ``[n]`` against
+    # ``source_refs[n-1]``, so three quotes from one attachment share ``[1]`` while the
+    # panel still lists all three measured quotes under it.
+    assert claims == [finding.claim + " [1]" for finding in measured.findings]
+    assert len(document.meta.source_refs) == 1
     assert {citation.quote for citation in document.meta.citations} == set(_QUOTES.values())
     assert all(citation.source_id == str(_ATTACHMENT) for citation in document.meta.citations)
 

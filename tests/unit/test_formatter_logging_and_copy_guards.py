@@ -73,7 +73,7 @@ def _coverage() -> Coverage:
     return Coverage(
         unit_kind="page",
         units_total=2,
-        units_read=2,
+        units_read=1,
         findings_total=1,
         findings_with_evidence=1,
         requirements_total=0,
@@ -88,7 +88,9 @@ def test_a_broken_coverage_row_yields_no_line_instead_of_killing_the_turn(
 ) -> None:
     monkeypatch.setattr(coverage_lines._messages, "localized_message", lambda *_a, **_k: template)
 
-    assert coverage_lines.coverage_read_line(_coverage(), locale="en-US") == ""
+    # A partial page read is the only state that formats the row; ``None`` would pass
+    # this test without ever touching the template.
+    assert coverage_lines.coverage_read_line(_coverage(), locale="en-US", read_complete=False) == ""
 
 
 def test_a_working_coverage_row_still_renders(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -99,4 +101,4 @@ def test_a_working_coverage_row_still_renders(monkeypatch: pytest.MonkeyPatch) -
         lambda *_a, **_k: "Read {read} of {total} pages.",
     )
 
-    assert coverage_lines.coverage_read_line(_coverage(), locale="en-US") == "Read 2 of 2 pages."
+    assert coverage_lines.coverage_read_line(_coverage(), locale="en-US", read_complete=False) == "Read 1 of 2 pages."

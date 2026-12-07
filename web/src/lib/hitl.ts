@@ -59,6 +59,12 @@ export function formatHitlError(err: unknown): string {
 export type AssistantMessageFields = {
   document: FormatterTaskResult['output'];
   hitlCards: HITLCardView[];
+  /**
+   * Formatter task this answer came from. The export endpoint records it on the
+   * generated attachment, so re-downloading the same answer updates one file row
+   * instead of adding a duplicate (ADR-0040).
+   */
+  taskId: string | null;
   _requiresReview: boolean;
   _pendingReview: boolean;
   error?: string;
@@ -82,6 +88,7 @@ export function fieldsFromFormatterResult(result: FormatterTaskResult): Assistan
   return {
     document,
     hitlCards,
+    taskId: result.task_id || null,
     _requiresReview: requiresReview,
     // Never a contentless "moderator" wait: HITL is cards on a draft, else it's a failure.
     _pendingReview: false,

@@ -1,0 +1,576 @@
+{
+ "version": 1,
+ "split": "test",
+ "authored": "2026-12-07",
+ "language": "ru/en mixed",
+ "note": "K0 audit set. Expectations name the skills whose *declared purpose* covers the ask; authored before any measurement, by the same person who ran the audit (optimistic upper bound, not an independent validation).",
+ "items": [
+  {
+   "id": "t01",
+   "category": "documents",
+   "text": "подготовь возражение на исковое заявление",
+   "expected": [
+    "document-drafting"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t02",
+   "category": "documents",
+   "text": "нужен проект приказа о переводе сотрудника",
+   "expected": [
+    "document-drafting"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t03",
+   "category": "documents",
+   "text": "оформи акт приёма-передачи оборудования",
+   "expected": [
+    "document-drafting"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t04",
+   "category": "documents",
+   "text": "сделай справку по кредиторской задолженности",
+   "expected": [
+    "report-writing"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t05",
+   "category": "documents",
+   "text": "напиши пояснительную записку к бюджету",
+   "expected": [
+    "report-writing"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t06",
+   "category": "documents",
+   "text": "зафиксируй решения встречи: кто, что, когда",
+   "expected": [
+    "meeting-minutes",
+    "structured-minutes"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t07",
+   "category": "documents",
+   "text": "из заметок собери протокол с поручениями",
+   "expected": [
+    "structured-minutes",
+    "meeting-minutes"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t08",
+   "category": "documents",
+   "text": "собери deck из 8 слайдов про результаты года",
+   "expected": [
+    "presentation-outline"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: deck"
+  },
+  {
+   "id": "t09",
+   "category": "documents",
+   "text": "нужна структура доклада на конференцию",
+   "expected": [
+    "presentation-outline"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t10",
+   "category": "documents",
+   "text": "PRD на фичу автоподбора исполнителя",
+   "expected": [
+    "product-spec",
+    "product-spec-writer"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: PRD"
+  },
+  {
+   "id": "t11",
+   "category": "documents",
+   "text": "опиши SOP для приёма заявок",
+   "expected": [
+    "process-doc"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: SOP"
+  },
+  {
+   "id": "t12",
+   "category": "documents",
+   "text": "регламент процесса закупок с исключениями",
+   "expected": [
+    "process-doc"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t13",
+   "category": "documents",
+   "text": "оформи резолюцию руководителя в поручение со сроком",
+   "expected": [
+    "document-drafting",
+    "meeting-minutes"
+   ],
+   "expect_no_skill": false,
+   "note": "EDMS"
+  },
+  {
+   "id": "t14",
+   "category": "letters",
+   "text": "ответь на рекламацию от клиента",
+   "expected": [
+    "business-correspondence",
+    "support-response-writer"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t15",
+   "category": "letters",
+   "text": "письмо клиенту с извинением за срыв срока",
+   "expected": [
+    "business-correspondence",
+    "professional-email-composer",
+    "support-response-writer"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t16",
+   "category": "letters",
+   "text": "напоминание контрагенту об оплате",
+   "expected": [
+    "business-correspondence",
+    "professional-email-composer"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t17",
+   "category": "letters",
+   "text": "HTML-письмо для подтверждения заказа",
+   "expected": [
+    "html-mailer-builder",
+    "email-newsletter-builder"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: HTML"
+  },
+  {
+   "id": "t18",
+   "category": "letters",
+   "text": "дайджест для подписчиков на почту",
+   "expected": [
+    "email-newsletter-builder"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t19",
+   "category": "approval",
+   "text": "оцени юридические риски рамочного договора",
+   "expected": [
+    "legal-risk-assessment"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t20",
+   "category": "approval",
+   "text": "проверь политику конфиденциальности на утечки данных",
+   "expected": [
+    "tos-clause-scanner"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t21",
+   "category": "approval",
+   "text": "GDPR-чеклист для нового сервиса",
+   "expected": [
+    "regulatory-audit-generator"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: GDPR"
+  },
+  {
+   "id": "t22",
+   "category": "analysis",
+   "text": "посчитай динамику конверсии по неделям",
+   "expected": [
+    "data-analysis"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t23",
+   "category": "analysis",
+   "text": "в таблице метрики по каналам, найди аномалии",
+   "expected": [
+    "data-analysis"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t24",
+   "category": "analysis",
+   "text": "построй график выручки по регионам",
+   "expected": [
+    "chart-image",
+    "data-analysis"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t25",
+   "category": "analysis",
+   "text": "разбери P&L и cash flow",
+   "expected": [
+    "financial-statement-analyzer"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: P&L"
+  },
+  {
+   "id": "t26",
+   "category": "analysis",
+   "text": "сравни ETF по шарпу и корреляции",
+   "expected": [
+    "fund-risk-compare"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t27",
+   "category": "analysis",
+   "text": "матрица выбора CRM: критерии и веса",
+   "expected": [
+    "weighted-scorer"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: CRM"
+  },
+  {
+   "id": "t28",
+   "category": "analysis",
+   "text": "посчитай NRR и CAC для SaaS",
+   "expected": [
+    "saas-metrics-coach"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t29",
+   "category": "code",
+   "text": "найди уязвимость SSRF в этом коде",
+   "expected": [
+    "secure-code-review"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t30",
+   "category": "code",
+   "text": "ривью кода на broken access control",
+   "expected": [
+    "secure-code-review",
+    "code-explanation"
+   ],
+   "expect_no_skill": false,
+   "note": "typo: ривью"
+  },
+  {
+   "id": "t31",
+   "category": "code",
+   "text": "объясни почему этот цикл бесконечный",
+   "expected": [
+    "code-explanation"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t32",
+   "category": "code",
+   "text": "дай упражнение на бинарный поиск и разбери решение",
+   "expected": [
+    "code-mentor"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t33",
+   "category": "code",
+   "text": "потренируй меня на поведенческом интервью",
+   "expected": [
+    "mock-interview-drill",
+    "code-mentor"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t34",
+   "category": "code",
+   "text": "сначала тест, потом код — как?",
+   "expected": [
+    "test-driven-dev"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t35",
+   "category": "code",
+   "text": "тест-план для нового API",
+   "expected": [
+    "test-suite-architect"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t36",
+   "category": "code",
+   "text": "оптимизируй запрос и объясни план выполнения",
+   "expected": [
+    "sql-insight"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t37",
+   "category": "code",
+   "text": "нарисуй архитектуру сервиса в Mermaid",
+   "expected": [
+    "code-to-diagram"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: Mermaid"
+  },
+  {
+   "id": "t38",
+   "category": "code",
+   "text": "углуби модули, убери мелкие абстракции",
+   "expected": [
+    "deep-module-refactor"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t39",
+   "category": "translation",
+   "text": "переведи презентацию на английский",
+   "expected": [
+    "translation-and-locale",
+    "translation-craft",
+    "presentation-outline"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t40",
+   "category": "translation",
+   "text": "локализуй ошибки интерфейса на ru-RU",
+   "expected": [
+    "localization-toolkit",
+    "translation-and-locale"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t41",
+   "category": "translation",
+   "text": "translate this email into Russian, keep the tone",
+   "expected": [
+    "translation-and-locale",
+    "translation-craft"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual"
+  },
+  {
+   "id": "t42",
+   "category": "planning",
+   "text": "составь roadmap на полгода",
+   "expected": [
+    "plan-and-okr"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: roadmap"
+  },
+  {
+   "id": "t43",
+   "category": "planning",
+   "text": "спланируй спринт с зависимостями",
+   "expected": [
+    "sprint-plan-builder"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t44",
+   "category": "planning",
+   "text": "оцени сроки разработки в человеко-днях",
+   "expected": [
+    "project-sizing-guide"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t45",
+   "category": "planning",
+   "text": "разбей цель на измеримые шаги с датами",
+   "expected": [
+    "plan-and-okr"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t46",
+   "category": "planning",
+   "text": "стресс-тест моего решения вопросами",
+   "expected": [
+    "cross-examine"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t47",
+   "category": "marketing",
+   "text": "напиши продающий текст для страницы тарифов",
+   "expected": [
+    "marketing-copy",
+    "copywriting",
+    "pricing-strategy"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t48",
+   "category": "marketing",
+   "text": "вычитай текст, убери канцелярит",
+   "expected": [
+    "copy-editing",
+    "humanizer"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t49",
+   "category": "marketing",
+   "text": "проверь сайт на технические SEO-ошибки",
+   "expected": [
+    "seo-audit"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t50",
+   "category": "marketing",
+   "text": "статья под поисковый запрос про доставку",
+   "expected": [
+    "seo-content-writer"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t51",
+   "category": "marketing",
+   "text": "сделай тред в X про запуск",
+   "expected": [
+    "x-thread-crafter"
+   ],
+   "expect_no_skill": false,
+   "note": ""
+  },
+  {
+   "id": "t52",
+   "category": "marketing",
+   "text": "напиши 10 вариантов объявлений для A/B",
+   "expected": [
+    "ad-creative",
+    "marketing-copy"
+   ],
+   "expect_no_skill": false,
+   "note": "bilingual: A/B"
+  },
+  {
+   "id": "t53",
+   "category": "none",
+   "text": "спасибо, всё понятно",
+   "expected": [],
+   "expect_no_skill": true,
+   "note": ""
+  },
+  {
+   "id": "t54",
+   "category": "none",
+   "text": "какая сегодня погода в Минске",
+   "expected": [],
+   "expect_no_skill": true,
+   "note": ""
+  },
+  {
+   "id": "t55",
+   "category": "letters",
+   "text": "приветсвие для нового сотрудника",
+   "expected": [
+    "business-correspondence",
+    "document-drafting"
+   ],
+   "expect_no_skill": false,
+   "note": "typo: приветсвие"
+  }
+ ]
+}

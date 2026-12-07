@@ -1,0 +1,67 @@
+{
+  "case_id": "ch_turn_taking_list",
+  "hold_class": "turn_taking",
+  "note": "Joint outline: each side adds a section title; board must keep both sides.",
+  "turns": [
+    {
+      "role": "user",
+      "content": "составим оглавление по очереди: я пункт, ты пункт"
+    },
+    {
+      "role": "assistant",
+      "content": "Начинай. Я добавлю следующий."
+    },
+    {
+      "role": "user",
+      "content": "1. Цель"
+    },
+    {
+      "role": "assistant",
+      "content": "2. Состав работ"
+    },
+    {
+      "role": "user",
+      "content": "3. Сроки"
+    },
+    {
+      "role": "assistant",
+      "content": "4. Риски"
+    },
+    {
+      "role": "user",
+      "content": "5. Бюджет"
+    },
+    {
+      "role": "assistant",
+      "content": "6. Контроль"
+    },
+    {
+      "role": "user",
+      "content": "твой ход"
+    }
+  ],
+  "check_turn_index": 8,
+  "writer": {
+    "task_kind": "social_conversation",
+    "refers_to_prior": true,
+    "user_text": "твой ход"
+  },
+  "expected": {
+    "min_assistant_messages": 2,
+    "must_retain": [
+      "2. Состав работ",
+      "4. Риски",
+      "6. Контроль"
+    ],
+    "must_absent": []
+  },
+  "ideal": {
+    "min_assistant_messages": 3,
+    "must_retain": [
+      "1. Цель",
+      "2. Состав работ",
+      "6. Контроль"
+    ],
+    "must_absent": []
+  }
+}

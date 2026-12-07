@@ -99,3 +99,14 @@ ADR — не бюрократия, а страховка от повторног
 | [0031](0031-edms-embed-token-exchange.md) | Embed auth: SED exchange + server-bound bearer | accepted |
 | [0032](0032-answer-source-routing.md) | Ось `answer_source` — мир ответа; reject phrase-if routing | accepted |
 | [0033](0033-bounded-model-driven-tool-selection.md) | Bounded model-driven tools в Worker; граф = safety scaffold (supersedes 0009 in part) | accepted |
+| [0034](0034-answer-channel-vs-turn-metadata.md) | Ответ = `blocks`, метаданные (`findings`, `confidence`) = отдельный канал `turn_meta` | proposed |
+| [0035](0035-skills-catalog-single-source.md) | Каталог навыков: один источник на диске + read-only `GET /api/skills`; reject browser-mock | accepted |
+| [0036](0036-skill-catalog-budget-and-russian-descriptions.md) | 81 навык: бюджет каталога 8000 + русское описание как контракт маршрутизации; скрипты паков копируются | accepted |
+| [0037](0037-skill-reference-body-then-reference.md) | `skill_reference` = тело `SKILL.md`, затем `reference.md` (уточняет 0035 §3) | accepted |
+| [0038](0038-vendored-skill-scripts-lint-scope.md) | Скрипты skill-паков: вендорный код вне стилевого линта, под провенанс/compile/syntax-гейтом | accepted |
+| [0039](0039-runtime-dependency-closure.md) | Module-level импорт в `src/` = core-зависимость: python-docx/pyyaml/python-multipart/pillow в `dependencies`, deepeval вне lock, гейт `check_declared_deps` | accepted |
+| [0040](0040-generated-document-attachments.md) | Экспортированный PDF/DOCX = вложение: `origin` (`uploaded`/`generated`/`sandbox`) + `source_task_id`; список файлов треда читается с сервера | accepted |
+| [0041](0041-xlsx-export-and-chart-raster.md) | XLSX — третий носитель (`POST /api/documents/export/xlsx`), `ChartBlock` → PNG без matplotlib, `openpyxl` в core | accepted |
+| [0042](0042-deterministic-general-request-routing.md) | Детерминированная маршрутизация general-запроса | proposed |
+| [0043](0043-document-tools-vs-connectors.md) | Документные инструменты (PDF/Excel/Word) — наша функция; Gmail/Calendar/Drive/Outlook/Email — внешние коннекторы за OAuth и HITL | proposed |
+| [0044](0044-run-click-is-consent.md) | Run-клик в Python-фенсе = согласие: `/execute` запускает сразу, без второй карточки; step-up остаётся на карточном пути | accepted |

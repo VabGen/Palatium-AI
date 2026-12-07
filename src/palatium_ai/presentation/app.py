@@ -40,8 +40,10 @@ from palatium_ai.presentation.api.routers import (
     intents,
     memory,
     metrics,
+    plugins,
     projects,
     sessions,
+    skills,
 )
 from palatium_ai.presentation.middleware.auth import AuthMiddleware
 from palatium_ai.presentation.middleware.edms_exchange_origin import EdmsExchangeOriginMiddleware
@@ -143,9 +145,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(agents.router, prefix="/api/agents", tags=["agents"])
     application.include_router(sessions.router, prefix="/api/sessions", tags=["sessions"])
     application.include_router(projects.router, prefix="/api/projects", tags=["projects"])
+    application.include_router(skills.router, prefix="/api/skills", tags=["skills"])
     application.include_router(intents.router, prefix="/api/intents", tags=["intents"])
     application.include_router(hitl.router, prefix="/api/hitl", tags=["hitl"])
     application.include_router(documents.router, prefix="/api/documents", tags=["documents"])
+    application.include_router(plugins.router, prefix="/api/plugins", tags=["plugins"])
     application.include_router(attachments.router, prefix="/api/attachments", tags=["attachments"])
     application.include_router(memory.router, prefix="/api/memory", tags=["memory"])
     application.include_router(code_execute.router, prefix="/api/code-execute", tags=["code-execute"])
@@ -340,18 +344,14 @@ def _assert_identity_hardening(settings: Settings) -> None:
         secret = raw.get_secret_value().strip() if raw is not None else ""
         if len(secret) < 32:
             raise RuntimeError(
-                "JWT_SECRET must be at least 32 characters for Palatium-as-issuer "
-                "when ENVIRONMENT is staging or production"
+                "JWT_SECRET must be at least 32 characters for Palatium-as-issuer when ENVIRONMENT is staging or production"
             )
         if _is_weak_jwt_issuer_secret(secret):
             raise RuntimeError(
-                "JWT_SECRET looks like a lab placeholder; set a unique issuer secret "
-                "when ENVIRONMENT is staging or production"
+                "JWT_SECRET looks like a lab placeholder; set a unique issuer secret when ENVIRONMENT is staging or production"
             )
-    elif not (algorithm.startswith("RS") or algorithm.startswith("ES")):
-        raise RuntimeError(
-            f"Unsupported JWT_ALGORITHM {algorithm!r} when ENVIRONMENT is staging or production"
-        )
+    elif not algorithm.startswith(("RS", "ES")):
+        raise RuntimeError(f"Unsupported JWT_ALGORITHM {algorithm!r} when ENVIRONMENT is staging or production")
     # 020: allowed origins are an explicit allow-list; loopback defaults must not leak into a hardened env.
     loopback = tuple(origin for origin in settings.security.cors_origin_list if _is_loopback_origin(origin))
     if loopback:

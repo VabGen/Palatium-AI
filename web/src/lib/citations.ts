@@ -63,6 +63,16 @@ export function citationPosition(citation: CitationRef): CitationPosition {
   return { kind: 'none' };
 }
 
+/** True when the provider gave a page or character range we can deep-link. */
+export function citationHasSourcePosition(citation: CitationRef): boolean {
+  return citationPosition(citation).kind !== 'none';
+}
+
+/** True when a source group has at least one locate-able citation. */
+export function groupHasSourcePosition(group: CitationGroup): boolean {
+  return group.citations.some(citationHasSourcePosition);
+}
+
 /**
  * Ключ для React и для дедупликации.
  *

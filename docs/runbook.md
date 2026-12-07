@@ -2096,6 +2096,17 @@ default 3). Cross-encoder (`sentence-transformers`) в Host не подключ�
 пайплайн с `force_mask_injection` или маскирует уже сохранённый derived text. Audit:
 `attachment_restore_requested` → `attachment_restore_approved`.
 
+**Сгенерированные файлы (ADR-0040).** `POST /api/documents/export/{pdf,docx}` рендерит ответ и
+дополнительно регистрирует байты как вложение треда: `origin="generated"`, `mode="attach"`,
+`status="ready"`, `source_task_id` = `task_id` из тела запроса; TTL — общий `attach_ttl_seconds`.
+Строка создаётся **без** AV/parse-конвейера (байты произвёл наш рендерер, парсить их нечем и
+незачем), поэтому `derived_text_key` пуст и `citation-locate` по такому файлу отвечает 409.
+Повторное скачивание того же ответа дедуплицируется по `content_sha256` + `source_task_id`.
+Отказ политики (например, размер) не ломает скачивание: файл отдаётся, в лог уходит
+`export.attachment_registration_refused`. Клиент строит «Все файлы» из
+`GET /api/attachments?thread_id=…` (поля `origin`/`source_task_id` есть в ответе), а не из
+payload'ов сообщений.
+
 ### 16.6. Retention (TTL) и sweeper
 
 - Момент истечения: `expires_at` = now + `ATTACHMENTS_ATTACH_TTL_SECONDS` для `mode=attach`,

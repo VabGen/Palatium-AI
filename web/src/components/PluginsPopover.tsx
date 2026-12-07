@@ -1,26 +1,46 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import toast from 'react-hot-toast';
 import { KimiGlyph } from '../icons/kimiNavGlyphs';
-import { PLUGINS_CATALOG, RECOMMENDED_PLUGIN_IDS, type PluginItem } from '../mocks/pluginsCatalog';
+import {
+  POPOVER_INSTALLED_PLUGIN_IDS,
+  RECOMMENDED_PLUGIN_IDS,
+  TRAY_PLUGIN_IDS,
+} from '../lib/pluginLayout';
+import type { PluginItem } from '../lib/pluginCatalog';
+import { usePluginCatalog } from '../lib/usePluginCatalog';
 import { PluginLogo } from './ui/PluginLogo';
 import { PopoverSurface } from './ui/PopoverSurface';
 import { t } from '../i18n';
 
 export type PluginsPopoverProps = {
   onManage: () => void;
+  /**
+   * Клик по подключённому инструменту: он передаётся в composer так же, как строка
+   * `+`-меню или «Использовать» на витрине. Без этого строки «Установленные» были
+   * мёртвыми кнопками — popover показывал инструмент, но применить его было нельзя.
+   */
+  onUsePlugin: (id: string) => void;
   disabled?: boolean;
 };
 
+function pickPlugins(items: readonly PluginItem[], ids: readonly string[]): PluginItem[] {
+  return ids
+    .map(id => items.find(plugin => plugin.id === id))
+    .filter((plugin): plugin is PluginItem => plugin !== undefined);
+}
+
 /**
- * Composer «Плагины» popover — mirror of kimi.ai `.kimi-popover`:
- * 260px translucent panel (r16, hairline inset + 0 4px 16px), a 256px
- * scroll area with sticky Recommended / Installed / More plugins sections
- * and a 36px «Управление плагинами» row under a 0.5px divider.
+ * Composer «Плагины» popover — kimi.ai `.kimi-popover`:
+ * tray logos (Gmail/Drive/Calendar) + Recommended / Installed + Manage.
+ * No «More plugins» dump — that lives on `/plugins`.
+ *
+ * Rows come from the deployment catalog, so a tray logo exists only if the connector is
+ * something this server knows about (ADR-0043 S3).
  */
-export function PluginsPopover({ onManage, disabled }: PluginsPopoverProps) {
+export function PluginsPopover({ onManage, onUsePlugin, disabled }: PluginsPopoverProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  const catalog = usePluginCatalog();
 
   useEffect(() => {
     if (!open) return;
@@ -33,13 +53,15 @@ export function PluginsPopover({ onManage, disabled }: PluginsPopoverProps) {
     };
   }, [open]);
 
-  const recommended = RECOMMENDED_PLUGIN_IDS.map(id =>
-    PLUGINS_CATALOG.find(plugin => plugin.id === id)
-  ).filter(plugin => plugin !== undefined);
-  const installed = PLUGINS_CATALOG.filter(p => p.installed);
-  const more = PLUGINS_CATALOG.filter(p => !p.installed && !RECOMMENDED_PLUGIN_IDS.includes(p.id));
-  const trayLogos = recommended.slice(0, 3);
-  const install = (plugin: PluginItem) => toast(t('plugins.installSoon', { name: plugin.name }));
+  const trayLogos = pickPlugins(catalog.items, TRAY_PLUGIN_IDS);
+  const recommended = pickPlugins(catalog.items, RECOMMENDED_PLUGIN_IDS);
+  const installed = pickPlugins(catalog.items, POPOVER_INSTALLED_PLUGIN_IDS);
+  /* «Установить» здесь ведёт на витрину: там сказано, чего именно не хватает, и можно
+     перепроверить реестр. Тост «появится позже» не отвечал на вопрос «почему». */
+  const install = () => {
+    setOpen(false);
+    onManage();
+  };
 
   const renderRows = (items: PluginItem[], installable: boolean) => (
     <ul className="plugins-pop__list">
@@ -49,7 +71,14 @@ export function PluginsPopover({ onManage, disabled }: PluginsPopoverProps) {
             type="button"
             className="plugins-pop__row icon-hover"
             role="menuitem"
-            onClick={() => (installable ? install(plugin) : undefined)}
+            onClick={() => {
+              if (installable) {
+                install();
+                return;
+              }
+              setOpen(false);
+              onUsePlugin(plugin.id);
+            }}
           >
             <PluginLogo id={plugin.id} name={plugin.name} accent={plugin.accent} size={18} />
             <span className="plugins-pop__name">{plugin.name}</span>
@@ -108,12 +137,6 @@ export function PluginsPopover({ onManage, disabled }: PluginsPopoverProps) {
               <h3 className="plugins-pop__heading">{t('plugins.installed')}</h3>
             </div>
             {renderRows(installed, false)}
-          </section>
-          <section className="plugins-pop__section" aria-label={t('plugins.morePlugins')}>
-            <div className="plugins-pop__head">
-              <h3 className="plugins-pop__heading">{t('plugins.morePlugins')}</h3>
-            </div>
-            {renderRows(more, true)}
           </section>
         </div>
         <div className="plugins-pop__divider" />

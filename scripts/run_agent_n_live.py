@@ -17,6 +17,7 @@ import asyncio
 import os
 import sys
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -44,13 +45,20 @@ from palatium_ai.application.agents.evals.agent_n.live_runner import (  # noqa: 
     select_cases,
     write_live_trajectory,
 )
-from palatium_ai.application.agents.evals.agent_n.report import render_live_baseline_markdown  # noqa: E402
+from palatium_ai.application.agents.evals.agent_n.report import (  # noqa: E402
+    render_live_baseline_markdown,
+    render_n_arm_comparison,
+)
 from palatium_ai.core.config.settings import Settings  # noqa: E402
 from palatium_ai.infrastructure.llm.factory import LLMClientFactory  # noqa: E402
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
     from palatium_ai.domain.ports.llm import LLMPort
+
+#: P5: the product's opt-in flag; the harness only sets the env var, never the graders.
+BOUNDED_FLAG_ENV = "ORCHESTRATION_BOUNDED_TOOL_SELECTION"
+BOUNDED_TRAJECTORIES_ROOT = LIVE_TRAJECTORIES_ROOT / "bounded"
 
 
 class SoftHopLogCapture(HopLogCapture):
@@ -82,15 +90,16 @@ class AgentNCassetteLLMFactory(ScenarioLLMFactory):
         return TimedLLMPort(port, self._ledger, role=agent_config.role)
 
 
-def _prepare_settings(env_file: Path) -> Settings:
+def _prepare_settings(env_file: Path, *, bounded: bool = False) -> Settings:
     os.environ["LOG_JSON"] = "1"
     os.environ["RESPONSE_CACHE_ENABLED"] = "false"
     # Never let a scenario accidentally enable a live SED MCP URL from env.
     os.environ.setdefault("MCP_SERVERS", "")
+    os.environ[BOUNDED_FLAG_ENV] = "true" if bounded else "false"
     loaded = load_env_file(env_file)
     print(
-        f"env: {env_file.name} supplied {len(loaded)} missing key(s); "
-        "LOG_JSON=1, RESPONSE_CACHE_ENABLED=false",
+        f"env: {env_file.name} supplied {len(loaded)} missing key(s); LOG_JSON=1, "
+        f"RESPONSE_CACHE_ENABLED=false, {BOUNDED_FLAG_ENV}={os.environ[BOUNDED_FLAG_ENV]}",
         file=sys.stderr,
     )
     settings = Settings()
@@ -109,10 +118,7 @@ def _gateway_base(settings: Settings) -> str:
 
 
 def _temperature_note() -> str:
-    return (
-        "prod AgentConfig temperatures unchanged "
-        "(intent/formatter/critic=0.0, supervisor=0.2, researcher/analyst/coder=0.1)"
-    )
+    return "prod AgentConfig temperatures unchanged (intent/formatter/critic=0.0, supervisor=0.2, researcher/analyst/coder=0.1)"
 
 
 async def _run_all(
@@ -123,6 +129,7 @@ async def _run_all(
     case_ids: list[str] | None,
     cassette_root: Path,
     write_trajectories: bool,
+    bounded: bool = False,
 ) -> tuple[list[LiveCaseResult], LiveRunMeta]:
     cases = select_cases(case_ids)
     results: list[LiveCaseResult] = []
@@ -152,7 +159,8 @@ async def _run_all(
             if result.answer_excerpt:
                 print(f"  answer: {result.answer_excerpt}", file=sys.stderr)
             if write_trajectories:
-                path = write_live_trajectory(result)
+                root = BOUNDED_TRAJECTORIES_ROOT if bounded else LIVE_TRAJECTORIES_ROOT
+                path = write_live_trajectory(result, root=root)
                 print(f"  wrote {path}", file=sys.stderr)
             results.append(result)
 
@@ -164,6 +172,7 @@ async def _run_all(
         default_provider=str(settings.llm.default_provider),
         runs=runs,
         cases=tuple(case.case_id for case in cases),
+        bounded_flag=bounded,
     )
     return results, meta
 
@@ -211,13 +220,25 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Rebuild report from tests/fixtures/agent_n/trajectories/live/ (no LLM)",
     )
+    parser.add_argument(
+        "--bounded",
+        action="store_true",
+        help=f"P5: set {BOUNDED_FLAG_ENV}=true for this arm and persist to trajectories/live/bounded/",
+    )
+    parser.add_argument(
+        "--compare",
+        type=Path,
+        default=None,
+        help="P5: write the pipeline-vs-bounded table (needs both arms under tests/fixtures/agent_n/trajectories/live/)",
+    )
     args = parser.parse_args(argv)
     mode: CassetteMode = args.mode  # type: ignore[assignment]
 
     if args.from_trajectories:
-        results = load_live_results_from_disk(root=LIVE_TRAJECTORIES_ROOT)
+        arm_root = BOUNDED_TRAJECTORIES_ROOT if args.bounded else LIVE_TRAJECTORIES_ROOT
+        results = load_live_results_from_disk(root=arm_root)
         if not results:
-            print(f"no live trajectories in {LIVE_TRAJECTORIES_ROOT}", file=sys.stderr)
+            print(f"no live trajectories in {arm_root}", file=sys.stderr)
             return 2
         runs = max(r.run_index for r in results)
         meta = LiveRunMeta(
@@ -228,10 +249,28 @@ def main(argv: list[str] | None = None) -> int:
             default_provider="gateway",
             runs=runs,
             cases=tuple(sorted({r.case_id for r in results})),
+            bounded_flag=args.bounded,
         )
         rows = [r.metrics for r in results]
         red = sum(1 for row in rows if not row.success)
-        print(f"graded={len(rows)} red={red} green={len(rows) - red} from_disk={LIVE_TRAJECTORIES_ROOT}")
+        print(f"graded={len(rows)} red={red} green={len(rows) - red} from_disk={arm_root}")
+        if args.compare is not None:
+            pipeline = load_live_results_from_disk(root=LIVE_TRAJECTORIES_ROOT)
+            bounded = load_live_results_from_disk(root=BOUNDED_TRAJECTORIES_ROOT)
+            if not pipeline or not bounded:
+                print("compare needs both arms on disk", file=sys.stderr)
+                return 2
+            args.compare.parent.mkdir(parents=True, exist_ok=True)
+            args.compare.write_text(
+                render_n_arm_comparison(
+                    pipeline,
+                    bounded,
+                    pipeline_meta=meta,
+                    bounded_meta=replace(meta, bounded_flag=True),
+                ),
+                encoding="utf-8",
+            )
+            print(f"wrote comparison: {args.compare}")
         report = render_live_baseline_markdown(results, meta=meta)
         if args.write is not None:
             args.write.parent.mkdir(parents=True, exist_ok=True)
@@ -274,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"wrote stub baseline (no live rows): {args.write}", file=sys.stderr)
             return 2
 
-    settings = _prepare_settings(args.env_file.resolve())
+    settings = _prepare_settings(args.env_file.resolve(), bounded=args.bounded)
     results, meta = asyncio.run(
         _run_all(
             settings=settings,
@@ -283,12 +322,50 @@ def main(argv: list[str] | None = None) -> int:
             case_ids=args.cases,
             cassette_root=args.cassette_root,
             write_trajectories=args.write_trajectories,
+            bounded=bool(settings.orchestration.bounded_tool_selection),
         )
     )
 
     rows = [r.metrics for r in results]
     red = sum(1 for row in rows if not row.success)
     print(f"graded={len(rows)} red={red} green={len(rows) - red} runs_per_case={args.runs} mode={mode}")
+
+    if args.compare is not None:
+        pipeline = load_live_results_from_disk(root=LIVE_TRAJECTORIES_ROOT)
+        bounded = load_live_results_from_disk(root=BOUNDED_TRAJECTORIES_ROOT)
+        if not pipeline or not bounded:
+            print(
+                "compare needs both arms under tests/fixtures/agent_n/trajectories/live/ "
+                "(pipeline) and .../live/bounded/ (--bounded --write-trajectories)",
+                file=sys.stderr,
+            )
+        else:
+            comparison = render_n_arm_comparison(
+                pipeline,
+                bounded,
+                pipeline_meta=LiveRunMeta(
+                    mode="live",
+                    model_label=meta.model_label,
+                    temperature_note=meta.temperature_note,
+                    gateway_base=meta.gateway_base,
+                    default_provider=meta.default_provider,
+                    runs=max(result.run_index for result in pipeline),
+                    cases=tuple(sorted({result.case_id for result in pipeline})),
+                ),
+                bounded_meta=LiveRunMeta(
+                    mode="live",
+                    model_label=meta.model_label,
+                    temperature_note=meta.temperature_note,
+                    gateway_base=meta.gateway_base,
+                    default_provider=meta.default_provider,
+                    runs=max(result.run_index for result in bounded),
+                    cases=tuple(sorted({result.case_id for result in bounded})),
+                    bounded_flag=True,
+                ),
+            )
+            args.compare.parent.mkdir(parents=True, exist_ok=True)
+            args.compare.write_text(comparison, encoding="utf-8")
+            print(f"wrote comparison: {args.compare}")
 
     report = render_live_baseline_markdown(results, meta=meta)
     if args.write is not None:

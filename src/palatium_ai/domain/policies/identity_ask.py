@@ -14,11 +14,11 @@ living writer path — never a canned «имя или место» menu.
 
 from __future__ import annotations
 
-from typing import Literal
+import re
 
 from palatium_ai.domain.memory.profile_facts import PROFILE_SLOTS, ProfileSlot, coerce_profile_slot
 from palatium_ai.domain.policies.clarification import CLARIFY_MIN_CONFIDENCE
-from palatium_ai.domain.types.axes import IdentityAskAxisKind
+from palatium_ai.domain.types.axes import IdentityAskAxis, IdentityAskAxisKind
 
 #: Same floor as clarify (030.7): below it a slot label is a guess → living path.
 IDENTITY_SLOT_MIN_CONFIDENCE = CLARIFY_MIN_CONFIDENCE
@@ -31,16 +31,19 @@ _LEGACY_AXIS: dict[str, IdentityAskAxisKind] = {
     "name_and_location": "none",
 }
 
-IdentityAskAxis = Literal[
-    "none",
-    "user.preferred_name",
-    "user.first_name",
-    "user.middle_name",
-    "user.last_name",
-    "user.locale",
-    "user.org",
-    "user.location",
-]
+#: Language lexemes that ask for the *full* name rather than the addressing form.
+#: Same kind of general wording rule as the addressing policy's «по имени»/«по фамилии»:
+#: it selects which verified values to state, it never supplies a value itself.
+_FULL_NAME_ASK = re.compile(
+    r"(?:"
+    r"полност\w*"
+    r"|полн\w*\s+(?:им\w+|фио)"
+    r"|фио\b"
+    r"|full\s+name"
+    r"|in\s+full"
+    r")",
+    re.IGNORECASE,
+)
 
 
 class IdentityAskPolicy:
@@ -81,6 +84,15 @@ class IdentityAskPolicy:
         """Slots in PROFILE_SLOTS order (0 or 1)."""
         wanted = cls.slots(identity_ask_axis)
         return tuple(slot for slot in PROFILE_SLOTS if slot in wanted)
+
+    @classmethod
+    def asks_full_name(cls, user_text: str) -> bool:
+        """True when the ask wants the full name, not the addressing form.
+
+        «как меня зовут полностью» / «назови ФИО» select the composed SED name; the
+        values themselves still come only from verified profile facts (I8).
+        """
+        return bool(_FULL_NAME_ASK.search(user_text or ""))
 
     @classmethod
     def axis_for_slot(cls, slot: ProfileSlot | str | None) -> IdentityAskAxis:
@@ -133,4 +145,3 @@ __all__ = [
     "IdentityAskAxis",
     "IdentityAskPolicy",
 ]
-

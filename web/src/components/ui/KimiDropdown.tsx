@@ -178,10 +178,14 @@ export function KimiMenu({
         label={label}
         onDismiss={() => setOpen(false)}
         onClick={event => {
-          // kimi.ai closes the menu as soon as one of its actions fires.
-          if ((event.target as HTMLElement).closest('button, [role="menuitem"]')) {
-            setOpen(false);
-          }
+          // kimi.ai closes the menu as soon as one of its actions fires, кроме
+          // строк-переходов (`data-menu-keep-open`): они подменяют содержимое
+          // панели (профиль → язык) и закрывать её на этом клике нельзя.
+          const control = (event.target as HTMLElement).closest<HTMLElement>(
+            'button, [role^="menuitem"]'
+          );
+          if (!control || control.hasAttribute('data-menu-keep-open')) return;
+          setOpen(false);
         }}
       >
         {children}

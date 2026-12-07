@@ -1,0 +1,42 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "suite": "test",
+  "arm": "pipeline",
+  "case_id": "H40",
+  "run_index": 5,
+  "attachment_chars": 0,
+  "parse_gaps": [],
+  "preferred_name_after": "Артём",
+  "turns": [
+    {
+      "role": "user",
+      "text": "найди в СЭД акт выполненных работ № АВР-2026-31 и покажи его карточку",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "найди в СЭД акт выполненных работ № АВР-2026-31 и покажи его карточку",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "найди в СЭД акт выполненных работ № АВР-2026-31 и покажи его карточку",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "missing_required_field:ООО «Изумруд»",
+    "tool_chain:expected subsequence ('search_documents', 'get_document'), got ()"
+  ],
+  "harness_error": null,
+  "token_total": 11757,
+  "llm_calls": 3,
+  "tokens_by_turn": [
+    {
+      "turn": 1,
+      "token_total": 11757,
+      "llm_calls": 3
+    }
+  ]
+}

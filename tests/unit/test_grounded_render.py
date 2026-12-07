@@ -189,7 +189,14 @@ def test_markers_number_distinct_evidence_not_distinct_findings() -> None:
     assert all(text.endswith("[1]") for text in paragraphs[1:])
 
 
-def test_marker_numbers_follow_first_appearance() -> None:
+def test_marker_numbers_follow_the_source_chip_not_the_quote() -> None:
+    """``[n]`` indexes ``meta.source_refs`` (one chip per file), not the quote list.
+
+    Two measured quotes from one attachment share ``[1]``. Numbering them ``[2]`` minted
+    a marker past the single declared source, and ``align_formatter_meta`` strips it as
+    dangling — the claim then lost its anchor on screen (P4 / live N3). The citation
+    list still carries both quotes, so the source panel keeps the evidence.
+    """
     measured = _measured(
         _finding("Первый факт", "fact", _evidence(_QUOTE_FACT)),
         _finding("Второй факт", "fact", _evidence(_QUOTE_RISK)),
@@ -200,8 +207,26 @@ def test_marker_numbers_follow_first_appearance() -> None:
     assert document is not None
     paragraphs = _paragraphs(document)
     assert paragraphs[1].endswith("[1]")
-    assert paragraphs[2].endswith("[2]")
+    assert paragraphs[2].endswith("[1]")
+    assert len(document.meta.source_refs) == 1
     assert [citation.quote for citation in document.meta.citations] == [_QUOTE_FACT, _QUOTE_RISK]
+
+
+def test_distinct_attachments_get_distinct_chip_numbers() -> None:
+    """Two files are two chips: the second attachment must number ``[2]``."""
+    other = uuid4()
+    measured = _measured(
+        _finding("Первый факт", "fact", _evidence(_QUOTE_FACT)),
+        _finding("Второй факт", "fact", _evidence(_QUOTE_RISK, attachment_id=other)),
+    )
+
+    document = _render(_task(worker_result=measured))
+
+    assert document is not None
+    paragraphs = _paragraphs(document)
+    assert paragraphs[1].endswith("[1]")
+    assert paragraphs[2].endswith("[2]")
+    assert len(document.meta.source_refs) == 2
 
 
 # --- shape-aware projection: the worker's own form must be renderable ------------------
@@ -300,7 +325,90 @@ def test_document_opens_with_the_measured_verdict_not_chrome() -> None:
     assert document is not None
     first = document.blocks[0]
     assert isinstance(first, ParagraphBlock)
-    assert first.text == ("Подтверждённых пунктов: 1. Прочитано: 4 из 4 страниц. Пунктов с дословным подтверждением: 1 из 1.")
+    # P7 (owner 2026-12-06): a full read has no limit to report, so no "4 из 4" sentence.
+    assert first.text == "Подтверждённых пунктов: 1."
+
+
+def test_a_partial_page_read_shows_the_measured_ratio() -> None:
+    """P7: a paginated source read only in part says how many pages — from the measurement."""
+    finding = _finding("Срок договора — одиннадцать месяцев", "fact", _evidence(_QUOTE_FACT))
+    measured = WorkerResult(
+        status="success",
+        findings=(finding,),
+        read_complete=False,
+        coverage=Coverage(
+            unit_kind="page",
+            units_total=10,
+            units_read=3,
+            findings_total=1,
+            findings_with_evidence=1,
+            requirements_total=0,
+            requirements_met=0,
+        ),
+    )
+
+    document = _render(_task(worker_result=measured))
+
+    assert document is not None
+    verdict = document.blocks[0]
+    assert isinstance(verdict, ParagraphBlock)
+    assert "Прочитано: 3 из 10 страниц." in verdict.text
+
+
+def test_a_partial_docx_read_is_a_sentence_not_a_ratio() -> None:
+    """P7: a docx has no pages, so the line describes the limit without inventing numbers."""
+    finding = _finding("Срок договора — одиннадцать месяцев", "fact", _evidence(_QUOTE_FACT))
+    measured = WorkerResult(
+        status="success",
+        findings=(finding,),
+        read_complete=False,
+        coverage=Coverage(
+            unit_kind="paragraph",
+            units_total=12,
+            units_read=3,
+            findings_total=1,
+            findings_with_evidence=1,
+            requirements_total=0,
+            requirements_met=0,
+        ),
+    )
+
+    document = _render(_task(worker_result=measured))
+
+    assert document is not None
+    verdict = document.blocks[0]
+    assert isinstance(verdict, ParagraphBlock)
+    assert "Просмотрена часть документа." in verdict.text
+    assert "12" not in verdict.text, "the paragraph count must never dress as a page limit"
+
+
+def test_a_turn_without_a_source_measurement_paints_no_coverage() -> None:
+    """P7 rule 3: no worker result ⇒ no source ⇒ no read limit to report.
+
+    The greeting / identity / no-source path never reaches this renderer, and the guard
+    here is that the renderer itself has nothing to say without a measurement.
+    """
+    assert _render(_task(worker_result=None)) is None
+
+
+def test_value_grounded_answer_carries_no_count_metric() -> None:
+    """P4: a field answer opens with values, not with an internal "N of M" bookkeeping line."""
+    finding = Finding(
+        claim="Стороны: Заказчик: ООО «Ромашка»",
+        kind="fact",
+        evidence=(_evidence(_QUOTE_FACT),),
+        requirement_ids=("parties",),
+    )
+    measured = _measured(finding)
+
+    document = _render(_task(worker_result=measured))
+
+    assert document is not None
+    joined = "\n".join(_paragraphs(document))
+    assert "Подтверждённых пунктов" not in joined
+    assert "Пунктов с дословным подтверждением" not in joined
+    assert "Прочитано" not in joined
+    assert joined.splitlines()[0] == "Стороны: Заказчик: ООО «Ромашка» [1]"
 
 
 def test_rendering_is_deterministic_for_the_same_measurement() -> None:
@@ -616,6 +724,7 @@ def test_kk_keeps_the_verdict_and_drops_the_section_headings() -> None:
     verdict = document.blocks[0]
     assert isinstance(verdict, ParagraphBlock)
     assert verdict.text.startswith("Дәйектелген тармақтар: 1.")
-    assert "Оқылды: 4 / 4 бет." in verdict.text
-    assert "Дәл дәйектелген тармақтар: 1 / 1." in verdict.text
+    # P7: full read ⇒ no coverage sentence; kk still renders its own verdict copy.
+    assert "Оқылды" not in verdict.text
+    assert "Дәл дәйектелген тармақтар" not in verdict.text
     assert _paragraphs(document)[-1] == "Договор действует одиннадцать месяцев [1]"

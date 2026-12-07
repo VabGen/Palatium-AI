@@ -744,7 +744,7 @@ def resolved_context_packet(
             effective_task_kind=effective.task_kind,
             effective_requires_mcp=effective.requires_mcp,
             effective_capabilities=effective.candidate_capabilities,
-            answer_source=effective.answer_source,  # type: ignore[arg-type]  # Literal registry (017)
+            answer_source=effective.answer_source,  # Literal registry (017)
         )
     packet = _with_untrusted_context(packet, state)
     return _with_uncertainty_disposition(packet, state)
@@ -830,7 +830,26 @@ def _uploads_in_scope(state: AgentGraphState) -> bool:
     # leaves attachment_focus=none, which would strip the fence and silence
     # ExpandAnswerPolicy. Keep the rehydrated body when a content transform is live.
     transform = resolved_transformation(state)
-    return bool(transform in {"expand", "shorten", "rewrite"} and (state.get("untrusted_context") or "").strip())
+    if transform in {"expand", "shorten", "rewrite"} and (state.get("untrusted_context") or "").strip():
+        return True
+    # N4: «продолжай» describes the shell, not the task. When an open TaskState goal was
+    # formed over the sticky file and Continuity reads the turn as an answer to that goal,
+    # focus=none would withhold the only evidence the continuation is about.
+    return _continuation_holds_uploads(state)
+
+
+def _continuation_holds_uploads(state: AgentGraphState) -> bool:
+    """An answer-shaped continue shell over an open goal keeps the sticky fence."""
+    from palatium_ai.domain.turn.task_state import TaskState, TaskStatePolicy
+
+    task_state = state.get("task_state")
+    if not isinstance(task_state, TaskState) or not task_state.is_open:
+        return False
+    raw_user = state.get("user_text") or ""
+    if not TaskStatePolicy.is_continue_shell(raw_user):
+        return False
+    routing = state.get("routing_intent")
+    return routing is not None and getattr(routing, "continuation_kind", "") in {"answer", "format"}
 
 
 def uploads_in_scope(state: AgentGraphState) -> bool:
@@ -839,7 +858,7 @@ def uploads_in_scope(state: AgentGraphState) -> bool:
 
 
 def resolved_attachment_focus(state: AgentGraphState) -> AttachmentFocus:
-    """Ask-vs-uploads axis; absent/labelled-unknown keeps the default (fail-safe)."""
+    """Ask-vs-uploads axis; absent/labelled-unknown keeps the default (fail-closed)."""
     classification = state.get("classification")
     output = classification.output if classification is not None else None
     focus = getattr(output, "attachment_focus", None)

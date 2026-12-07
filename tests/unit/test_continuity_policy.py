@@ -2012,8 +2012,14 @@ def test_upload_summary_clamps_none_grounding_to_required() -> None:
     assert "attachment clamp" in effective.grounding_reason
 
 
-def test_draft_without_upload_keeps_optional_grounding() -> None:
-    """No fence on the turn → nothing to anchor to; Intent's grounding is untouched."""
+def test_draft_without_upload_has_no_attachment_clamp() -> None:
+    """No fence on the turn → nothing to anchor to, so the attachment clamp stays off.
+
+    P7 step 3 (owner 2026-12-07): a draft with no source signal is a ``general_request``, and
+    the policy row pins ``grounding="none"`` for that label. The pre-P7 expectation was the
+    classifier's literal ``optional``; what this test guards is that the *clamp* did not fire
+    (nothing to anchor to), not which grounding the neutral label owns.
+    """
     effective = ContinuityPolicy.resolve(
         contextualizer=None,
         dialog=None,
@@ -2021,12 +2027,20 @@ def test_draft_without_upload_keeps_optional_grounding() -> None:
         has_turn_attachments=False,
         user_text="создай проект ответа",
     )
-    assert effective.grounding == "optional"
+    assert effective.task_kind == "general_request"
+    assert effective.grounding == "none"
     assert "attachment clamp" not in effective.grounding_reason
 
 
 def test_upload_without_evidence_capability_keeps_grounding() -> None:
-    """Only draft/summarize own the upload's prose; other caps are not clamped."""
+    """Only draft/summarize/verbatim own the upload's prose; other caps are not clamped.
+
+    The clamp is what this test guards: it may only *raise*, and only for the evidence
+    capabilities. The label may still pin a lower grounding afterwards — P7 step 3 gives
+    a neutral ask ``grounding="none"`` — so the assertion is «not clamped», not «still
+    optional». A real extraction ask carries ``verbatim_extraction`` (see
+    ``test_p7_step3_general_task``), which blocks the neutral path outright.
+    """
     effective = ContinuityPolicy.resolve(
         contextualizer=None,
         dialog=None,
@@ -2034,7 +2048,7 @@ def test_upload_without_evidence_capability_keeps_grounding() -> None:
         has_turn_attachments=True,
         user_text="вытащи реквизиты",
     )
-    assert effective.grounding == "optional"
+    assert effective.grounding != "required"
     assert "attachment clamp" not in effective.grounding_reason
 
 
@@ -2125,13 +2139,17 @@ def test_elliptical_detail_after_file_ask_promotes_thread_file() -> None:
 
 
 def test_intent_expand_with_new_topic_still_remounts_format() -> None:
-    """Intent already said expand + Contextualizer new_topic must not sticky-clear."""
+    """Intent already said expand + referential turn must not sticky-clear.
+
+    P7-A2: reference to the prior turn is the axis that keeps a thread file; the
+    Contextualizer's ``new_topic`` label is the history-blind defect this recovers.
+    """
     window, doc_id = _dialog_after_file_brief()
     ctx = ContextualizerOutput(
         rewritten_query="раскрой условия из предыдущего ответа",
-        continuation_kind="new_topic",
+        continuation_kind="answer",
         confidence=0.6,
-        refers_to_prior=False,
+        refers_to_prior=True,
         prior_assistant_excerpt="",
         reasoning="classifier said new",
     )
@@ -2201,9 +2219,9 @@ def test_new_topic_elliptical_over_holdout_brief_promotes_thread_file() -> None:
     assert ContinuityPolicy.prior_user_turn_was_file_bound(window) is True
     ctx = ContextualizerOutput(
         rewritten_query="поясни пункт 3 заказа из предыдущего ответа",
-        continuation_kind="new_topic",
+        continuation_kind="answer",
         confidence=0.7,
-        refers_to_prior=False,
+        refers_to_prior=True,
         prior_assistant_excerpt="",
         reasoning="looks like a new ask",
     )
@@ -2793,9 +2811,9 @@ def test_continue_ask_over_file_remounts_expand() -> None:
     window, doc_id = _dialog_after_file_brief()
     ctx = ContextualizerOutput(
         rewritten_query="продолжай",
-        continuation_kind="new_topic",
+        continuation_kind="answer",
         confidence=0.9,
-        refers_to_prior=False,
+        refers_to_prior=True,
         prior_assistant_excerpt=None,
         reasoning="looks independent",
     )

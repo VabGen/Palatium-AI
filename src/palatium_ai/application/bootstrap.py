@@ -57,15 +57,19 @@ from palatium_ai.infrastructure.database.init_db import (
     ensure_database_and_schema,
 )
 from palatium_ai.infrastructure.database.message_feedback_repository import PostgresMessageFeedbackRepository
+from palatium_ai.infrastructure.database.plugin_connection_repository import PostgresPluginConnectionRepository
 from palatium_ai.infrastructure.database.project_repository import PostgresProjectRepository
 from palatium_ai.infrastructure.database.repositories import (
     McpToolCallRepository,
     SessionRepository,
 )
 from palatium_ai.infrastructure.database.runtime import create_session_factory
+from palatium_ai.infrastructure.database.skill_optout_repository import PostgresSkillWorkspaceRepository
+from palatium_ai.infrastructure.database.user_skill_repository import PostgresUserSkillRepository
 from palatium_ai.infrastructure.embeddings.factory import create_embedding_client_for_schema
 from palatium_ai.infrastructure.export.docx import ContentDocumentDocxExporter
 from palatium_ai.infrastructure.export.pdf import ContentDocumentPdfExporter
+from palatium_ai.infrastructure.export.xlsx import ContentDocumentXlsxExporter
 from palatium_ai.infrastructure.graph.factory import build_graph_ports
 from palatium_ai.infrastructure.knowledge.postgres_knowledge_port import PostgresKnowledgePort
 from palatium_ai.infrastructure.llm.shared_transport import aclose_shared_client_sessions
@@ -110,8 +114,12 @@ if TYPE_CHECKING:
     from palatium_ai.application.services.memory_extract import MemoryExtractService
     from palatium_ai.domain.graph.port import GraphPort
     from palatium_ai.domain.graph.write_port import GraphWritePort
+    from palatium_ai.domain.integrations.connection import PluginConnectionStorePort
     from palatium_ai.domain.knowledge.port import KnowledgePort
     from palatium_ai.domain.memory.ports import DialogTurnStore, MemoryPort
+    from palatium_ai.domain.skills.port import SkillCatalogPort
+    from palatium_ai.domain.skills.user_skill import UserSkillStorePort
+    from palatium_ai.domain.skills.workspace import SkillWorkspacePort
     from palatium_ai.domain.web.port import WebSearchPort
     from palatium_ai.infrastructure.graph.factory import GraphPorts
 
@@ -139,12 +147,25 @@ class AppResources:
     memory_clear_service: MemoryClearService | None = None
     memory_op_worker: MemoryOpWorker | None = None
     skill_manage_service: SkillManageService | None = None
+    #: Read-only procedural catalog (`skills/procedural`). Owned by the intent service for
+    #: JIT context; exposed here so the Skills surface reads the same index instead of a
+    #: second scan (and so the UI can never show a skill the agent cannot load).
+    skill_catalog: SkillCatalogPort | None = None
+    skill_workspace: SkillWorkspacePort | None = None
+    #: The caller's own skills (stage 3b): rows in Postgres, merged by the API and prompt.
+    user_skill_store: UserSkillStorePort | None = None
+    #: Per-user connector links (ADR-0043 S4.0). Read-only until S4.1 writes tokens.
+    plugin_connection_store: PluginConnectionStorePort | None = None
     memory_extract_hitl_service: MemoryExtractHitlService | None = None
     code_execute_service: CodeExecuteService | None = None
     checkpointer_handle: CheckpointerHandle | None = None
     background_tasks: tuple[asyncio.Task[None], ...] = field(default_factory=tuple)
     document_export_service: DocumentExportService = field(
-        default_factory=lambda: DocumentExportService(ContentDocumentPdfExporter(), ContentDocumentDocxExporter()),
+        default_factory=lambda: DocumentExportService(
+            ContentDocumentPdfExporter(),
+            ContentDocumentDocxExporter(),
+            ContentDocumentXlsxExporter(),
+        ),
     )
     session_timeline_service: SessionTimelineService | None = None
     hitl_respond_facade: HitlRespondFacade | None = None
@@ -308,6 +329,8 @@ def _wire_platform_handler(
     graph_write: GraphWritePort | None = None,
     web_search_port: WebSearchPort,
     skill_catalog: object | None = None,
+    user_skill_store: object | None = None,
+    skill_reference_max_chars: int = 12_000,
     attachment_read: object | None = None,
     skills_self_authored_enabled: bool = False,
     code_runner: object | None = None,
@@ -325,6 +348,8 @@ def _wire_platform_handler(
             graph_write=graph_write,
             web_search_port=web_search_port,
             skill_catalog=skill_catalog,  # type: ignore[arg-type]  # object|None → Protocol (017)
+            user_skill_store=user_skill_store,  # type: ignore[arg-type]  # object|None → Protocol (017)
+            skill_reference_max_chars=skill_reference_max_chars,
             attachment_read=attachment_read,  # type: ignore[arg-type]  # object|None → Protocol (017)
             skills_self_authored_enabled=skills_self_authored_enabled,
             code_runner=code_runner,  # type: ignore[arg-type]  # object|None → Protocol (017)
@@ -559,6 +584,11 @@ async def startup(settings: Settings) -> AppResources:
         PostgresProjectRepository(session_factory),
         session_service=session_service,
     )
+    skill_workspace = PostgresSkillWorkspaceRepository(session_factory)
+    # Stage 3b: a user's own skills live in Postgres under FORCE RLS (read-only image).
+    user_skill_store = PostgresUserSkillRepository(session_factory)
+    # ADR-0043 S4.0: per-user connector links (read-only; S4.1 adds the token exchange).
+    plugin_connection_store = PostgresPluginConnectionRepository(session_factory)
     hitl_signing = _hitl_signing_secret(settings)
     hitl_service = build_hitl_service(
         redis_client=redis_client,
@@ -585,6 +615,11 @@ async def startup(settings: Settings) -> AppResources:
         mcp_tool_call_repository=mcp_tool_call_repository,
     )
     memory_op_queue = PostgresMemoryOpQueue(session_factory)
+    document_export_service = DocumentExportService(
+        ContentDocumentPdfExporter(),
+        ContentDocumentDocxExporter(),
+        ContentDocumentXlsxExporter(),
+    )
     (
         intent_service,
         memory_extract,
@@ -612,6 +647,9 @@ async def startup(settings: Settings) -> AppResources:
         vision_image_source=attachments.vision_image_source,
         vision_images=attachments.vision_images,
         memory_op_queue=memory_op_queue,
+        skill_workspace=skill_workspace,
+        user_skill_store=user_skill_store,
+        document_export_service=document_export_service,
     )
     if attachments.service is not None and document_ingest_service is not None:
         attachments.service.bind_document_ingest(document_ingest_service)
@@ -635,6 +673,8 @@ async def startup(settings: Settings) -> AppResources:
         graph_write=graph_ports.write,
         web_search_port=web_search_port,
         skill_catalog=skill_catalog,
+        user_skill_store=user_skill_store,
+        skill_reference_max_chars=settings.skills.reference_max_chars,
         attachment_read=attachments.read_service,
         skills_self_authored_enabled=settings.skills.allow_self_authored,
         code_runner=code_runner,
@@ -742,11 +782,15 @@ async def startup(settings: Settings) -> AppResources:
         memory_clear_service=memory_clear_service,
         memory_op_worker=memory_op_worker,
         skill_manage_service=skill_manage_service,
+        skill_catalog=skill_catalog,
+        skill_workspace=skill_workspace,
+        user_skill_store=user_skill_store,
+        plugin_connection_store=plugin_connection_store,
         memory_extract_hitl_service=memory_extract_hitl_service,
         code_execute_service=code_execute_service,
         checkpointer_handle=checkpointer_handle,
         background_tasks=tuple(background_tasks),
-        document_export_service=DocumentExportService(ContentDocumentPdfExporter(), ContentDocumentDocxExporter()),
+        document_export_service=document_export_service,
         session_timeline_service=session_timeline_service,
         hitl_respond_facade=hitl_respond_facade,
         graph_port=graph_port,

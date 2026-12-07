@@ -1,6 +1,7 @@
 ---
 name: presentation-outline
-version: 1.0.0
+version: 1.0.1
+category: documents
 description: >-
   Slides and deck outline. Триггеры: презентация, слайды, питч, deck,
   выступление, доклад, защита, структура презентации, keynote.

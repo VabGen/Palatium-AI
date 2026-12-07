@@ -15,6 +15,8 @@ import type { MessageKey } from '../i18n/messages';
 const SERVER_REASON_COPY: Record<string, MessageKey> = {
   /** The user message had no words after the input boundary sanitised it (F27). */
   empty_turn_text: 'error.emptyMessage',
+  /** Document-sized ask arrived without a file; the long text must be an attachment. */
+  long_ask_needs_attachment: 'error.longAskNeedsFile',
   /** Memory stage missing/unwired — was `Memory clear unavailable` and friends (F28). */
   memory_unavailable: 'memory.error.unavailable',
   /** W11 isolation: the thread's last turn set `use_memory=false` (F28). */
@@ -39,6 +41,14 @@ const SERVER_REASON_COPY: Record<string, MessageKey> = {
   attachment_thread_required: 'error.attachmentThreadRequired',
   /** `attachment intake refused (<reason>)` — the internal reason code stayed internal (F29). */
   attachment_refused: 'error.attachmentRefused',
+  /** ADR 0029: CODE_EXECUTE_ENABLED=false (403). */
+  code_execute_disabled: 'code.error.disabled',
+  /** ADR 0029: service not wired (503). */
+  code_execute_unavailable: 'code.error.unavailable',
+  /** ADR 0029: invalid Run payload (400). */
+  code_execute_request_invalid: 'code.error.requestInvalid',
+  /** ADR 0044: deployment needs MFA step-up, so the click falls back to the card (409). */
+  code_execute_step_up_required: 'code.error.stepUp',
 };
 
 /** Localized copy for a known server reason code, or `null` when the code is not ours. */

@@ -117,7 +117,7 @@ describe('BlockRenderer code block — Copy / highlight / collapse (Big Tech 202
     });
   });
 
-  it('toggles sandboxed HTML preview without running scripts', () => {
+  it('opens interactive HTML in Preview immediately with allow-scripts sandbox (Kimi)', () => {
     const doc: ContentDocument = {
       schema_version: 1,
       locale: 'ru-RU',
@@ -127,7 +127,8 @@ describe('BlockRenderer code block — Copy / highlight / collapse (Big Tech 202
           type: 'code',
           language: 'html',
           filename: 'page.html',
-          content: '<h1>Hello</h1><script>alert(1)</script>\n',
+          content:
+            '<h1 id="t">Hello</h1><script>document.getElementById("t").dataset.live="1"</script>\n',
         },
       ],
       actions: [],
@@ -136,17 +137,30 @@ describe('BlockRenderer code block — Copy / highlight / collapse (Big Tech 202
     const { container } = render(<BlockRenderer document={doc} />);
 
     expect(screen.getByRole('button', { name: t('code.viewPreview') })).toBeInTheDocument();
-    expect(container.querySelector('iframe')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: t('code.viewPreview') }));
     const frame = container.querySelector('iframe.block-code__preview');
     expect(frame).not.toBeNull();
-    expect(frame?.getAttribute('sandbox')).toBe('');
-    expect(frame?.getAttribute('srcdoc')?.toLowerCase() ?? '').not.toContain('<script');
-    expect(frame?.getAttribute('srcdoc') ?? '').toContain('Hello');
+    expect(frame?.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(frame?.getAttribute('sandbox') ?? '').not.toContain('allow-same-origin');
+    const srcDoc = frame?.getAttribute('srcdoc') ?? '';
+    expect(srcDoc.toLowerCase()).toContain('<script');
+    expect(srcDoc).toContain('dataset.live');
+    expect(srcDoc).toContain('Hello');
+    expect(container.querySelector('.block-code--preview')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: t('code.viewCode') }));
     expect(container.querySelector('iframe')).toBeNull();
     expect(container.querySelector('.block-code__pre')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: t('code.viewPreview') }));
+    expect(container.querySelector('iframe.block-code__preview')).not.toBeNull();
+  });
+
+  it('keeps CSS and Python fences in code mode (only web documents auto-preview)', () => {
+    const css = render(<BlockRenderer document={docWithCode('css', 'body { margin: 0; }')} />);
+    expect(css.container.querySelector('iframe')).toBeNull();
+
+    const py = render(<BlockRenderer document={docWithCode('python', 'print(1)\n')} />);
+    expect(py.container.querySelector('iframe')).toBeNull();
+    expect(py.container.querySelector('.block-code__pre')).not.toBeNull();
   });
 });

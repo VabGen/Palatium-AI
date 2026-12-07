@@ -345,6 +345,7 @@ def formatter_to_agent_input(
             # evidence, not re-ask a model what it thinks the evidence was (A-серия).
             "worker_result_json": "" if task_input.worker_result is None else task_input.worker_result.model_dump_json(),
             "worker_missing_json": json.dumps(list(task_input.worker_missing), ensure_ascii=False),
+            "worker_missing_scope": task_input.worker_missing_scope,
             "critic_summary": task_input.critic_summary or "",
             "requires_review": "true" if task_input.requires_review else "false",
             "requires_user_choice": "true" if task_input.requires_user_choice else "false",
@@ -437,6 +438,11 @@ def context_weaver_to_agent_input(
             "has_trusted_prior": "true" if task_input.has_trusted_prior else "false",
             "file_reference": task_input.file_reference,
             "attachment_scope": task_input.attachment_scope,
+            # ADR-0032: Continuity owns the answer world. Without this key the weaver
+            # re-derives the packet on the default ``none`` world, and the planner then
+            # binds ``platform.search_knowledge`` for an ask Continuity had already
+            # routed to the SED («кто я в СЭД и мои роли» → 0 tool calls, live S27).
+            "answer_source": task_input.answer_source,
             "uncertainty_disposition": task_input.uncertainty_disposition or "",
             "uncertainty_reason": task_input.uncertainty_reason or "",
             "_task_id": task_input.task_id,

@@ -90,9 +90,9 @@ def test_registry_check_accepts_the_examples_it_teaches() -> None:
     """The few-shot and the grader must agree, or the prompt teaches a failing shape."""
     for label, rule_shape in (
         ("comparison_table", "comparison_table"),
-        ("document_analysis", "document_analysis"),
+        ("analysis_document", "document_analysis"),
         ("plan", "plan"),
-        ("prose", "prose"),
+        ("answer_short", "prose"),
     ):
         rule = shape_rule(rule_shape)
         assert rule is not None
@@ -103,7 +103,7 @@ def test_registry_check_reports_a_stable_reason_for_a_mismatch() -> None:
     """The reason code is what metrics and the regenerate log carry — it must be stable."""
     plan = shape_rule("plan")
     assert plan is not None
-    assert plan.check(_document("prose")) == ["plan_block_missing"]
+    assert plan.check(_document("answer_short")) == ["plan_block_missing"]
 
     prose = shape_rule("prose")
     assert prose is not None
@@ -114,7 +114,7 @@ def test_auto_never_constrains_the_document() -> None:
     """``auto`` means "chosen from content"; a verdict here would invent an intent."""
     auto = shape_rule("auto")
     assert auto is not None
-    assert auto.check(_document("prose")) == []
+    assert auto.check(_document("answer_short")) == []
     assert auto.check(_document("plan")) == []
 
 
@@ -192,7 +192,7 @@ def test_schema_examples_do_not_anchor_one_confidence_value() -> None:
 def test_english_example_exists_on_the_fallback_path_too() -> None:
     """The Markdown path is what the turn falls back to; a locale pair only in JSON drifts."""
     assert "comparison_table_en" in _MARKDOWN_BY_LABEL
-    assert "| Attribute | Plan A | Plan B |" in _MARKDOWN_BY_LABEL["comparison_table_en"]
+    assert "| Attribute | contract_a | contract_b |" in _MARKDOWN_BY_LABEL["comparison_table_en"]
 
 
 # ─────────────────────────── D5: repair ───────────────────────────

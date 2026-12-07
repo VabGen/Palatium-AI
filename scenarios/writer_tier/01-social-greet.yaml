@@ -1,0 +1,24 @@
+# Writer-tier measure: short social (class = social). Synthetic only.
+
+id: writer-tier-social-greet
+title: Короткое приветствие (writer-tier)
+category: social
+locale: ru-RU
+synthetic: true
+description: >
+  Калибровка writer small vs mid на коротком social-ходе.
+tags:
+  - writer-tier
+  - social
+max_llm_calls: 3
+latency_budget_ms: 3000
+max_cost_usd: 0.03
+
+turns:
+  - user: привет
+    expected:
+      kind: social_conversation
+      status: success
+      locale: cyrillic
+      min_chars: 5
+      spoken: true

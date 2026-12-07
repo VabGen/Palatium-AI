@@ -72,11 +72,13 @@ class GroundingPolicy:
         if not enabled:
             return GroundingEmptyDecision(action="stub", reason="adaptive_grounding_off")
         mode = cls.coerce_mode(grounding)
-        kind = (task_kind or "").strip()
-        # Knowledge ask with zero hits must not degrade into LLM small-talk (format_only
-        # chatter). Honest clarify names the miss; social remains free to degrade.
-        if kind in {"knowledge_request", "tool_execution"}:
-            return GroundingEmptyDecision(action="clarify", reason="grounding_knowledge_empty")
+        # ``grounding=optional`` is an explicit licence to answer a knowledge ask from
+        # the model's own knowledge when retrieval is empty (adaptive grounding). The
+        # turn is marked ``grounding_degraded`` downstream, so an honest answer is not
+        # "small talk"; interrogating the user instead would make the optional axis
+        # meaningless and contradict the no-clarify rule for optional asks.
+        # ``task_kind`` stays part of the signature for callers that pass it; the mode
+        # alone decides. Only ``required`` may force a clarification (I2).
         if mode == "required":
             return GroundingEmptyDecision(action="clarify", reason="grounding_required_empty")
         if mode == "none":

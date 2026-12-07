@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -36,6 +37,7 @@ from palatium_ai.application.agents.evals.agent_n.live_mcp import (
     SYNTHETIC_ATTACHMENT_ID,
     AgentNStubMcpRegistry,
 )
+from palatium_ai.core.logging import get_logger
 from palatium_ai.domain.mcp.agent_n_eval import (
     AGENT_N_CASES,
     SYNTHETIC_ME,
@@ -50,6 +52,8 @@ from palatium_ai.domain.mcp.agent_n_eval import (
 from palatium_ai.domain.memory.namespaces import user_namespace
 from palatium_ai.domain.memory.profile_facts import profile_entry_key
 
+logger = get_logger(__name__)
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -63,9 +67,7 @@ _TABLE_ONLY_CASES = frozenset({"N8"})
 _EMPTY_SEARCH_CASES = frozenset({"N6b"})
 _PARSE_MAX_CHARS = 200_000
 
-_UUID_RE = re.compile(
-    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
-)
+_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 
 CASSETTES_ROOT = FIXTURES_ROOT / "cassettes"
 LIVE_TRAJECTORIES_ROOT = FIXTURES_ROOT / "trajectories" / "live"
@@ -86,6 +88,8 @@ class LiveRunMeta:
     default_provider: str
     runs: int
     cases: tuple[str, ...]
+    #: P5: True for the bounded-loop arm; the env flag itself is never printed.
+    bounded_flag: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +100,11 @@ class LiveCaseResult:
     trajectory: AgentNTrajectory
     answer_excerpt: str
     error: str = ""
+    #: P6 step 0: model spend of the whole run, summed over its turns from
+    #: ``agent.turn.hops`` (the product's per-turn collector), not only the bounded loop.
+    token_total: int = 0
+    llm_calls: int = 0
+    tokens_by_turn: tuple[dict[str, int], ...] = ()
 
 
 def load_contract_text() -> str:
@@ -187,9 +196,7 @@ async def run_one_case(
     me = SYNTHETIC_ME
     table_only = case.case_id in _TABLE_ONLY_CASES
     contract = (
-        await load_extracted_contract_text(table_only=table_only)
-        if case.case_id in _ATTACHMENT_CASES
-        else load_contract_text()
+        await load_extracted_contract_text(table_only=table_only) if case.case_id in _ATTACHMENT_CASES else load_contract_text()
     )
     filename = "Договор_реквизиты_только_таблица.docx" if table_only else DEFAULT_DOCX_FILENAME
     search_mode = "empty" if case.case_id in _EMPTY_SEARCH_CASES else "hit"
@@ -200,9 +207,7 @@ async def run_one_case(
         filename=filename,
     )
     attachments = AgentNStubAttachmentService(contract_text=contract, filename=filename)
-    attachment_ids: list[UUID] | None = (
-        [SYNTHETIC_ATTACHMENT_ID] if case.case_id in _ATTACHMENT_CASES else None
-    )
+    attachment_ids: list[UUID] | None = [SYNTHETIC_ATTACHMENT_ID] if case.case_id in _ATTACHMENT_CASES else None
 
     ledger = call_ledger_cls()
     cassette = CassetteStore.open(
@@ -239,6 +244,9 @@ async def run_one_case(
         turns: list[AgentNTurn] = []
         last_answer = ""
         error = ""
+        token_total = 0
+        llm_calls_total = 0
+        tokens_by_turn: list[dict[str, int]] = []
         for turn_index, user_text in enumerate(case.turns_user, start=1):
             turns.append(AgentNTurn(role="user", text=user_text))
             mcp.reset_calls()
@@ -271,6 +279,14 @@ async def run_one_case(
             last_answer = observation.answer_text or ""
             if observation.error and not last_answer:
                 error = observation.error
+            hops = observation.hops
+            turn_tokens = hops.token_total if hops is not None else 0
+            turn_llm_calls = hops.llm_calls if hops is not None else 0
+            token_total += turn_tokens
+            llm_calls_total += turn_llm_calls
+            tokens_by_turn.append(
+                {"turn": turn_index, "token_total": turn_tokens, "llm_calls": turn_llm_calls},
+            )
             turns.append(
                 AgentNTurn(
                     role="assistant",
@@ -328,6 +344,9 @@ async def run_one_case(
         trajectory=trajectory,
         answer_excerpt=answer_excerpt(last_answer),
         error=error,
+        token_total=token_total,
+        llm_calls=llm_calls_total,
+        tokens_by_turn=tuple(tokens_by_turn),
     )
 
 
@@ -349,8 +368,15 @@ def load_live_results_from_disk(*, root: Path = LIVE_TRAJECTORIES_ROOT) -> list[
         from palatium_ai.domain.mcp.agent_n_eval import trajectory_from_mapping
 
         traj = trajectory_from_mapping(raw)
-        case = case_by_id(traj.case_id)
+        try:
+            case = case_by_id(traj.case_id)
+        except KeyError:
+            # A renamed/split case (N6 → N6a/N6b) leaves stale files on disk; they must
+            # not make the whole report rebuild unusable.
+            logger.warning("agent_n.stale_trajectory_skipped", path=str(path), case_id=traj.case_id)
+            continue
         metrics = collect_metrics(case, traj)
+        token_total, llm_calls, tokens_by_turn = _stored_tokens(raw)
         results.append(
             LiveCaseResult(
                 case_id=traj.case_id,
@@ -359,6 +385,9 @@ def load_live_results_from_disk(*, root: Path = LIVE_TRAJECTORIES_ROOT) -> list[
                 trajectory=traj,
                 answer_excerpt=str(raw.get("answer_excerpt") or answer_excerpt(_last_assistant_text(traj))),
                 error=str(raw.get("harness_error") or ""),
+                token_total=token_total,
+                llm_calls=llm_calls,
+                tokens_by_turn=tokens_by_turn,
             )
         )
     return results
@@ -403,9 +432,39 @@ def write_live_trajectory(result: LiveCaseResult, *, root: Path = LIVE_TRAJECTOR
         ],
         "answer_excerpt": result.answer_excerpt,
         "harness_error": result.error or None,
+        # P6 step 0: every turn of every arm is accounted (sum over turns of the hop record).
+        "token_total": result.token_total,
+        "llm_calls": result.llm_calls,
+        "tokens_by_turn": list(result.tokens_by_turn),
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def _stored_tokens(raw: Mapping[str, object]) -> tuple[int, int, tuple[dict[str, int], ...]]:
+    def _int_value(value: object) -> int:
+        if isinstance(value, bool):
+            return 0
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and value.isdigit():
+            return int(value)
+        return 0
+
+    by_turn_raw = raw.get("tokens_by_turn")
+    by_turn: list[dict[str, int]] = []
+    if isinstance(by_turn_raw, list):
+        for item in by_turn_raw:
+            if not isinstance(item, Mapping):
+                continue
+            by_turn.append(
+                {
+                    "turn": _int_value(item.get("turn")),
+                    "token_total": _int_value(item.get("token_total")),
+                    "llm_calls": _int_value(item.get("llm_calls")),
+                }
+            )
+    return _int_value(raw.get("token_total")), _int_value(raw.get("llm_calls")), tuple(by_turn)
 
 
 __all__ = [

@@ -1,0 +1,15 @@
+{
+  "_synthetic": true,
+  "_comment": "Hand-built from DocumentDto.java card fields — not a recorded SED response",
+  "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "organizationId": "org-1",
+  "docCategoryConstant": "CONTRACT",
+  "createDate": "2024-01-15T10:00:00Z",
+  "regDate": "2024-01-16T12:00:00Z",
+  "regNumber": "12/34",
+  "shortSummary": "Договор поставки",
+  "status": "REGISTERED",
+  "summary": "FULL TEXT MUST BE IGNORED BY WIRE MODEL",
+  "processHistory": [{"step": "ignored"}],
+  "extraIgnoredField": true
+}

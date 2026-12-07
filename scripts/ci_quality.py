@@ -3,22 +3,26 @@
 
 Gates (in order):
   1. ruff        — lint + security selectors (``S``), whole repo (matches ``tox -e lint``).
-  2. ruff format — formatting drift check (pyproject: ``ruff format .``).
-  3. markers     — debt markers must be ``<MARKER>(owner, ticket, date): …`` (rule 086).
-  4. skills-lock — product ``skills/procedural/skills-lock.json`` drift (CMD4; warn-only).
-  5. layers      — hexagonal import contract from rule 000 (``scripts/check_import_layers.py``).
-  6. mypy        — ``--strict`` on the platform package.
-  7. pytest      — ``tests/`` suite (``slow`` / live deselected — 080/075) + coverage.
+                 Vendored skill helpers are excluded from style (ADR-0038); steps 2-3 replace it.
+  2. vendor      — ``scripts/check_skill_scripts.py``: recorded import, compiles, text only.
+  3. vendor ruff — syntax/undefined names only (``E9,F63,F82,F821``) over those helpers.
+  4. ruff format — formatting drift check (pyproject: ``ruff format .``).
+  5. markers     — debt markers must be ``<MARKER>(owner, ticket, date): …`` (rule 086).
+  6. skills-lock — product ``skills/procedural/skills-lock.json`` drift (CMD4; warn-only).
+  7. layers      — hexagonal import contract from rule 000 (``scripts/check_import_layers.py``).
+  7b. declared deps — ``src/`` + ``mcp_servers/`` imports must be declared where installed (ADR-0039).
+  8. mypy        — ``--strict`` on the platform package.
+  9. pytest      — ``tests/`` suite (``slow`` / live deselected — 080/075) + coverage.
                  ``tests/invariants`` is excluded here and gated by the ratchet job
                  (``scripts/check_invariant_ratchet.py``, ``.github/workflows/invariants.yml``):
                  those modules are contract-first, so an invariant that is not ratified yet is
                  red by design and must not fail unrelated PRs (077).
                  Prompt-audit closures + LLM dials unit/smoke ride this selection
                  (pin: ``tests/unit/test_ci_prompt_controls_gates.py``).
-  8. coverage    — ``domain/policies`` >= 90% (docs/max-pro-level-tz.md §13/§15).
-  9. SLA math    — budget gate arithmetic.
-  10. agent evals — deterministic baseline.
-  11. PyJWT      — conflict guard (``jwt`` must not shadow ``PyJWT``).
+  10. coverage   — ``domain/policies`` >= 90% (docs/max-pro-level-tz.md §13/§15).
+  11. SLA math   — budget gate arithmetic.
+  12. agent evals — deterministic baseline.
+  13. PyJWT      — conflict guard (``jwt`` must not shadow ``PyJWT``).
 
 SCA (pip-audit) lives in ``scripts/ci_security.py`` — separate CI job, separate concern.
 """
@@ -143,6 +147,25 @@ def main() -> int:
     # Whole repo, matching `tox -e lint`. Linting only src/scripts/tests would let
     # mcp_servers/ (shipped code, see mcp_servers/Dockerfile) drift out of the gate.
     _run("ruff check", ["uv", "run", "ruff", "check", "."])
+    # The skill-pack helpers are vendored third-party code and the style gate above skips them
+    # (pyproject exclude + ADR-0038). Syntax and undefined names are still gated: a corrupted
+    # or truncated copy would otherwise reach the agent's file system silently.
+    _run("skill scripts (vendor)", ["uv", "run", "python", "scripts/check_skill_scripts.py"])
+    # Passed as explicit files: a directory argument would be filtered by the same exclude.
+    _vendor_scripts = sorted(str(path) for path in (_ROOT / "skills" / "procedural").glob("*/scripts/**/*.py"))
+    if _vendor_scripts:
+        _run(
+            "skill scripts syntax (vendor)",
+            [
+                "uv",
+                "run",
+                "ruff",
+                "check",
+                "--select",
+                "E9,F63,F82,F821",
+                *_vendor_scripts,
+            ],
+        )
     # Formatting is part of the standard (pyproject: "uv run ruff format .").
     # Enforced so it cannot silently drift between waves.
     _run("ruff format --check", ["uv", "run", "ruff", "format", "--check", "."])
@@ -154,6 +177,10 @@ def main() -> int:
     # Rule 000: application/ must not import infrastructure/, core/ imports nothing, etc.
     # Standalone checker instead of import-linter — see scripts/check_import_layers.py.
     _run("import layers (000)", ["uv", "run", "python", "scripts/check_import_layers.py"])
+    # ADR-0039: a module-level import in src/ must be a direct [project.dependencies] entry,
+    # because the runtime image installs `--no-default-groups`. A drift here builds an image
+    # that boots and immediately raises ModuleNotFoundError (python-docx, 2026-12-05).
+    _run("declared deps (ADR-0039)", ["uv", "run", "python", "scripts/check_declared_deps.py"])
     # S1: the untrusted-envelope grammar is spelled only in core/prompting.
     _run("fence literals (S1)", ["uv", "run", "python", "scripts/check_fence_literals.py"])
     _run("EDMS fixtures gate", ["uv", "run", "python", "scripts/check_edms_fixtures.py"])

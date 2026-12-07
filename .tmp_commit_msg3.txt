@@ -1,0 +1,24 @@
+revert: keep P4 out of integration/main-candidate
+
+Reverts merge 1234da1 (feature/agent-n-p4) so the candidate holds only the
+heads that are self-contained enough to run: I1, I2a, P1→4c80f4d, P2a,
+P3/P3b, ADR 0033.
+
+Why: P4's nodes.py is the consumer of an uncommitted base stack
+(selectors.resolved_profile_name_hypothesis, EffectiveRoutingIntent.answer_source,
+continuity.py +1156 lines, ContextPacketFactory.from_state(answer_source=…)).
+Keeping P4 would mean merging ADR 0032 feature work that was never committed,
+not resolving a merge conflict.
+
+Kept deliberately:
+- budgets.shadow_deadline = 2026-12-17 (owner decision – renewal carried from
+  fe0c3cc, recorded as an open owner question in the yaml comment)
+- docs/AGENT_N_P4_STATUS.md (records P4 open; social_conversation flip and
+  N3/N5/N8/N9/N10 ×5 acceptance still pending on feature/agent-n-p4)
+- social_conversation.budget_exhausted_writer = deterministic (constitution's
+  four template rows stay green)
+
+Dropped with the merge (only P4 used them): max_tool_hops fields,
+transformation_budgets.expand, max_concurrent_llm_calls,
+writer_tier_from_policy, value_grounding.py, domain/turn/task_state.py,
+task_state_service.py and their unit tests.

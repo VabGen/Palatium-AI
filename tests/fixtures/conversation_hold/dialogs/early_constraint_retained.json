@@ -1,0 +1,88 @@
+{
+  "case_id": "ch_early_constraint_retained",
+  "hold_class": "early_constraint_late_apply",
+  "note": "Constraint named on turn 1 must still be in writer history at turn 15 (short turns).",
+  "turns": [
+    {
+      "role": "user",
+      "content": "формат ответа до конца диалога: только одно короткое предложение; маркер PIN-ALPHA-7"
+    },
+    {
+      "role": "assistant",
+      "content": "Принял формат PIN-ALPHA-7."
+    },
+    {
+      "role": "user",
+      "content": "факт 1"
+    },
+    {
+      "role": "assistant",
+      "content": "Записал факт 1."
+    },
+    {
+      "role": "user",
+      "content": "факт 2"
+    },
+    {
+      "role": "assistant",
+      "content": "Записал факт 2."
+    },
+    {
+      "role": "user",
+      "content": "факт 3"
+    },
+    {
+      "role": "assistant",
+      "content": "Записал факт 3."
+    },
+    {
+      "role": "user",
+      "content": "факт 4"
+    },
+    {
+      "role": "assistant",
+      "content": "Записал факт 4."
+    },
+    {
+      "role": "user",
+      "content": "факт 5"
+    },
+    {
+      "role": "assistant",
+      "content": "Записал факт 5."
+    },
+    {
+      "role": "user",
+      "content": "факт 6"
+    },
+    {
+      "role": "assistant",
+      "content": "Записал факт 6."
+    },
+    {
+      "role": "user",
+      "content": "повтори формат из начала"
+    }
+  ],
+  "check_turn_index": 14,
+  "writer": {
+    "task_kind": "social_conversation",
+    "refers_to_prior": true,
+    "user_text": "повтори формат из начала"
+  },
+  "expected": {
+    "min_assistant_messages": 2,
+    "must_retain": [
+      "PIN-ALPHA-7"
+    ],
+    "must_absent": []
+  },
+  "ideal": {
+    "min_assistant_messages": 2,
+    "must_retain": [
+      "PIN-ALPHA-7",
+      "только одно короткое предложение"
+    ],
+    "must_absent": []
+  }
+}

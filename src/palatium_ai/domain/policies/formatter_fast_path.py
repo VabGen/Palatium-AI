@@ -67,6 +67,11 @@ class FormatterPassthroughSignals(BaseModel):
     # Document ask (grounding=required / file-bound knowledge) with an empty fence:
     # passthrough would paint worker prose over no attachment evidence (alive / I2).
     document_ask_without_attachments: bool = False
+    # The worker measured a field it could not confirm (``missing``) and the body it read
+    # decides how far that reaches. The body therefore does *not* answer the question:
+    # passing it through would show the whole document as the answer and drop the honest
+    # «не указано / не найдено» line (H17). The Formatter LLM must compose the answer.
+    measured_field_gap: bool = False
 
 
 class FormatterFastPathPolicy:
@@ -124,6 +129,10 @@ class FormatterFastPathPolicy:
         # Policy refusals are the answer: ignore confidence / locale / length.
         if passthrough.policy_refusal:
             return None
+        # A measured unconfirmed field means this body is not the answer: a verbatim seal
+        # would paint the document instead of «поля нет / в просмотренной части нет».
+        if passthrough.measured_field_gap:
+            return "measured_field_gap"
         if not passthrough.worker_confident:
             return "worker_not_confident"
         hard_stops = (

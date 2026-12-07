@@ -38,6 +38,7 @@ from palatium_ai.application.services.kill_switch import KillSwitchService
 from palatium_ai.application.services.response_cache_service import ResponseCacheService
 from palatium_ai.application.services.session_scratchpad import SessionScratchpadService
 from palatium_ai.application.services.task_state_service import TaskStateService
+from palatium_ai.application.services.turn_attached_skills import turn_attached_skills
 from palatium_ai.application.services.turn_attachment_context import (
     TurnAttachmentContext,
     turn_attachment_context,
@@ -80,6 +81,7 @@ if TYPE_CHECKING:
     from langgraph.graph.state import CompiledStateGraph
 
     from palatium_ai.application.orchestration.state import AgentGraphState
+    from palatium_ai.application.services.answer_export_service import AnswerExportService
     from palatium_ai.application.services.attachment_reference_resolver import AttachmentReferenceResolver
     from palatium_ai.application.services.attachment_service import AttachmentService
     from palatium_ai.application.services.hitl_service import HitlService
@@ -134,6 +136,7 @@ class IntentService:
         formatter_rollout_pct: int = 0,
         origin_ceiling: bool = True,
         link_prose_mode: ProseMode = "enforce",
+        answer_exporter: AnswerExportService | None = None,
     ) -> None:
         self._session_service = session_service
         self._hitl_service = hitl_service
@@ -175,6 +178,7 @@ class IntentService:
             vision_images=vision_images,
             origin_ceiling=origin_ceiling,
             link_prose_mode=link_prose_mode,
+            answer_exporter=answer_exporter,
         )
         self._hitl_flow = IntentHitlFlow(
             graph_runner=self._graph_runner,
@@ -565,13 +569,14 @@ class IntentService:
         attachment_ids: Sequence[UUID] | None = None,
         composer_mode: ComposerMode | None = None,
         use_memory: bool = True,
+        attached_skills: Sequence[str] | None = None,
     ) -> IntentTaskResult:
         """Возвращает platform-level классификацию задачи."""
         # A human typed this: neutralize protocol look-alikes before anything stores or
         # prompts with it. Without this, a hand-typed ``<<<HITL_CHOICE_RESUME …>>>`` routed
         # the turn as a card resume and a ``<<<`` anywhere turned the dialog row into a
         # service marker that history sanitation later deleted whole (S1).
-        text = _sanitize_turn_text(text)
+        text = _sanitize_turn_text(text, attachment_count=len(attachment_ids or ()))
         resolved_task_id = task_id or str(uuid4())
         await self._session_service.assert_thread_access(
             thread_id=thread_id,
@@ -600,7 +605,7 @@ class IntentService:
             thread_id=thread_id,
             user_id=user_id,
         )
-        with turn_file_reference_memo():
+        with turn_file_reference_memo(), turn_attached_skills(attached_skills):
             final_state = await self._graph_runner.run_graph(
                 text=text,
                 thread_id=thread_id,
@@ -754,6 +759,7 @@ class IntentService:
         attachment_ids: Sequence[UUID] | None = None,
         composer_mode: ComposerMode | None = None,
         use_memory: bool = True,
+        attached_skills: Sequence[str] | None = None,
     ) -> FormatterTaskResult:
         """Возвращает финальный отформатированный ответ платформы."""
         turn = await self.finalize_turn(
@@ -766,6 +772,7 @@ class IntentService:
             attachment_ids=attachment_ids,
             composer_mode=composer_mode,
             use_memory=use_memory,
+            attached_skills=attached_skills,
         )
         return turn.result
 
@@ -782,6 +789,7 @@ class IntentService:
         composer_mode: ComposerMode | None = None,
         use_memory: bool = True,
         user_typed: bool = True,
+        attached_skills: Sequence[str] | None = None,
     ) -> FinalizedTurn:
         """Run one turn and hand back the agent result with the diff it produced.
 
@@ -794,7 +802,7 @@ class IntentService:
         must keep its markers (they were built from the card, not typed).
         """
         if user_typed:
-            text = _sanitize_turn_text(text)
+            text = _sanitize_turn_text(text, attachment_count=len(attachment_ids or ()))
         started = perf_counter()
         resolved_task_id = task_id or str(uuid4())
         logger.info(
@@ -876,6 +884,7 @@ class IntentService:
             turn_attachment_context(attach_ctx),
             turn_attachment_read_memo(),
             turn_file_reference_memo(),
+            turn_attached_skills(attached_skills),
         ):
             final_state = await self._graph_runner.run_graph(
                 text=text,
@@ -1058,9 +1067,10 @@ class IntentService:
         attachment_ids: Sequence[UUID] | None = None,
         composer_mode: ComposerMode | None = None,
         use_memory: bool = True,
+        attached_skills: Sequence[str] | None = None,
     ) -> AsyncGenerator[dict[str, Any]]:
         """SSE-oriented process: yield hop events, then a final FormatterTaskResult payload."""
-        text = _sanitize_turn_text(text)
+        text = _sanitize_turn_text(text, attachment_count=len(attachment_ids or ()))
         started = perf_counter()
         resolved_task_id = task_id or str(uuid4())
         logger.info(
@@ -1144,6 +1154,7 @@ class IntentService:
             turn_attachment_context(attach_ctx),
             turn_attachment_read_memo(),
             turn_file_reference_memo(),
+            turn_attached_skills(attached_skills),
         ):
             async for event in self._graph_runner.stream_graph(
                 text=text,

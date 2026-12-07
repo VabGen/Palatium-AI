@@ -24,7 +24,7 @@ from palatium_ai.domain.policies.extract_admission import (
     PROFILE_SLOT_REASON_PREFIX,
     ExtractAdmissionPolicy,
 )
-from palatium_ai.domain.policies.turn_input import require_turn_words
+from palatium_ai.domain.policies.turn_input import require_ask_fits_prose_limit, require_turn_words
 
 if TYPE_CHECKING:
     from palatium_ai.application.orchestration.state import AgentGraphState
@@ -186,20 +186,26 @@ def tenant_budget_key(*, user_id: str | None, org_id: str | None, thread_id: str
     return f"thread:{thread_id}"
 
 
-def sanitize_turn_text(text: str) -> str:
+def sanitize_turn_text(text: str, *, attachment_count: int) -> str:
     """The one funnel a human message passes before anything stores or prompts with it.
 
     Sanitise (``core/prompting``: look-alike brackets, default-ignorable code points,
-    ``<<<`` runs) **then** require words (``domain/policies/turn_input``). Both belong on
-    this side of the boundary: a message with nothing left must fail before a session is
-    touched or a token is spent (F27), and the refusal carries a machine reason — the
-    localized copy is the client's (``error.emptyMessage``), as with every other
-    user-facing string since F25.
+    ``<<<`` runs) **then** require words (``domain/policies/turn_input``) **then** require
+    that a document-sized ask arrived with a file. All three belong on this side of the
+    boundary: a message with nothing left, or 5 000–32 000 characters of prose with no
+    attachment, must fail before a session is touched or a token is spent (F27, 2026-12-07
+    the 5k paste killed graph preparation with HTTP 500). Refusals carry a machine reason
+    — the localized copy is the client's (``error.emptyMessage`` /
+    ``error.longAskNeedsFile``), as with every other user-facing string since F25.
+
+    ``attachment_count`` is the number of files the caller attached to *this* turn: the
+    length rule is about the carrier, so one file is enough to let the prose through.
 
     Not applied to server-minted text (a HITL resume envelope): that path is not human
     input and must keep its markers (``intent_service`` — ``user_typed=False``).
     """
-    return require_turn_words(sanitize_user_text(text))
+    sanitized = require_turn_words(sanitize_user_text(text))
+    return require_ask_fits_prose_limit(sanitized, attachment_count=attachment_count)
 
 
 def derive_session_title(text: str) -> str | None:

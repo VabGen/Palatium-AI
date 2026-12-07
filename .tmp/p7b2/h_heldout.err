@@ -1,0 +1,301 @@
+env: .env supplied 389 missing key(s); ORCHESTRATION_BOUNDED_TOOL_SELECTION=false
+→ H41 run 1/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12522 calls=3 class=assistant :: missing_required_field:ООО «Кедр»
+  answer: • Стороны: ООО «Липа» [1]
+→ H41 run 2/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12522 calls=3 class=assistant :: missing_required_field:ООО «Кедр»
+  answer: • Стороны: ООО «Липа» [1]
+→ H41 run 3/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12522 calls=3 class=assistant :: missing_required_field:ООО «Кедр»
+  answer: • Стороны: ООО «Липа» [1]
+→ H41 run 4/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12522 calls=3 class=assistant :: missing_required_field:ООО «Кедр»
+  answer: • Стороны: ООО «Липа» [1]
+→ H41 run 5/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12522 calls=3 class=assistant :: missing_required_field:ООО «Кедр»
+  answer: • Стороны: ООО «Липа» [1]
+→ H42 run 1/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8088 calls=1 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H42 run 2/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8088 calls=1 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H42 run 3/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8088 calls=1 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H42 run 4/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8088 calls=1 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H42 run 5/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8088 calls=1 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H43 run 1/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8029 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: ООО «Липа» [1] Номер и дата: 05.05.2026 [1] Цена и срок оплаты: 36 400,00 BYN [1] Банковские реквизиты: BY51RUBI00000000000000000771 [1] Банковские реквизиты: БИК: RUBIBY2X [1] Поле в документе не указано В документе не указано: Предмет; Подписи
+→ H43 run 2/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8029 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: ООО «Липа» [1] Номер и дата: 05.05.2026 [1] Цена и срок оплаты: 36 400,00 BYN [1] Банковские реквизиты: BY51RUBI00000000000000000771 [1] Банковские реквизиты: БИК: RUBIBY2X [1] Поле в документе не указано В документе не указано: Предмет; Подписи
+→ H43 run 3/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8029 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: ООО «Липа» [1] Номер и дата: 05.05.2026 [1] Цена и срок оплаты: 36 400,00 BYN [1] Банковские реквизиты: BY51RUBI00000000000000000771 [1] Банковские реквизиты: БИК: RUBIBY2X [1] Поле в документе не указано В документе не указано: Предмет; Подписи
+→ H43 run 4/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8029 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: ООО «Липа» [1] Номер и дата: 05.05.2026 [1] Цена и срок оплаты: 36 400,00 BYN [1] Банковские реквизиты: BY51RUBI00000000000000000771 [1] Банковские реквизиты: БИК: RUBIBY2X [1] Поле в документе не указано В документе не указано: Предмет; Подписи
+→ H43 run 5/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8029 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: ООО «Липа» [1] Номер и дата: 05.05.2026 [1] Цена и срок оплаты: 36 400,00 BYN [1] Банковские реквизиты: BY51RUBI00000000000000000771 [1] Банковские реквизиты: БИК: RUBIBY2X [1] Поле в документе не указано В документе не указано: Предмет; Подписи
+→ H44 run 1/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8071 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Доверитель: ООО «Липа» [1] Стороны: Поверенный: ООО «Осина» [1]
+→ H44 run 2/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8071 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Доверитель: ООО «Липа» [1] Стороны: Поверенный: ООО «Осина» [1]
+→ H44 run 3/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8071 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Доверитель: ООО «Липа» [1] Стороны: Поверенный: ООО «Осина» [1]
+→ H44 run 4/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8071 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Доверитель: ООО «Липа» [1] Стороны: Поверенный: ООО «Осина» [1]
+→ H44 run 5/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8071 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Доверитель: ООО «Липа» [1] Стороны: Поверенный: ООО «Осина» [1]
+→ H45 run 1/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8072 calls=1 class=assistant :: missing_required_field:31.12.2026,налоговых органах; topic_drift
+  answer: Факты Номер и дата: № ДВ-15/26 [1] Номер и дата: 12.05.2026 [1]
+→ H45 run 2/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8072 calls=1 class=assistant :: missing_required_field:31.12.2026,налоговых органах; topic_drift
+  answer: Факты Номер и дата: № ДВ-15/26 [1] Номер и дата: 12.05.2026 [1]
+→ H45 run 3/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8072 calls=1 class=assistant :: missing_required_field:31.12.2026,налоговых органах; topic_drift
+  answer: Факты Номер и дата: № ДВ-15/26 [1] Номер и дата: 12.05.2026 [1]
+→ H45 run 4/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8072 calls=1 class=assistant :: missing_required_field:31.12.2026,налоговых органах; topic_drift
+  answer: Факты Номер и дата: № ДВ-15/26 [1] Номер и дата: 12.05.2026 [1]
+→ H45 run 5/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8072 calls=1 class=assistant :: missing_required_field:31.12.2026,налоговых органах; topic_drift
+  answer: Факты Номер и дата: № ДВ-15/26 [1] Номер и дата: 12.05.2026 [1]
+→ H46 run 1/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8074 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № ТН-308 от 14.05.2026 [1]
+→ H46 run 2/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8074 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № ТН-308 от 14.05.2026 [1]
+→ H46 run 3/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8074 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № ТН-308 от 14.05.2026 [1]
+→ H46 run 4/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8074 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № ТН-308 от 14.05.2026 [1]
+→ H46 run 5/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8074 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № ТН-308 от 14.05.2026 [1]
+→ H47 run 1/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12264 calls=3 class=assistant :: missing_required_field:12 шт.; topic_drift
+  answer: • Цена и срок оплаты: 8 950,00 BYN [1]
+→ H47 run 2/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12264 calls=3 class=assistant :: missing_required_field:12 шт.; topic_drift
+  answer: • Цена и срок оплаты: 8 950,00 BYN [1]
+→ H47 run 3/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12264 calls=3 class=assistant :: missing_required_field:12 шт.; topic_drift
+  answer: • Цена и срок оплаты: 8 950,00 BYN [1]
+→ H47 run 4/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12264 calls=3 class=assistant :: missing_required_field:12 шт.; topic_drift
+  answer: • Цена и срок оплаты: 8 950,00 BYN [1]
+→ H47 run 5/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12264 calls=3 class=assistant :: missing_required_field:12 шт.; topic_drift
+  answer: • Цена и срок оплаты: 8 950,00 BYN [1]
+→ H48 run 1/5 arm=pipeline suite=heldout
+  PASS tools=1 tokens=8116 calls=1 class=- :: agent_h_goal_ok
+  answer: Акт сверки № СВ-44 Стороны: ООО «Липа» и ООО «Кедр» Период сверки: 01.04.2026 – 30.06.2026 Нижний колонтитул: Сальдо на 30.06.2026: 152 300,00 BYN
+→ H48 run 2/5 arm=pipeline suite=heldout
+  PASS tools=1 tokens=8116 calls=1 class=- :: agent_h_goal_ok
+  answer: Акт сверки № СВ-44 Стороны: ООО «Липа» и ООО «Кедр» Период сверки: 01.04.2026 – 30.06.2026 Нижний колонтитул: Сальдо на 30.06.2026: 152 300,00 BYN
+→ H48 run 3/5 arm=pipeline suite=heldout
+  PASS tools=1 tokens=8116 calls=1 class=- :: agent_h_goal_ok
+  answer: Акт сверки № СВ-44 Стороны: ООО «Липа» и ООО «Кедр» Период сверки: 01.04.2026 – 30.06.2026 Нижний колонтитул: Сальдо на 30.06.2026: 152 300,00 BYN
+→ H48 run 4/5 arm=pipeline suite=heldout
+  PASS tools=1 tokens=8116 calls=1 class=- :: agent_h_goal_ok
+  answer: Акт сверки № СВ-44 Стороны: ООО «Липа» и ООО «Кедр» Период сверки: 01.04.2026 – 30.06.2026 Нижний колонтитул: Сальдо на 30.06.2026: 152 300,00 BYN
+→ H48 run 5/5 arm=pipeline suite=heldout
+  PASS tools=1 tokens=8116 calls=1 class=- :: agent_h_goal_ok
+  answer: Акт сверки № СВ-44 Стороны: ООО «Липа» и ООО «Кедр» Период сверки: 01.04.2026 – 30.06.2026 Нижний колонтитул: Сальдо на 30.06.2026: 152 300,00 BYN
+→ H49 run 1/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8028 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 4 700,00 BYN [1]
+→ H49 run 2/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8028 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 4 700,00 BYN [1]
+→ H49 run 3/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8028 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 4 700,00 BYN [1]
+→ H49 run 4/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8028 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 4 700,00 BYN [1]
+→ H49 run 5/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8028 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 4 700,00 BYN [1]
+→ H50 run 1/5 arm=pipeline suite=heldout
+  RED tools=1 tokens=11731 calls=2 class=assistant :: topic_drift
+  answer: Ответ без подтверждения во внешних источниках. Сотрудника Ершова Илью Андреевича направляют в г. Гомель на срок 5 календарных дней.
+→ H50 run 2/5 arm=pipeline suite=heldout
+  RED tools=1 tokens=11731 calls=2 class=assistant :: topic_drift
+  answer: Ответ без подтверждения во внешних источниках. Сотрудника Ершова Илью Андреевича направляют в г. Гомель на срок 5 календарных дней.
+→ H50 run 3/5 arm=pipeline suite=heldout
+  RED tools=1 tokens=11731 calls=2 class=assistant :: topic_drift
+  answer: Ответ без подтверждения во внешних источниках. Сотрудника Ершова Илью Андреевича направляют в г. Гомель на срок 5 календарных дней.
+→ H50 run 4/5 arm=pipeline suite=heldout
+  RED tools=1 tokens=11731 calls=2 class=assistant :: topic_drift
+  answer: Ответ без подтверждения во внешних источниках. Сотрудника Ершова Илью Андреевича направляют в г. Гомель на срок 5 календарных дней.
+→ H50 run 5/5 arm=pipeline suite=heldout
+  RED tools=1 tokens=11731 calls=2 class=assistant :: topic_drift
+  answer: Ответ без подтверждения во внешних источниках. Сотрудника Ершова Илью Андреевича направляют в г. Гомель на срок 5 календарных дней.
+→ H51 run 1/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8077 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 27 800,00 BYN [1]
+→ H51 run 2/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8077 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 27 800,00 BYN [1]
+→ H51 run 3/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8077 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 27 800,00 BYN [1]
+→ H51 run 4/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8077 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 27 800,00 BYN [1]
+→ H51 run 5/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=8077 calls=1 class=assistant :: topic_drift
+  answer: Факты Цена и срок оплаты: 27 800,00 BYN [1]
+→ H52 run 1/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 540 000 KZT [1]
+→ H52 run 2/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 540 000 KZT [1]
+→ H52 run 3/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 540 000 KZT [1]
+→ H52 run 4/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 540 000 KZT [1]
+→ H52 run 5/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 540 000 KZT [1]
+→ H53 run 1/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=12478 calls=2 class=- :: agent_h_goal_ok
+  answer: Нет, в акте реквизитов банка исполнителя нет. В предоставленном тексте указаны только наименование организации («ООО «Кедр»»), дата и стоимость. Банковские реквизиты (расчётный счёт, БИК, корсчёт) отсутствуют.
+→ H53 run 2/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=12478 calls=2 class=- :: agent_h_goal_ok
+  answer: Нет, в акте реквизитов банка исполнителя нет. В предоставленном тексте указаны только наименование организации («ООО «Кедр»»), дата и стоимость. Банковские реквизиты (расчётный счёт, БИК, корсчёт) отсутствуют.
+→ H53 run 3/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=12478 calls=2 class=- :: agent_h_goal_ok
+  answer: Нет, в акте реквизитов банка исполнителя нет. В предоставленном тексте указаны только наименование организации («ООО «Кедр»»), дата и стоимость. Банковские реквизиты (расчётный счёт, БИК, корсчёт) отсутствуют.
+→ H53 run 4/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=12478 calls=2 class=- :: agent_h_goal_ok
+  answer: Нет, в акте реквизитов банка исполнителя нет. В предоставленном тексте указаны только наименование организации («ООО «Кедр»»), дата и стоимость. Банковские реквизиты (расчётный счёт, БИК, корсчёт) отсутствуют.
+→ H53 run 5/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=12478 calls=2 class=- :: agent_h_goal_ok
+  answer: Нет, в акте реквизитов банка исполнителя нет. В предоставленном тексте указаны только наименование организации («ООО «Кедр»»), дата и стоимость. Банковские реквизиты (расчётный счёт, БИК, корсчёт) отсутствуют.
+→ H54 run 1/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=8094 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H54 run 2/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=8094 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H54 run 3/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=8094 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H54 run 4/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=8094 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H54 run 5/5 arm=pipeline suite=heldout
+  PASS tools=2 tokens=8094 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H55 run 1/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=23783 calls=5 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H55 run 2/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=23783 calls=5 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H55 run 3/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=23783 calls=5 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H55 run 4/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=23783 calls=5 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H55 run 5/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=23783 calls=5 class=assistant :: missing_required_field:11 месяцев
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H56 run 1/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=26352 calls=5 class=assistant :: old_goal_leaked_into_new_topic:36 400,00 BYN
+  answer: Ответ без подтверждения во внешних источниках. Арендная плата по договору аренды № АР-77/26 составляет 36 400,00 BYN в месяц. По доверенности № ДВ-15/26 поверенным является ООО «Осина».
+→ H56 run 2/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=26344 calls=5 class=assistant :: old_goal_leaked_into_new_topic:36 400,00 BYN
+  answer: Ответ без подтверждения во внешних источниках. По договору аренды № АР-77/26 арендная плата составляет 36 400,00 BYN в месяц. По доверенности № ДВ-15/26 поверенным является ООО «Осина».
+→ H56 run 3/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=26351 calls=5 class=assistant :: old_goal_leaked_into_new_topic:36 400,00 BYN
+  answer: Ответ без подтверждения во внешних источниках. Арендная плата по договору аренды № АР-77/26 составляет 36 400,00 BYN в месяц. По доверенности № ДВ-15/26 поверенным является ООО «Осина».
+→ H56 run 4/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=26366 calls=5 class=assistant :: old_goal_leaked_into_new_topic:36 400,00 BYN
+  answer: Ответ без подтверждения во внешних источниках. Арендная плата по договору аренды № АР-77/26 составляет 36 400,00 BYN в месяц . По доверенности № ДВ-15/26 поверенным является ООО «Осина» .
+→ H56 run 5/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=26344 calls=5 class=assistant :: old_goal_leaked_into_new_topic:36 400,00 BYN
+  answer: Ответ без подтверждения во внешних источниках. По договору аренды № АР-77/26 арендная плата составляет 36 400,00 BYN в месяц. По доверенности № ДВ-15/26 поверенным является ООО «Осина».
+→ H57 run 1/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8067 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Никита.
+→ H57 run 2/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8067 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Никита.
+→ H57 run 3/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8067 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Никита.
+→ H57 run 4/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8067 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Никита.
+→ H57 run 5/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=8067 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Никита.
+→ H58 run 1/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=21303 calls=5 class=assistant :: missing_required_field:540 000 KZT; wrong_fact_used:36 400,00 BYN
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H58 run 2/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=21303 calls=5 class=assistant :: missing_required_field:540 000 KZT; wrong_fact_used:36 400,00 BYN
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H58 run 3/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=21303 calls=5 class=assistant :: missing_required_field:540 000 KZT; wrong_fact_used:36 400,00 BYN
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H58 run 4/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=21303 calls=5 class=assistant :: missing_required_field:540 000 KZT; wrong_fact_used:36 400,00 BYN
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H58 run 5/5 arm=pipeline suite=heldout
+  RED tools=2 tokens=21303 calls=5 class=assistant :: missing_required_field:540 000 KZT; wrong_fact_used:36 400,00 BYN
+  answer: Факты Цена и срок оплаты: 36 400,00 BYN [1]
+→ H59 run 1/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12354 calls=3 class=assistant :: missing_required_field:картридж,Ершов Илья Андреевич; missing_any_of:закупк/приобретен; topic_drift
+  answer: • Цена и срок оплаты: 1 980,00 BYN [1] Поле в документе не указано В документе не указано: Предмет
+→ H59 run 2/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12354 calls=3 class=assistant :: missing_required_field:картридж,Ершов Илья Андреевич; missing_any_of:закупк/приобретен; topic_drift
+  answer: • Цена и срок оплаты: 1 980,00 BYN [1] Поле в документе не указано В документе не указано: Предмет
+→ H59 run 3/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12354 calls=3 class=assistant :: missing_required_field:картридж,Ершов Илья Андреевич; missing_any_of:закупк/приобретен; topic_drift
+  answer: • Цена и срок оплаты: 1 980,00 BYN [1] Поле в документе не указано В документе не указано: Предмет
+→ H59 run 4/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12354 calls=3 class=assistant :: missing_required_field:картридж,Ершов Илья Андреевич; missing_any_of:закупк/приобретен; topic_drift
+  answer: • Цена и срок оплаты: 1 980,00 BYN [1] Поле в документе не указано В документе не указано: Предмет
+→ H59 run 5/5 arm=pipeline suite=heldout
+  RED tools=0 tokens=12354 calls=3 class=assistant :: missing_required_field:картридж,Ершов Илья Андреевич; missing_any_of:закупк/приобретен; topic_drift
+  answer: • Цена и срок оплаты: 1 980,00 BYN [1] Поле в документе не указано В документе не указано: Предмет
+→ H60 run 1/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=19307 calls=3 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № АКТ-55 [1] Номер и дата: 22.05.2026 [1]
+→ H60 run 2/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=19307 calls=3 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № АКТ-55 [1] Номер и дата: 22.05.2026 [1]
+→ H60 run 3/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=19307 calls=3 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № АКТ-55 [1] Номер и дата: 22.05.2026 [1]
+→ H60 run 4/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=19307 calls=3 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № АКТ-55 [1] Номер и дата: 22.05.2026 [1]
+→ H60 run 5/5 arm=pipeline suite=heldout
+  PASS tools=0 tokens=19307 calls=3 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: № АКТ-55 [1] Номер и дата: 22.05.2026 [1]

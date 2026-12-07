@@ -317,7 +317,7 @@ async def _maybe_inherit_prior_file_ask(
         short_elliptical
         and not entry_has_attachments
         and entry_has_thread_files
-        and (routing_intent.transformation or "").strip() == "expand"
+        and routing_intent.transformation.strip() == "expand"
         and ContinuityPolicy.prior_user_turn_was_file_bound(window)
     )
     continue_over_goal = (
@@ -814,16 +814,23 @@ async def continuation_node(
             update["classification"] = classification.model_copy(update={"output": raw_intent})
         if recall_after is not None:
             update["memory_recall"] = recall_after
-        # Expand repair budget is Continuity-time only: Intent bound the base KR row;
-        # remapped transformation=expand raises call/latency ceilings via the overlay
-        # (F4: raise_ceilings, not a second bind that only logged rebound).
-        if (routing_intent.transformation or "").strip() == "expand":
+        # The Intent row was bound before Continuity could correct the turn. Two corrections
+        # need a higher ceiling, and both are "raise, never lower" (F4 — a second ``bind``
+        # would only log ``rebound`` and keep the first numbers):
+        #   * transformation=expand → the expand overlay (6 calls / 25s);
+        #   * task-kind remap (false clarify → knowledge_request) → the corrected row.
+        # Without the second one a corrected turn had ONE call in the bank, spent by the
+        # classifier, so the worker was skipped and the deterministic writer echoed the
+        # user's own sentence as the answer.
+        corrected_kind = routing_intent.task_kind
+        raw_kind = getattr(raw_intent, "task_kind", None) if raw_intent is not None else None
+        if routing_intent.transformation.strip() == "expand" or (raw_kind is not None and corrected_kind != raw_kind):
             from palatium_ai.application.orchestration import policy as turn_policy_mod
             from palatium_ai.application.orchestration.turn_budget import raise_current_turn_budget
 
             raise_current_turn_budget(
                 turn_policy_mod.turn_policy_for_transformation(
-                    routing_intent.task_kind,
+                    corrected_kind,
                     routing_intent.transformation,
                 ),
             )
@@ -1847,6 +1854,7 @@ async def parallel_workers_node(
             revision_feedback=selectors.resolved_revision_feedback(state),
             transformation=selectors.resolved_transformation(state),
             raw_user_text=str(state.get("user_text") or "").strip(),
+            answer_source=selectors.resolved_answer_source(state),
         )
         analyst_input = AnalystInput(
             task_id=snapshot.task_id,
@@ -2369,6 +2377,9 @@ async def _maybe_goal_topic_honest_exit(
         return None
     if int(state.get("goal_topic_retries") or 0) < 1:
         return None
+    # Only worker turns have a draft to verify (P3): social/identity turns compose prose.
+    if not _topic_verifier_applies(state):
+        return None
     # File-bound / sticky evidence: deliver the revised draft, do not replace with clarify.
     if state.get("has_thread_files") or (state.get("untrusted_context") or "").strip():
         return None
@@ -2884,14 +2895,19 @@ def _attachment_failure_formatter_result(
     ctx = selectors.attachment_context(state)
     if ctx is None or not ctx.all_text_missing:
         return None
-    if not selectors.uploads_in_scope(state):
-        # The user set the files aside («вопрос не про файлы»): the honest-failure
-        # line would answer a question they did not ask (055, Level 3 gate).
+    # The user set the files aside («вопрос не про файлы»): the honest-failure line would
+    # answer a question they did not ask (055, Level 3 gate). Only an explicit axis can
+    # say that — a state without a classification never disowned its uploads, and the
+    # fail-closed focus default (P7-A2) must not silence a true "cannot read this file".
+    if state.get("classification") is not None and not selectors.uploads_in_scope(state):
         return None
     execution = state.get("execution")
     if execution is not None and execution.status == "success":
-        summary = execution.output.summary if execution.output is not None else ""
-        if summary.strip():
+        # ``status=success`` is not proof the worker read the file: a summary written
+        # *over our own NOTICE body* is what made the unreadable-attachment turn sound
+        # like a finding (H9). Only measured findings may keep the draft.
+        measured = selectors.resolved_worker_result(state)
+        if measured is not None and measured.findings:
             return None
     snapshot = OrchestrationSnapshot.from_state(state)
     task_input = node_inputs.build_formatter_input(snapshot, state)
@@ -3042,17 +3058,15 @@ def _formatter_refusal_result(
 
     Not a model call on purpose. The answer this replaces was unsupported prose; asking a
     Formatter LLM to "explain that you cannot answer" gives the same model another chance to
-    restate the unsupported claim. Evidence count is still painted when measured; fragment
-    ``units_read`` coverage is not (P2a — misleading on non-paginated sources).
+    restate the unsupported claim. Page coverage is still painted when the reader measured
+    pages; internal bookkeeping (searched-fields / evidence ratios / chunk tokens) is never
+    painted — the refusal sentence itself names the search and the next step (P7-1E).
     """
     reason = str(state.get("refusal_reason") or "").strip()
     if not reason:
         return None
     from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
-    from palatium_ai.application.agents.formatter.coverage_lines import (
-        coverage_evidence_line,
-        coverage_read_line,
-    )
+    from palatium_ai.application.agents.formatter.coverage_lines import coverage_read_line
     from palatium_ai.application.agents.formatter.messages import localized_message
     from palatium_ai.domain.content import ContentDocument
     from palatium_ai.domain.content.content_document import DocumentMeta, ParagraphBlock
@@ -3060,30 +3074,39 @@ def _formatter_refusal_result(
     snapshot = OrchestrationSnapshot.from_state(state)
     task_input = node_inputs.build_formatter_input(snapshot, state)
     user_text = selectors.resolved_user_text(state)
-    text = localized_message(task_input.response_locale, reason, user_text=user_text)
+    locale = task_input.response_locale
+    measured = _measured_worker_result(state)
+    measured_missing = measured.missing if measured is not None else ()
+    field_bits = [item.removeprefix("fields=") for item in measured_missing if item.startswith("fields=")]
+    # H8: «после поиска не найдено» is not the same statement as «в документе не указано».
+    # The scope the measurement recorded picks the copy; without a full read only the
+    # inspected part may be described, and with no located field the generic line stays.
+    scope_key = (
+        {
+            "document": "grounding_required_field_absent_document",
+            "partial_read": "grounding_required_field_absent_partial",
+        }.get(measured.missing_scope)
+        if measured is not None and field_bits
+        else None
+    )
+    text = localized_message(locale, reason, user_text=user_text)
+    if scope_key:
+        scoped = localized_message(locale, scope_key, user_text=user_text)
+        with contextlib.suppress(KeyError, IndexError, ValueError):
+            if scoped:
+                text = scoped.format(fields=field_bits[0])
     if not text:
         return None
     blocks = [ParagraphBlock(type="paragraph", text=text)]
-    measured = _measured_worker_result(state)
-    # P4: name searched fields / chunks when the measured refusal carries them.
-    if measured is not None and measured.missing:
-        field_bits = [item.removeprefix("fields=") for item in measured.missing if item.startswith("fields=")]
-        chunk_bits = [item.removeprefix("chunks=") for item in measured.missing if item.startswith("chunks=")]
-        searched = localized_message(task_input.response_locale, "grounding_fields_searched", user_text=user_text)
-        if searched and (field_bits or chunk_bits):
-            with contextlib.suppress(KeyError, IndexError, ValueError):
-                blocks.append(
-                    ParagraphBlock(
-                        type="paragraph",
-                        text=searched.format(
-                            fields=field_bits[0] if field_bits else "—",
-                            chunks=chunk_bits[0] if chunk_bits else "—",
-                        ),
-                    )
-                )
+    # P7-1E: no searched-fields / chunk bookkeeping line. It printed «Искал поля: —.
+    # Просмотрено фрагментов: all_read.» — service tokens inside a person's answer — and
+    # when no field was searched the template carried an em-dash instead of saying nothing.
+    # The refusal sentence above already states the search and the next step.
     if measured is not None:
         # P2a: no coverage_read for fragment units / unknown totals on refusal —
-        # only real page coverage when the reader measured pages.
+        # only real page coverage when the reader measured pages. A measured read exists
+        # exactly because a source answered this turn (P7-A4 keeps sourceless turns from
+        # measuring at all), so the refusal line stays tied to the measurement.
         read_line = ""
         coverage = measured.coverage
         if coverage.unit_kind == "page" and coverage.units_total is not None:
@@ -3091,15 +3114,10 @@ def _formatter_refusal_result(
                 coverage,
                 locale=task_input.response_locale,
                 user_text=user_text,
+                read_complete=measured.read_complete,
             )
-        blocks.extend(
-            ParagraphBlock(type="paragraph", text=line)
-            for line in (
-                read_line,
-                coverage_evidence_line(coverage, locale=task_input.response_locale, user_text=user_text),
-            )
-            if line
-        )
+        if read_line:
+            blocks.append(ParagraphBlock(type="paragraph", text=read_line))
     doc = ContentDocument(
         schema_version=1,
         locale=selectors.resolved_response_locale(state),
@@ -3340,17 +3358,10 @@ def _task_state_after_worker(
     updated = current
     chunk_ids = tuple(sid for sid in sources_used if sid.startswith(("chunk:", "chunk_search:")))
     # Normalise chunk_search:chunk:N → chunk:N
-    normalised = tuple(
-        sid.removeprefix("chunk_search:") if sid.startswith("chunk_search:") else sid for sid in chunk_ids
-    )
+    normalised = tuple(sid.removeprefix("chunk_search:") if sid.startswith("chunk_search:") else sid for sid in chunk_ids)
     if normalised:
         updated = updated.with_covered(*normalised)
-    confirmed = {
-        rid
-        for finding in worker_result.findings
-        for rid in finding.requirement_ids
-        if rid and rid != "absent"
-    }
+    confirmed = {rid for finding in worker_result.findings for rid in finding.requirement_ids if rid and rid != "absent"}
     pending = ValueGroundingPolicy.pending_fields(
         expected=tuple(item.id for item in updated.subgoals),
         findings=worker_result.findings,
@@ -3374,14 +3385,30 @@ def _goal_topic_miss(state: AgentGraphState) -> bool:
     return not TaskStatePolicy.answer_holds_goal(draft, task_state)
 
 
+def _topic_verifier_applies(state: AgentGraphState) -> bool:
+    """The goal-topic verifier judges a *grounded worker draft*; nothing else has one (P3).
+
+    Two conditions, both from turn state (no task-kind branches):
+
+    * the strategy must be a worker strategy that writes the answer;
+    * the turn's effective grounding must not be ``none`` — a social/identity ask
+      (``grounding: none``) is composed prose, so ``answer_holds_goal`` on its draft is
+      meaningless and the honest exit would replace a legitimate answer with a clarify
+      (golden ``test_addressing_behaviour``, ADR 0020).
+    """
+    snapshot = OrchestrationSnapshot.from_state(state)
+    if selectors.resolved_grounding(state) == "none":
+        return False
+    if snapshot.selected_strategy in WORKER_STRATEGIES:
+        return True
+    return ParallelWorkerPolicy.decide_from_steps(selectors.execution_plan_steps(state)).parallel
+
+
 def _route_goal_topic_revision(state: AgentGraphState) -> Literal["quality_revision"] | None:
     """One topic-verifier revision when the draft drifts off the open user_goal."""
     if not _goal_topic_miss(state) or int(state.get("goal_topic_retries") or 0) >= 1:
         return None
-    snapshot = OrchestrationSnapshot.from_state(state)
-    if snapshot.selected_strategy in WORKER_STRATEGIES or ParallelWorkerPolicy.decide_from_steps(
-        selectors.execution_plan_steps(state)
-    ).parallel:
+    if _topic_verifier_applies(state):
         return "quality_revision"
     return None
 

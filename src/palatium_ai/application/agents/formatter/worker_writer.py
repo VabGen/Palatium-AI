@@ -152,14 +152,9 @@ def render_authored_document(
     source = WorkerProsePolicy.user_visible(task_input.worker_summary or "").strip()
     if not source:
         return WorkerRenderDecision(document=None, reason="empty_source")
-    if UntrustedEnvelopePolicy.carries_envelope(source):
-        return WorkerRenderDecision(document=None, reason="untrusted_envelope")
-    if _looks_like_wire_payload(source):
-        return WorkerRenderDecision(document=None, reason="composition_required")
-    if _is_truncated(source):
-        return WorkerRenderDecision(document=None, reason="truncated")
-    if not ReplyLocalePolicy.prose_matches_locale(source, task_input.response_locale):
-        return WorkerRenderDecision(document=None, reason="locale_mismatch")
+    rejection = _source_rejection(source, task_input)
+    if rejection is not None:
+        return WorkerRenderDecision(document=None, reason=rejection)
 
     locale = ReplyLocalePolicy.normalize(task_input.response_locale) or "und"
     user_text = task_input.context_packet.user_text or ""
@@ -187,6 +182,14 @@ def render_authored_document(
             task_id=str(task_input.task_id),
             findings=len(task_input.worker_result.findings) if task_input.worker_result else 0,
         )
+    # ``source_refs`` must be present *before* align: that boundary strips every ``[n]``
+    # above ``len(source_refs)``, and a document built from markdown declared none —
+    # the anchors just placed by ``anchor_draft_source`` would be deleted (P4 golden).
+    source_refs = tuple(dict.fromkeys(citation.source_ref for citation in citations))
+    if source_refs:
+        document = document.model_copy(
+            update={"meta": document.meta.model_copy(update={"source_refs": source_refs})},
+        )
     aligned = align_formatter_meta(document, task_input)
     # Measurements, not presentation (same rule as ``render_grounded_document``): every
     # value below is computed server-side and must survive the boundary unchanged.
@@ -205,6 +208,23 @@ def render_authored_document(
         ),
         reason="authored",
     )
+
+
+def _source_rejection(source: str, task_input: FormatterInput) -> RenderReason | None:
+    """Why a draft cannot be painted as-is; ``None`` means every guard passed.
+
+    Kept next to ``render_authored_document`` so the two renderers share the exact same
+    envelope / wire / truncation / locale vocabulary without duplicating branch chains.
+    """
+    if UntrustedEnvelopePolicy.carries_envelope(source):
+        return "untrusted_envelope"
+    if _looks_like_wire_payload(source):
+        return "composition_required"
+    if _is_truncated(source):
+        return "truncated"
+    if not ReplyLocalePolicy.prose_matches_locale(source, task_input.response_locale):
+        return "locale_mismatch"
+    return None
 
 
 def _is_truncated(source: str) -> bool:

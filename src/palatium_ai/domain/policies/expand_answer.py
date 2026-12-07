@@ -556,10 +556,10 @@ class ExpandAnswerPolicy:
             ask=ask,
         )
         lang = (ReplyLocalePolicy.normalize(locale or "") or "ru").split("-", 1)[0]
-        marker = _DEGRADED_MARKERS.get(lang) or _DEGRADED_MARKERS["en"]
+        marker = _DEGRADED_MARKERS.get(lang, "")
         if not fragments:
             return marker
-        return f"{marker}\n{fragments}"
+        return f"{marker}\n{fragments}" if marker else fragments
 
     @classmethod
     def is_missing_clause_answer(cls, text: str, *, locale: str | None = None) -> bool:
@@ -569,8 +569,8 @@ class ExpandAnswerPolicy:
         if not body:
             return False
         lang = (ReplyLocalePolicy.normalize(locale or "") or "ru").split("-", 1)[0]
-        expected = _MISSING_CLAUSE.get(lang) or _MISSING_CLAUSE["en"]
-        if body == expected:
+        expected = _MISSING_CLAUSE.get(lang, "")
+        if expected and body == expected:
             return True
         return body in _MISSING_CLAUSE.values()
 
@@ -591,14 +591,14 @@ class ExpandAnswerPolicy:
         if ordinal is not None:
             selected = cls.select_lines(file_body, ask=ask, limit=_FOCUSED_EXTRACTIVE_MAX_LINES)
             if not selected:
-                return _MISSING_CLAUSE.get(lang) or _MISSING_CLAUSE["en"]
+                return _MISSING_CLAUSE.get(lang, "")
             header = {
                 "ru": f"Пункт {ordinal} из файла:",
                 "en": f"Clause {ordinal} from the file:",
                 "uk": f"Пункт {ordinal} з файлу:",
-            }.get(lang) or f"Clause {ordinal} from the file:"
+            }.get(lang, "")
             body_lines = "\n".join(f"- {line}" for line in selected)
-            return f"{header}\n\n{body_lines}"
+            return f"{header}\n\n{body_lines}" if header else body_lines
 
         focused = _is_focused_file_ask(ask, file_body)
         limit = _FOCUSED_EXTRACTIVE_MAX_LINES if focused else _DEGRADED_MAX_LINES
@@ -620,22 +620,11 @@ class ExpandAnswerPolicy:
                 "en": "File conditions expanded by clause:",
                 "uk": "Розкриття умов з файлу за пунктами:",
             }
-        header = headers.get(lang) or headers["en"]
+        header = headers.get(lang, "")
         if not fragments:
             return header
         # Blank line before the list so markdown_to_content_document opens a ListBlock.
-        body = f"{header}\n\n{fragments}"
-        ranked_slice = "\n".join(cls.select_lines(file_body, ask=ask, limit=limit)).casefold()
-        # Calc binder only when the selected (ask-ranked) slice talks about rates —
-        # not when we merely held a full fence that mentions % somewhere far below.
-        if "%" in ranked_slice or "0,1" in ranked_slice or "0.1" in ranked_slice:
-            calc = {
-                "ru": ("\n\nРасчёт: процент начисляется за каждый день просрочки; потолок ограничивает сумму неустойки."),
-                "en": ("\n\nCalc: the percent accrues each overdue day; the cap limits the total penalty."),
-                "uk": ("\n\nРозрахунок: відсоток нараховується за кожен день прострочення; стеля обмежує суму неустойки."),
-            }
-            body += calc.get(lang) or calc["en"]
-        return body
+        return f"{header}\n\n{fragments}" if header else fragments
 
 
 _CITE_MARKER_RE = re.compile(r"^\[\d+\]$")

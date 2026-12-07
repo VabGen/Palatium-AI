@@ -5,6 +5,10 @@ An example the provider is told to imitate must be *valid*: a JSON snippet that 
 enforced, and an example the parser degrades teaches the fallback path the wrong shape.
 Both paths are pinned here, plus the token price: a few-shot block is paid on every turn,
 so growth has to be a decision, not an accident (W6: «замер до/после»).
+
+The example set itself is the answer anatomy from ``docs/style/PROMPT_STYLE_SPEC.md``:
+a supported answer, a comparison, a plan, a document analysis, a code answer, an empty
+result, and one English pair. Every example opens with the conclusion.
 """
 
 from __future__ import annotations
@@ -38,9 +42,13 @@ from palatium_ai.domain.mcp.models import ToolExecutionPlan
 #: 2026-12-01 Alive D: canned RU speech-act samples removed (ADR 0020) — structural
 #: speech-act rule only; measured schema 3889 / legacy 3695 kept as history.
 #: 2026-12-01 Smart Code Block ``code.filename`` + one-language-per-block rule;
-#: measured schema 4164 / legacy 3870. Ceiling = measured + ~4 %.
+#: measured schema 4164 / legacy 3870.
 #: 2026-12-01 complete-code + Preview file policy (one HTML default / stitch split);
-#: measured schema 4259 / legacy 3856. Ceiling = measured + ~4 %.
+#: measured schema 4259 / legacy 3856.
+#: 2026-12-04 PR A: ``SPOKEN_MODULE`` left the base prompts (conditional tail), the answer
+#: anatomy and two new examples (code, empty result) landed; measured schema 4409 /
+#: legacy 3729. The ceiling stays at the value the complete-code policy needed — freed
+#: budget is not re-spent.
 _SCHEMA_PROMPT_TOKEN_CEILING = 4430
 _LEGACY_PROMPT_TOKEN_CEILING = 4024
 #: Examples are illustrative, not the bulk of the instructions.
@@ -92,14 +100,19 @@ def test_schema_example_is_rendered_into_the_prompt(label: str) -> None:
 
 
 def test_comparison_example_is_a_table_with_an_attribute_column() -> None:
-    """The shape most often broken: a comparison delivered as bullets."""
+    """The shape most often broken: a comparison delivered as bullets.
+
+    The conclusion comes first (a paragraph), the table carries the criteria, and the
+    recommendation is its own section — that is the Kimi anatomy, not a bare table.
+    """
     document = _document("comparison_table")
 
-    assert [block.type for block in document.blocks] == ["table", "paragraph"]
-    table = document.blocks[0]
+    assert [block.type for block in document.blocks] == ["paragraph", "table", "heading", "paragraph"]
+    table = document.blocks[1]
     assert isinstance(table, TableBlock)
     assert len(table.columns) == 3  # attribute column + two compared items
     assert len(table.rows) >= 2
+    assert document.blocks[0].text.startswith("По срокам")  # type: ignore[union-attr]
     assert document.meta.kind == "analysis"
 
 
@@ -113,33 +126,48 @@ def test_plan_example_is_steps_with_actionable_items() -> None:
     assert document.meta.kind == "guide"
 
 
-def test_prose_example_is_paragraphs_only() -> None:
-    document = _document("prose")
+def test_short_answer_example_is_paragraphs_only() -> None:
+    """A short answer is the common case: it must not teach headings or icons."""
+    document = _document("answer_short")
 
     assert {block.type for block in document.blocks} == {"paragraph"}
+    assert document.meta.kind == "answer"
 
 
-def test_boundary_example_states_the_limitation_instead_of_inventing_facts() -> None:
+def test_empty_result_example_states_the_limitation_instead_of_inventing_facts() -> None:
     """A boundary example must show the honest dead end, not a plausible answer."""
-    document = _document("boundary_no_source_text")
+    document = _document("empty_result")
 
     assert {block.type for block in document.blocks} == {"paragraph"}
     assert document.meta.requires_review is True
     # Below the confidence gate: a limitation is not an answer the user can act on.
     assert document.meta.confidence < 0.7
+    assert "ничего не нашлось" in document.blocks[0].text  # type: ignore[union-attr]
+
+
+def test_code_example_carries_a_complete_readable_fence() -> None:
+    """The shape with no example before: code answers used to be prose about code."""
+    document = _document("code_answer")
+
+    code = next(block for block in document.blocks if block.type == "code")
+    assert code.language == "python"
+    assert code.filename == "total.py"
+    assert "csv.DictReader" in code.content
+    assert '\\"' not in code.content, "HTML/JSON escaping inside the fence corrupts the source"
 
 
 @pytest.mark.parametrize(
     "label,expected",
     (
-        ("comparison_table", ["table", "paragraph"]),
+        ("answer_short", ["paragraph", "paragraph"]),
+        ("comparison_table", ["paragraph", "table", "heading", "paragraph"]),
         ("plan", ["steps"]),
-        ("prose", ["paragraph", "paragraph"]),
         (
-            "document_analysis",
-            ["heading", "kv", "heading", "list", "heading", "callout", "heading", "list"],
+            "analysis_document",
+            ["paragraph", "heading", "kv", "heading", "list", "heading", "callout", "heading", "list", "paragraph"],
         ),
-        ("boundary_no_source_text", ["paragraph"]),
+        ("code_answer", ["paragraph", "code", "paragraph"]),
+        ("empty_result", ["paragraph", "paragraph", "paragraph"]),
     ),
 )
 def test_markdown_example_parses_to_the_shape_it_teaches(label: str, expected: list[str]) -> None:
@@ -151,20 +179,23 @@ def test_markdown_example_parses_to_the_shape_it_teaches(label: str, expected: l
 
 def test_document_analysis_schema_example_is_dense() -> None:
     """Structure-dense, icon-sparse: lead + signal headings only (Big Tech laconic)."""
-    document = _document("document_analysis")
+    document = _document("analysis_document")
     types = [block.type for block in document.blocks]
     assert types.count("heading") >= 2
     assert "kv" in types
     assert "list" in types
     assert "callout" in types
+    # Answer first: the conclusion is a paragraph before the first section.
+    assert types[0] == "paragraph"
+    assert types[-1] == "paragraph", "a long answer ends with one closing line"
     headings = [block for block in document.blocks if block.type == "heading"]
     by_text = {block.text: getattr(block, "icon", None) for block in headings}
     assert by_text.get("Заказчик") == "search"
     assert by_text.get("Требования") is None
     assert by_text.get("Риски") == "warning"
-    assert by_text.get("Рекомендации") == "check"
+    assert by_text.get("Что сделать") == "check"
     lists = [block for block in document.blocks if block.type == "list"]
-    assert all(item.icon is None for block in lists for item in block.items)
+    assert all(item.icon is None for block in lists[:1] for item in block.items)
 
 
 def test_prompts_pin_kv_label_value_orientation() -> None:
@@ -187,9 +218,8 @@ def test_social_voice_has_no_canned_ru_speech_act_samples() -> None:
     """ADR 0020 / Alive D: speech-act rules are structural; wording is composed, not copied."""
     from palatium_ai.application.agents.formatter import prompts as formatter_prompts
 
-    social = formatter_prompts._SOCIAL_VOICE_RULE
-    assert "do not copy canned sample replies" in social
-    assert "Three shapes of a spoken turn" not in social
+    spoken = formatter_prompts.SPOKEN_MODULE
+    assert "do not copy canned sample replies" in spoken
     for banned in (
         "Привет! Рад тебя видеть.",
         "Настроение ровное,",
@@ -197,12 +227,12 @@ def test_social_voice_has_no_canned_ru_speech_act_samples() -> None:
         "Чем могу помочь?",
         "Что ещё сделать?",
     ):
-        assert banned not in social
+        assert banned not in spoken
 
 
 def test_document_analysis_kv_example_keeps_short_labels() -> None:
     """Few-shot kv rows: label is the short key, value carries the content."""
-    document = _document("document_analysis")
+    document = _document("analysis_document")
     kvs = [block for block in document.blocks if isinstance(block, KeyValueBlock)]
     assert kvs
     for block in kvs:

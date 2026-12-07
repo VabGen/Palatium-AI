@@ -1,0 +1,9 @@
+﻿{
+    "mypy":  1,
+    "secrets":  "N/A (script introduced in I1)",
+    "contract":  1,
+    "ruff":  0,
+    "ratchet":  0,
+    "invariants":  0,
+    "unit":  1
+}

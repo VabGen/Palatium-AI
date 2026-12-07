@@ -69,6 +69,13 @@ access JWT Канцлера в `localStorage.token` и профиль в `sessio
   → clear + one primary retry (same-actor refresh still fenced). Виджет при смене
   `userId` сбрасывает открытый тред, полку сообщений и local pins; список сессий
   на API уже scoped по JWT `sub`.
+- **Окно рукопожатия (pending):** до первого контекста актор неизвестен, и `mode`
+  ещё `standalone`. Виджет не начинает запись — ни ход, ни файл (`isActorReady`,
+  `web/src/lib/actorReadiness.ts`); попытка получает `error.hostPending`. Иначе строка
+  создаётся под сгенерированным `user-…` (lab dev-mint: осиротевшая сессия, которую
+  потом не прочитать) либо падает в production-сборке, где минтить некому, хотя host
+  ответит через доли секунды. Автономный режим (`standalone` после окна) пишет
+  осознанно — под своим эфемерным актором.
 - Хост-команда СЭД обязана реализовать listener'ы (snippet в `docs/embedded-assistant.md`).
 - `edsAppToken` / plugin tokens не входят в контракт (не user bearer). Plugin-токен
   с повестки интеграции снят; `edsAppToken` — только security-вопрос хосту (ротация).

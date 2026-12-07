@@ -31,11 +31,7 @@ def resolve_routing_intent(
     """Single entry for continuity remap after IntentClassifier."""
     from palatium_ai.application.services.sed_session import resolve_has_sed_session
 
-    sed_live = (
-        bool(has_sed_session)
-        if has_sed_session is not None
-        else resolve_has_sed_session(org_id=session_org_id)
-    )
+    sed_live = bool(has_sed_session) if has_sed_session is not None else resolve_has_sed_session(org_id=session_org_id)
     effective = ContinuityPolicy.resolve(
         contextualizer=contextualizer,
         dialog=dialog,

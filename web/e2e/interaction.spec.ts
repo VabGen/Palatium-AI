@@ -9,6 +9,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import {
+  ASSISTANT,
   ATTACHMENT_ID,
   CARD_ID,
   E2E_PDF_BYTES,
@@ -16,9 +17,11 @@ import {
   choiceCard,
   connectHost,
   defaultApi,
+  hostContextForTest,
   navigationCount,
   openWidget,
   readyCount,
+  sendHostContext,
   stubSessionSocket,
 } from './fixtures';
 import type { Reply } from './mock-server';
@@ -42,6 +45,14 @@ function answer(): Reply {
  */
 async function expectAnswer(page: Page): Promise<void> {
   await expect(page.locator('.msg.assistant:not(.pending)')).toHaveCount(1);
+}
+
+/** Развернуть рейл истории: в узком окне контрол живёт в шапке, на сцене — свой. */
+async function expandSidebar(page: Page): Promise<void> {
+  await page
+    .locator('.top-bar__nav--expand, .sidebar-main-trigger__button--expand')
+    .first()
+    .click();
 }
 
 test.describe('запросы к API', () => {
@@ -207,7 +218,7 @@ test.describe('запросы к API', () => {
     await ask(page, 'Что на изображении?');
     await expectAnswer(page);
     await expect(page.locator('.attachment-chips .attachment-chip')).toHaveCount(0);
-    await expect(page.locator('.msg.user .bubble-attachments')).toContainText('scan.webp');
+    await expect(page.locator('.msg.user .user-file-list')).toContainText('scan.webp');
 
     await ask(page, 'Кратко повтори главное');
     await expect(page.locator('.msg.assistant:not(.pending)')).toHaveCount(2);
@@ -310,30 +321,27 @@ test.describe('запросы к API', () => {
     expect(processCalls[1]?.body).toMatchObject({ attachment_ids: [SECOND_ID] });
   });
 
-  test('память мутируется только через HITL-карточку', async ({ page }) => {
+  test('очистка памяти мутируется только через HITL-карточку', async ({ page }) => {
     const server = defaultApi();
-    server.reply('memory.save', { json: { ...choiceCard(), purpose: 'quality_review' } });
+    server.reply('memory.clear', { json: choiceCard({ title: 'Очистить всю память?' }) });
     await stubSessionSocket(page);
     await server.install(page);
     await openWidget(page);
 
-    await page.getByRole('button', { name: 'Память' }).click();
-    await page.locator('.memory-input').fill('pref-lang');
-    await page.locator('.memory-textarea').fill('Общается по-русски');
-    await page.getByRole('button', { name: 'Запросить сохранение' }).click();
+    // Футер рейла вне вьюпорта стэнда — событие на триггер вместо геометрического клика.
+    await page.locator('.history-sidebar__profile-row button').dispatchEvent('click');
+    await page.getByRole('menuitem', { name: 'Настройки' }).click();
+    await page.getByRole('button', { name: 'Память чата' }).click();
+    await page.getByRole('button', { name: 'Очистить память' }).click();
+    await page.getByRole('button', { name: 'Продолжить' }).click();
 
-    const call = server.lastCall('memory.save');
-    // Пространство имён и владелец записи — из контекста, а не из формы.
-    expect(call?.body).toMatchObject({
-      entry_key: 'pref-lang',
-      text: 'Общается по-русски',
-      namespace_kind: 'user',
-      memory_type: 'preference',
-    });
-    expect(String((call?.body as { scope_id?: string }).scope_id ?? '')).not.toBe('');
+    // Пространство (тред) — из контекста, а не из формы: тело запроса минимально.
+    const call = server.lastCall('memory.clear');
+    expect(String((call?.body as { thread_id?: string }).thread_id ?? '')).not.toBe('');
+    await expect(page.locator('.hitl-card')).toBeVisible();
   });
 
-  test('«Новый диалог» меняет thread_id без перезагрузки страницы', async ({ page }) => {
+  test('«Новый чат» меняет thread_id без перезагрузки страницы', async ({ page }) => {
     const server = defaultApi();
     server.reply('intents.process.stream', answer(), answer());
     await stubSessionSocket(page);
@@ -345,7 +353,8 @@ test.describe('запросы к API', () => {
     const firstThread = (server.lastCall('intents.process.stream')?.body as { thread_id: string })
       .thread_id;
 
-    await page.getByRole('button', { name: 'Новый диалог' }).click();
+    await expandSidebar(page);
+    await page.getByRole('button', { name: 'Новый чат' }).first().click();
     await expect(page.locator('.msg')).toHaveCount(0);
     await ask(page, 'Второй вопрос');
     await expect(page.locator('.msg.assistant')).toHaveCount(1);
@@ -455,6 +464,100 @@ test.describe('сбои и токен', () => {
     expect(server.lastCall('intents.process.stream')?.authorization).toMatch(/^Bearer /);
     expect(await navigationCount(page)).toBe(1);
   });
+
+  test('embed: sedToken → edms-exchange, без /auth/dev-token', async ({ page }) => {
+    const server = defaultApi();
+    server.reply('intents.process.stream', answer());
+    await stubSessionSocket(page);
+    await server.install(page);
+    await openWidget(page);
+
+    // Handshake may mint once in standalone before host arrives — that is lab noise.
+    const mintsBeforeHost = server.callsTo('auth.dev-token').length;
+
+    await sendHostContext(page, hostContextForTest({ sedToken: 'kancler-access-e2e' }));
+    await expect(page.locator(ASSISTANT).getByText('автономно', { exact: true })).toHaveCount(0);
+
+    await expect
+      .poll(() => server.callsTo('auth.edms-exchange').length, {
+        message: 'виджет обменивает sedToken на Palatium JWT',
+      })
+      .toBeGreaterThan(0);
+
+    const exchange = server.lastCall('auth.edms-exchange');
+    expect(exchange?.authorization).toBe('Bearer kancler-access-e2e');
+
+    await ask(page, 'Составь письмо');
+    await expectAnswer(page);
+
+    // After embed context: only exchange, no further lab mint.
+    expect(server.callsTo('auth.dev-token').length).toBe(mintsBeforeHost);
+    expect(server.lastCall('intents.process.stream')?.authorization).toBe(
+      'Bearer e2e-palatium-after-exchange'
+    );
+    expect(await navigationCount(page)).toBe(1);
+  });
+
+  test('embed: 401 → host sedToken refresh → re-exchange → один retry', async ({ page }) => {
+    const server = defaultApi();
+    server.reply(
+      'auth.edms-exchange',
+      {
+        json: {
+          access_token: 'palatium-first',
+          expires_in: 1800,
+          user: { id: 'e2e-user', orgId: 'org-e2e' },
+        },
+      },
+      {
+        json: {
+          access_token: 'palatium-after-refresh',
+          expires_in: 1800,
+          user: { id: 'e2e-user', orgId: 'org-e2e' },
+        },
+      }
+    );
+    server.reply(
+      'intents.process.stream',
+      { status: 401, json: { detail: 'token expired' } },
+      answer()
+    );
+    await stubSessionSocket(page);
+    await server.install(page);
+    await openWidget(page);
+
+    const mintsBeforeHost = server.callsTo('auth.dev-token').length;
+
+    await sendHostContext(page, hostContextForTest({ sedToken: 'kancler-access-e2e' }));
+    await expect.poll(() => server.callsTo('auth.edms-exchange').length).toBeGreaterThan(0);
+
+    // Page-local flag: mock-host skips mint; we answer with Канцлер sedToken.
+    await page.evaluate(() => {
+      (
+        window as unknown as { __palatiumSuppressMockHostRefresh?: boolean }
+      ).__palatiumSuppressMockHostRefresh = true;
+      window.addEventListener('sed:auth-token-requested', () => {
+        window.dispatchEvent(
+          new CustomEvent('sed:auth-token-refreshed', {
+            detail: { sedToken: 'kancler-refreshed-e2e' },
+          })
+        );
+      });
+    });
+
+    await ask(page, 'Составь письмо');
+    await expectAnswer(page);
+
+    expect(server.callsTo('auth.dev-token').length).toBe(mintsBeforeHost);
+    expect(server.callsTo('auth.edms-exchange').length).toBeGreaterThanOrEqual(2);
+    expect(server.callsTo('intents.process.stream')).toHaveLength(2);
+    expect(server.lastCall('intents.process.stream')?.authorization).toBe(
+      'Bearer palatium-after-refresh'
+    );
+    const lastExchange = server.callsTo('auth.edms-exchange').at(-1);
+    expect(lastExchange?.authorization).toBe('Bearer kancler-refreshed-e2e');
+    expect(await navigationCount(page)).toBe(1);
+  });
 });
 
 test.describe('HITL на проводе', () => {
@@ -501,7 +604,7 @@ test.describe('HITL на проводе', () => {
     expect(server.callsTo('hitl.step-up')).toHaveLength(1);
 
     await page.locator('.hitl-step-up-input').fill('idp.jwt.assertion');
-    await page.getByRole('button', { name: 'Отправить step-up' }).click();
+    await page.locator('.hitl-step-up-form button.action-primary').click();
 
     const call = server.lastCall('hitl.respond');
     expect(call?.body).toMatchObject({

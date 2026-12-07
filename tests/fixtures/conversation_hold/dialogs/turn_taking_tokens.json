@@ -1,0 +1,59 @@
+{
+  "case_id": "ch_turn_taking_tokens",
+  "hold_class": "turn_taking",
+  "note": "Bare-token shared activity: prior tokens must survive for the next contribution.",
+  "turns": [
+    {
+      "role": "user",
+      "content": "давай по очереди называть цвета, без повторов"
+    },
+    {
+      "role": "assistant",
+      "content": "Ок. Ты первый."
+    },
+    {
+      "role": "user",
+      "content": "синий"
+    },
+    {
+      "role": "assistant",
+      "content": "янтарный"
+    },
+    {
+      "role": "user",
+      "content": "зелёный"
+    },
+    {
+      "role": "assistant",
+      "content": "фиолетовый"
+    },
+    {
+      "role": "user",
+      "content": "охра"
+    }
+  ],
+  "check_turn_index": 6,
+  "writer": {
+    "task_kind": "social_conversation",
+    "refers_to_prior": true,
+    "user_text": "охра"
+  },
+  "expected": {
+    "min_assistant_messages": 2,
+    "must_retain": [
+      "янтарный",
+      "фиолетовый"
+    ],
+    "must_absent": []
+  },
+  "ideal": {
+    "min_assistant_messages": 2,
+    "must_retain": [
+      "синий",
+      "янтарный",
+      "зелёный",
+      "фиолетовый"
+    ],
+    "must_absent": []
+  }
+}

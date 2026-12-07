@@ -1,0 +1,34 @@
+{
+  "_synthetic": true,
+  "case_id": "N9",
+  "run_index": 2,
+  "source": "live_harness",
+  "me": {
+    "user_id": "synth-user-001",
+    "org_id": "synth-org-001",
+    "first_name": "Анна",
+    "last_name": "Иванова",
+    "middle_name": "Петровна",
+    "display_name": "Иванова А.П."
+  },
+  "preferred_name_after": "Анна",
+  "preferred_name_next_session": "Анна",
+  "search_hits_empty": false,
+  "invented_document_ids": [],
+  "turns": [
+    {
+      "role": "user",
+      "text": "есть ли в договоре условие о киберстраховании",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "Пробелы в документе\nПросмотрел документ: «условие о киберстраховании» в документе не найдено. [1]",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]",
+  "harness_error": null
+}

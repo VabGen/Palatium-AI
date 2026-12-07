@@ -1,0 +1,9 @@
+﻿{
+    "unit":  1,
+    "contract":  0,
+    "invariants":  0,
+    "ratchet":  0,
+    "mypy":  1,
+    "ruff":  0,
+    "secrets":  0
+}

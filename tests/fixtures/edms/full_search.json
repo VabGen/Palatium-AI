@@ -1,0 +1,18 @@
+{
+  "_synthetic": true,
+  "_comment": "Hand-built SliceDto<DocumentDto> from FullSearchService.java:13 + SliceDto.java — not recorded",
+  "number": 0,
+  "size": 5,
+  "numberOfElements": 1,
+  "hasNext": false,
+  "content": [
+    {
+      "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "shortSummary": "Акт сверки",
+      "regNumber": "99/1",
+      "status": "UNKNOWN_CUSTOM_STATUS",
+      "docCategoryConstant": "INCOMING",
+      "score": 0.99
+    }
+  ]
+}

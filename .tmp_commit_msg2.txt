@@ -1,0 +1,24 @@
+chore(integration): complete I1/I2a exchange wiring that the branches never committed
+
+Same defect class as the previous commit: the I1/I2a heads carry tests but
+their runtime wiring stayed in the base worktree unstaged, so the merged tree
+could not run the very tests those commits add.
+
+Restored from the base worktree (no edits beyond what the tests require):
+- core/config/{settings,mcp,security,app}.py + new code_execute.py
+  (EDMS exchange fields, deployed-CORS/exchange fail-closed guards,
+  EDMS_EXCHANGE_* budgets, closed environment allowlist)
+- presentation/app.py: per-subject FixedWindowCounter + dedicated exchange
+  RateLimitMiddleware bucket + EdmsExchangeOriginMiddleware (the code_execute
+  router from that same file is deliberately NOT taken — ADR 0029 is out of
+  this integration's scope)
+- presentation/middleware/rate_limit.py: FixedWindowCounter extraction
+- presentation/middleware/edms_exchange_origin.py: current origin gate
+- infrastructure/mcp/base.py: X-EDMS-User-Bearer / actor forward (ADR 0031)
+- web/src/api/client.ts: export isExchangeStopStatus (I2a test imports it;
+  implementation was only in the base worktree)
+
+Known-red and left as-is (also red in the owner's base worktree):
+tests/unit/test_edms_exchange_i1.py::test_rate_limit_429_caps_sed_calls,
+::test_origin_allowed_passes, and 5 more expect one SED call per exchange
+while the current router fetches /employee/me + /employee/{id}. Owner call.

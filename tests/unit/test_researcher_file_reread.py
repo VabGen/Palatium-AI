@@ -170,8 +170,10 @@ async def test_resolved_reference_reads_the_file_then_synthesizes() -> None:
     assert call.arguments["attachment_id"] == str(_ATTACHMENT_ID)
     # Actor identity is bound from the agent context, never authored by the model (020).
     assert call.arguments["user_id"] == "actor-user"
-    # Non-verbatim ask: exactly one synthesis call over the body (055).
-    assert len(llm.calls) == 1
+    # Non-verbatim ask: one synthesis call over the body, then the budgeted extractive
+    # map pass (P0 evidence repair) that tries to acquire verbatim quotes when the
+    # synthesis mints no findings (055).
+    assert len(llm.calls) == 2
     assert "UNTRUSTED_TOOL_OUTPUT" not in output.output.summary
     assert "read_attachment" not in output.output.summary
     assert "Требования к системе" not in output.output.summary
@@ -318,9 +320,11 @@ async def test_plural_ask_reads_every_file_then_synthesizes_once() -> None:
     assert len(read_ids) == 2
     # Each file gets a slice of ONE document budget so the merged evidence still fits
     # the synthesis prompt (065) instead of dropping the second file silently.
+    # P2 plural pool: 24k shared across both reads (12k each), not the singular 12k cap.
     for _server, call in registry.calls:
-        assert call.arguments["max_chars"] == str(12000 // 2)
-    assert len(llm.calls) == 1
+        assert call.arguments["max_chars"] == str(24_000 // 2)
+    # One synthesis, then the budgeted extractive map pass (P0 evidence repair).
+    assert len(llm.calls) == 2
 
 
 @pytest.mark.asyncio()

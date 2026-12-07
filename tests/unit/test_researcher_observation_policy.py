@@ -37,10 +37,7 @@ def test_force_read_plan_when_truncated_and_not_already_reading() -> None:
 
 
 def test_edms_hydrate_single_employee_hit() -> None:
-    payload = (
-        '{"tool":"search_employees","hits":[{"employee_id":"e-1","display_name":"Иванов Иван"}],'
-        '"returned":1}'
-    )
+    payload = '{"tool":"search_employees","hits":[{"employee_id":"e-1","display_name":"Иванов Иван"}],"returned":1}'
     target = ResearcherObservationPolicy.edms_hydrate_target(
         prior_tool="search_employees",
         tool_result=payload,
@@ -70,10 +67,7 @@ def test_edms_hydrate_document_requires_detail_ask() -> None:
 
 
 def test_edms_hydrate_skips_multi_hit() -> None:
-    payload = (
-        '{"hits":[{"employee_id":"e-1","display_name":"А"},'
-        '{"employee_id":"e-2","display_name":"Б"}]}'
-    )
+    payload = '{"hits":[{"employee_id":"e-1","display_name":"А"},{"employee_id":"e-2","display_name":"Б"}]}'
     assert (
         ResearcherObservationPolicy.edms_hydrate_target(
             prior_tool="search_employees",

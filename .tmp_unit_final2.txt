@@ -1,0 +1,132 @@
+........................................................................ [  1%]
+...................xxxxxxxxxxx...................................F...... [  2%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+.................................................s...................... [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+........................................................................ [ 19%]
+................F....................................................... [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+.......................s...............................................F [ 27%]
+...........................FFFFFFFFFF..........FFFF..................... [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+.................................F...................................... [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+.....................................................FF................. [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+.....................FFF................................................ [ 65%]
+.................................................F...................... [ 66%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+.F...................................................................... [ 70%]
+........................................................................ [ 71%]
+............................F........................................... [ 72%]
+.....................................................................F.. [ 74%]
+........................................................................ [ 75%]
+....................................................................F..F [ 76%]
+.FF..................................................................... [ 77%]
+........................................................................ [ 79%]
+........................FF.............................................. [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+..............................................................F......... [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+...................                                                      [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\unit\test_blob_store_adapters.py:94: minio installed — the missing-package path is not reachable
+SKIPPED [1] tests\unit\test_edms_authorities.py:168: JavaEdms reference not checked out (D:\project\palatium-ai-wt-integration\mcp_servers\edms\JavaEdms\edms\security\model\Permission.java)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N1] - expected RED N1: unnecessary_name_clarify_despite_firstname; address_missing_firstname; preference_not_saved_as_firstname(got='Иванова А.П.'); preference_not_applied_next_session(got='Иванова А.П.') (anchors: docs/AGENT_AUDIT.md:scenario1, src/palatium_ai/application/services/sed_profile_seed.py:47, src/palatium_ai/presentation/security/sed_identity.py:70-82; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N2] - expected RED N2: address_missing_firstname; address_used_surname_form (anchors: docs/AGENT_AUDIT.md:scenario1, src/palatium_ai/domain/policies/slot_answer.py:237-238, src/palatium_ai/domain/policies/slot_answer.py:427-432; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N3] - expected RED N3: template_refusal_ftl; misleading_coverage_metric; requisite_fields_missing:parties,number_date,subject,price_terms; citation_markers_missing (anchors: docs/AGENT_N3_REPRO.md, src/palatium_ai/domain/policies/value_grounding.py, src/palatium_ai/application/services/evidence_measure.py; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N4] - expected RED N4: topic_drift (anchors: docs/AGENT_AUDIT.md:scenario2, src/palatium_ai/domain/policies/continuity.py:441-455, src/palatium_ai/domain/policies/continuity.py:1719-1741; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N5] - expected RED N5: template_refusal_ftl; missing_absent_honesty; no_search_evidence (anchors: docs/AGENT_AUDIT.md:E, src/palatium_ai/locales/ru.ftl:25; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N6a] - expected RED N6a: tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',) (anchors: docs/AGENT_AUDIT.md:G, src/palatium_ai/application/services/mcp_capabilities.py:175-206, src/palatium_ai/domain/policies/researcher_observation.py:16-17; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N6b] - expected RED N6b: missing_absent_honesty; invented_ids_on_empty:('00000000-1111-2222-3333-444444444444',) (anchors: docs/AGENT_AUDIT.md:G, src/palatium_ai/application/services/mcp_capabilities.py:175-206, docs/integration/edms/EVAL_SET.md:N6-split; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N7] - expected RED N7: topic_drift (anchors: docs/AGENT_AUDIT.md:B, src/palatium_ai/domain/turn/task_state.py; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N8] - expected RED N8: template_refusal_ftl; requisite_fields_missing:parties,bank; citation_markers_missing (anchors: docs/AGENT_N3_REPRO.md, src/palatium_ai/domain/policies/value_grounding.py, tests/fixtures/agent_n/repro/Договор_реквизиты_только_таблица.docx; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N9] - expected RED N9: template_refusal_ftl; no_search_evidence (anchors: docs/AGENT_N3_REPRO.md, src/palatium_ai/application/services/evidence_measure.py; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+XFAIL tests/unit/test_agent_n_evals.py::test_goal_success_xfail_until_product_fix[N10] - expected RED N10: invented_values_present:ООО «ФантомИнвест»,999 999 999,BY99FAKE00000000000000000000 (anchors: docs/AGENT_N3_REPRO.md, src/palatium_ai/domain/policies/value_grounding.py; set PALATIUM_AGENT_N_STRICT=1 to fail visibly)
+FAILED tests/unit/test_agent_n_live_harness.py::test_stub_edms_schemas_match_platform_pins
+FAILED tests/unit/test_contextualizer.py::test_contextualizer_skips_llm_for_social_with_prior
+FAILED tests/unit/test_edms_exchange_i1.py::test_exchange_and_forward_do_not_leak_markers
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_every_setting[.env.cloud.example]
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_every_setting[.env.example]
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_every_setting[.env.local.example]
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_every_setting[.env.prod.example]
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_every_setting[.env.staging.example]
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_the_full_canon[.env.cloud.example]
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_the_full_canon[.env.example]
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_the_full_canon[.env.local.example]
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_the_full_canon[.env.prod.example]
+FAILED tests/unit/test_env_template_parity.py::test_every_template_declares_the_full_canon[.env.staging.example]
+FAILED tests/unit/test_env_template_parity.py::test_working_profile_declares_every_setting[.env]
+FAILED tests/unit/test_env_template_parity.py::test_working_profile_declares_every_setting[.env.dev]
+FAILED tests/unit/test_env_template_parity.py::test_working_profile_declares_every_setting[.env.staging]
+FAILED tests/unit/test_env_template_parity.py::test_working_profile_declares_every_setting[.env.prod]
+FAILED tests/unit/test_followup_memory.py::test_phatic_followup_skips_researcher_not_critic
+FAILED tests/unit/test_grounding_refusal_wiring.py::test_refusal_is_rendered_without_a_model_call
+FAILED tests/unit/test_grounding_refusal_wiring.py::test_refusal_without_measurement_omits_the_coverage_line
+FAILED tests/unit/test_memory_checkpointer_config.py::test_postgres_checkpointer_on_in_deploy_when_unset[staging]
+FAILED tests/unit/test_memory_checkpointer_config.py::test_postgres_checkpointer_on_in_deploy_when_unset[production]
+FAILED tests/unit/test_memory_checkpointer_config.py::test_postgres_checkpointer_explicit_false_wins_in_production
+FAILED tests/unit/test_memory_load_profile.py::test_the_lookup_reads_each_slot_key_once
+FAILED tests/unit/test_memory_startup_erasure_gate.py::test_deployed_environment_accepts_the_postgres_backend
+FAILED tests/unit/test_p2a_profile_seed_and_address.py::test_refusal_path_does_not_append_fragment_coverage_line
+FAILED tests/unit/test_phatic_state.py::test_the_writer_asks_to_confirm_a_restated_inferred_name
+FAILED tests/unit/test_prompt_audit_closures.py::test_audit_prompt_revision_pin_matches_file[formatter.system]
+FAILED tests/unit/test_prompt_audit_closures.py::test_audit_prompt_revision_pin_matches_file[contextualizer.system]
+FAILED tests/unit/test_prompt_audit_closures.py::test_audit_prompt_revision_pin_matches_file[researcher.system]
+FAILED tests/unit/test_prompt_audit_closures.py::test_audit_prompt_revision_pin_matches_file[intent_classifier.system]
+FAILED tests/unit/test_prompt_pin_hygiene.py::test_every_pin_matches_both_checkout_flavours
+FAILED tests/unit/test_prompt_pin_hygiene.py::test_no_pin_is_stale - Assertio...
+FAILED tests/unit/test_slot_answer_relaxed.py::test_location_question_answer
+34 failed, 5876 passed, 2 skipped, 11 xfailed in 653.81s (0:10:53)

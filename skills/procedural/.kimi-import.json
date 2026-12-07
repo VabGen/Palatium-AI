@@ -1,0 +1,460 @@
+{
+  "entries": {
+    "ad-creative": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:ad-creative.zip",
+      "origin_name": "ad-creative",
+      "sha256": "cc12086b2330679ac5d984cce0a247b27a34ab91a4719e8186751c97b6a618b9",
+      "version": "1.0.0"
+    },
+    "adhd-assistant": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:adhd-assistant.zip",
+      "origin_name": "adhd-assistant",
+      "sha256": "382c141bf120cd90f4f2f066edf484431a688cf586d97e3bd90c5334be7e1080",
+      "version": "1.0.0"
+    },
+    "anki-card-maker": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:anki-card-maker.zip",
+      "origin_name": "anki-card-maker",
+      "sha256": "6eda46a095ea4b69aa5156c426e6f67bb959940212943a30a146a566dc03ac96",
+      "version": "1.0.0"
+    },
+    "api-shape-explorer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:api-shape-explorer.zip",
+      "origin_name": "api-shape-explorer",
+      "sha256": "1b43af0aac241d6aa45fbd0d16fc325e8055fe928a00fb0daea4295bf9569d1c",
+      "version": "1.0.0"
+    },
+    "campaign-plan": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:campaign-plan.zip",
+      "origin_name": "campaign-plan",
+      "sha256": "76bae2beeffb6f6adedf2e4bac84c376c042096eee72adea1590768edb096226",
+      "version": "1.0.0"
+    },
+    "chart-image": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:chart-image.zip",
+      "origin_name": "chart-image",
+      "sha256": "96c3230767fb3c0500453c287d97c2990ea54e6c8e1da0da79a1a0881bb6d8b4",
+      "version": "1.0.0"
+    },
+    "churn-prevention": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:churn-prevention.zip",
+      "origin_name": "churn-prevention",
+      "sha256": "dbfdbc20602362bb1ffac6ebf7a7c3a2abbedb307e0cd76f238df4acf6c973d3",
+      "version": "1.0.0"
+    },
+    "cite-style-converter": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:cite-style-converter.zip",
+      "origin_name": "cite-style-converter",
+      "sha256": "1389d4d19c578495b1adb4fb64df9aaacfb4390d878e5b6dcc34ac4ba51cf8cc",
+      "version": "1.0.0"
+    },
+    "code-to-diagram": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:code-to-diagram.zip",
+      "origin_name": "code-to-diagram",
+      "sha256": "0b360056aa75c776abb703223ec3683dd6721e16cd671e013b4528432dcb33a1",
+      "version": "1.0.0"
+    },
+    "competitor-analysis": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:competitor-analysis.zip",
+      "origin_name": "competitor-analysis",
+      "sha256": "627b61462c4e2b9ac5174d75948d8451f4ea94dcd9d5693c1d9f5c852ecd94a2",
+      "version": "1.0.0"
+    },
+    "content-research-writer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:content-research-writer.zip",
+      "origin_name": "content-research-writer",
+      "sha256": "7545ac408b9333fb7179c135c3c0e88c31c340198af78047e2b97a4d3a23e2d8",
+      "version": "1.0.0"
+    },
+    "copy-editing": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:copy-editing.zip",
+      "origin_name": "copy-editing",
+      "sha256": "ccfec1a7ba0322db2522a841d188d2ba5b4e032d906898b070baaed6e3449ade",
+      "version": "1.0.0"
+    },
+    "copywriting": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:copywriting.zip",
+      "origin_name": "copywriting",
+      "sha256": "d1783a6a6818bbe63dda4ebfa2b09b8f65b1d14eb16cefb057b173f146391686",
+      "version": "1.0.0"
+    },
+    "cross-examine": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:cross-examine.zip",
+      "origin_name": "cross-examine",
+      "sha256": "eab4d2fd0f80dfc15f9a9a423490bdadf5c4e2439f8fd7d71ae9a9f36ed36765",
+      "version": "1.0.0"
+    },
+    "cross-platform-adapter": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:cross-platform-adapter.zip",
+      "origin_name": "cross-platform-adapter",
+      "sha256": "665808129e25ec824af30455d1bd50a1f62367a6593d8d1f86c0a3a04589359c",
+      "version": "1.0.0"
+    },
+    "cv-tailor": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:cv-tailor.zip",
+      "origin_name": "cv-tailor",
+      "sha256": "b2e923ae17bfe27f0439fbc5f59ebdf44b104baa9d45b6a14decea5e7e776b5c",
+      "version": "1.0.0"
+    },
+    "deep-module-refactor": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:deep-module-refactor.zip",
+      "origin_name": "deep-module-refactor",
+      "sha256": "f05c23dd4ed5ef8f28c42405464648a32c7694bdcc9e56e2ef162489f40db29b",
+      "version": "1.0.0"
+    },
+    "dev-guide-generator": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:dev-guide-generator.zip",
+      "origin_name": "dev-guide-generator",
+      "sha256": "0c3df3e6c8664ad1a8c709793b1ebedf7948536784732b5c99ed095b6752448f",
+      "version": "1.0.0"
+    },
+    "domain-glossary": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:domain-glossary.zip",
+      "origin_name": "domain-glossary",
+      "sha256": "2fb2407cb9a5cc1143bb577486ded43e38636983d1e84b4c8da165548e738666",
+      "version": "1.0.0"
+    },
+    "ecom-listing-copywriter": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:ecom-listing-copywriter.zip",
+      "origin_name": "ecom-listing-copywriter",
+      "sha256": "d162677ae96564d1e89747599f3e4cd59672a7b534aaa130832a8dca79b430c2",
+      "version": "1.0.0"
+    },
+    "edge-tts": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:edge-tts.zip",
+      "origin_name": "edge-tts",
+      "sha256": "cc848e4d24c7183764e221c87ba3861c14f55267866f260aa1d3d664bbf9df10",
+      "version": "1.0.0"
+    },
+    "email-newsletter-builder": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:email-newsletter-builder.zip",
+      "origin_name": "email-newsletter-builder",
+      "sha256": "edf24c3f8115654ffcdb9ff4266136c59556c4c35a7bdb7fd87038034946544e",
+      "version": "1.0.0"
+    },
+    "equity-research": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:equity-research.zip",
+      "origin_name": "equity-research",
+      "sha256": "eb2962d3cc53886e4f0f834bf8a3c2518251ef3cb4ac9edf357f794032b2de88",
+      "version": "1.0.0"
+    },
+    "financial-statement-analyzer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:financial-statement-analyzer.zip",
+      "origin_name": "financial-statement-analyzer",
+      "sha256": "f080ea54c2bb3a398896586b7e3fe84990fb81c6784ff93972e7764f1b15b191",
+      "version": "1.0.0"
+    },
+    "fund-risk-compare": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:fund-risk-compare.zip",
+      "origin_name": "fund-risk-compare",
+      "sha256": "4b6f51bd7f4ddf9c213f67c77e52c199af9b395f7761a080978f6492d0bbb895",
+      "version": "1.0.0"
+    },
+    "html-mailer-builder": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:html-mailer-builder.zip",
+      "origin_name": "html-mailer-builder",
+      "sha256": "6a8d4686b8d4d0dc9ddcc376151bcbd9e94e1540bbcb51e15ec89a552ca885c4",
+      "version": "1.0.0"
+    },
+    "humanizer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:humanizer.zip",
+      "origin_name": "humanizer",
+      "sha256": "182c6aff6cff9b397e805faba491076fa09c79d2ca4efc06219184ea73102a36",
+      "version": "1.0.0"
+    },
+    "investor-pitch-planner": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:investor-pitch-planner.zip",
+      "origin_name": "investor-pitch-planner",
+      "sha256": "eda8398639b03e8a366784a7b070852f11ac5e0efa12098f4da25ec79cef1873",
+      "version": "1.0.0"
+    },
+    "iso-27001-evidence-collection": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:iso-27001-evidence-collection.zip",
+      "origin_name": "iso-27001-evidence-collection",
+      "sha256": "3c5d9568459e0099e6b95f1b17e6a3c9017f02d5eaa733f22f6782f0ff939ac3",
+      "version": "1.0.0"
+    },
+    "keynote-composer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:keynote-composer.zip",
+      "origin_name": "keynote-composer",
+      "sha256": "f72b780e90c5b038487119c03eeeb663306f92e193ce9499ffd8c8628da897d9",
+      "version": "1.0.0"
+    },
+    "landing-page-scaffold": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:landing-page-scaffold.zip",
+      "origin_name": "landing-page-scaffold",
+      "sha256": "142a5b52f1d3babb1990526ca39ddc9eec1d44f78d48c49571fcff717822977b",
+      "version": "1.0.0"
+    },
+    "legal-risk-assessment": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:legal-risk-assessment.zip",
+      "origin_name": "legal-risk-assessment",
+      "sha256": "422b8617d15ba49a32a4bcca923b72ae2e9ef954a659301f0fb5333984c12848",
+      "version": "1.0.0"
+    },
+    "localization-toolkit": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:localization-toolkit.zip",
+      "origin_name": "localization-toolkit",
+      "sha256": "c4d046d89e7695c57d8df4d51fed7d16989e42d885a44be3568343ea1115737c",
+      "version": "1.0.0"
+    },
+    "mock-interview-drill": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:mock-interview-drill.zip",
+      "origin_name": "mock-interview-drill",
+      "sha256": "b6c28952b7f259570447176e31c8081e5381995df501b527bb446d27ebbe26b5",
+      "version": "1.0.0"
+    },
+    "podcast-episode-writer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:podcast-episode-writer.zip",
+      "origin_name": "podcast-episode-writer",
+      "sha256": "6f6fd4bdcc5446ba04153de77ebe469e27ac7c110e9ce9bff387ddaa3c7dc46a",
+      "version": "1.0.0"
+    },
+    "pricing-strategy": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:pricing-strategy.zip",
+      "origin_name": "pricing-strategy",
+      "sha256": "bfee1d399fc62bc9334eb866c1b922d7f9fa5e03da41d4a13633644b6220b9a5",
+      "version": "1.0.0"
+    },
+    "process-doc": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:process-doc.zip",
+      "origin_name": "process-doc",
+      "sha256": "c53d303b6fd86d0a0da1f883cf276f8218d75651297bcf1ec8f859416eb05cc9",
+      "version": "1.0.0"
+    },
+    "product-spec-writer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:product-spec-writer.zip",
+      "origin_name": "product-spec-writer",
+      "sha256": "45eb53e143d0605d21da3eecd1411bb36a8002df91596a855a84ce31ef19883d",
+      "version": "1.0.0"
+    },
+    "professional-email-composer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:professional-email-composer.zip",
+      "origin_name": "professional-email-composer",
+      "sha256": "121677a311c2608224cd5c5dfdbdeb0c793c2b6ccc97cbff1afc660581b1db20",
+      "version": "1.0.0"
+    },
+    "project-sizing-guide": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:project-sizing-guide.zip",
+      "origin_name": "project-sizing-guide",
+      "sha256": "0ad5199bdd2b34db54655de70d02109bbc10694155fc3783f230898c3aced84f",
+      "version": "1.0.0"
+    },
+    "regulatory-audit-generator": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:regulatory-audit-generator.zip",
+      "origin_name": "regulatory-audit-generator",
+      "sha256": "2dd0874e1b70545ec0f9c3e4f68c50da3d1e4c7cccd81554c2ad6d0ff959dfe9",
+      "version": "1.0.0"
+    },
+    "saas-metrics-coach": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:saas-metrics-coach.zip",
+      "origin_name": "saas-metrics-coach",
+      "sha256": "222ea19949d049abb4377e8c91a4c131bb6e46d52d7e9b0af812cc9650617175",
+      "version": "1.0.0"
+    },
+    "scientific-problem-selection": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:scientific-problem-selection.zip",
+      "origin_name": "scientific-problem-selection",
+      "sha256": "49aaa5f9a9c85cbf81b2db3daf8116c9ea835afc7c0fa0b86dbd3ddf178f5bbb",
+      "version": "1.0.0"
+    },
+    "seo-audit": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:seo-audit.zip",
+      "origin_name": "seo-audit",
+      "sha256": "50ecf9aa685daa66f9b1d6e807d1b741fd31e064f16ee73bc20a66acc0bde434",
+      "version": "1.0.0"
+    },
+    "seo-content-writer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:seo-content-writer.zip",
+      "origin_name": "seo-content-writer",
+      "sha256": "1c460f4d3e0f82f96b5df3e7f201f05568e38130bb2f3e524c87e236759a0a6c",
+      "version": "1.0.0"
+    },
+    "sprint-plan-builder": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:sprint-plan-builder.zip",
+      "origin_name": "sprint-plan-builder",
+      "sha256": "fbb106dc2e623f58fb8d99f0f3640281d8ea0312c73290d5d00a41166ef24567",
+      "version": "1.0.0"
+    },
+    "sql-insight": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:sql-insight.zip",
+      "origin_name": "sql-insight",
+      "sha256": "36722469aebc05baf3263c7179f0c2c2bb54dae13a8a89ba3de748a60bc9239f",
+      "version": "1.0.0"
+    },
+    "stock-signal-analyzer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:stock-signal-analyzer.zip",
+      "origin_name": "stock-signal-analyzer",
+      "sha256": "298245d381a35655e774b9fd2836e0e79fee8d2d058e5481f5bd220e35db03c4",
+      "version": "1.0.0"
+    },
+    "story-map-builder": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:story-map-builder.zip",
+      "origin_name": "story-map-builder",
+      "sha256": "8e21d3f74c0f5e481e66bf4a6400a34f649171b9709315edad88249e5c37534c",
+      "version": "1.0.0"
+    },
+    "structured-minutes": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:structured-minutes.zip",
+      "origin_name": "structured-minutes",
+      "sha256": "2e55659da5065d95d07139ce114a80230bf994489a8a4728282f8e467d0530d7",
+      "version": "1.0.0"
+    },
+    "sun-path": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:sun-path.zip",
+      "origin_name": "sun-path",
+      "sha256": "5cf33dbf11479de8ca128967b5750079f1e6dbb38ad6326725a43c67a8dcf0c3",
+      "version": "1.0.0"
+    },
+    "support-response-writer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:support-response-writer.zip",
+      "origin_name": "support-response-writer",
+      "sha256": "8b681858a5f3bd2e94781b7b6d5f29582312cd975f42a8735e6abb080ca2c178",
+      "version": "1.0.0"
+    },
+    "terraform-deploy-pitfalls": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:terraform-deploy-pitfalls.zip",
+      "origin_name": "terraform-deploy-pitfalls",
+      "sha256": "cb22d4e054c594bd5b5bbb8b346f6b84fdd1496bda72c46dd6d01168af50a611",
+      "version": "1.0.0"
+    },
+    "test-driven-dev": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:test-driven-dev.zip",
+      "origin_name": "test-driven-dev",
+      "sha256": "d9826d714a8abc93d8aaf95b000b843602dbb79337a8f2a42e7c67db36d5371a",
+      "version": "1.0.0"
+    },
+    "test-suite-architect": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:test-suite-architect.zip",
+      "origin_name": "test-suite-architect",
+      "sha256": "c9424f33f82a882164ff6efb0f86665be2ae0f0a61960e2b2f448070f5750673",
+      "version": "1.0.0"
+    },
+    "theme-factory": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:theme-factory.zip",
+      "origin_name": "theme-factory",
+      "sha256": "153c1bfb9d58834b50c55ea5eff0e174ed59a5fdeb8cb418487313e713a49c92",
+      "version": "1.0.0"
+    },
+    "timeline-builder": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:timeline-builder.zip",
+      "origin_name": "timeline-builder",
+      "sha256": "cad87d07fdd995b1213c3415d68862de632a5b2af55401b679f3eee74343011d",
+      "version": "1.0.0"
+    },
+    "tos-clause-scanner": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:tos-clause-scanner.zip",
+      "origin_name": "tos-clause-scanner",
+      "sha256": "dce4883bf5922303c5983649b60ad00a7987c2160223e455ce232c6885241d08",
+      "version": "1.0.0"
+    },
+    "translation-craft": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:translation-craft.zip",
+      "origin_name": "translation-craft",
+      "sha256": "a91e6f7402c8b9477db413fe19fab3495eefdf44d75884e3f1f64395bfc338bd",
+      "version": "1.0.0"
+    },
+    "value-investing-scorecard": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:value-investing-scorecard.zip",
+      "origin_name": "value-investing-scorecard",
+      "sha256": "0aeead47af7ca58c95cc810fc2ba2d333cc1e88fbc199db4df694ada18cd9ec8",
+      "version": "1.0.0"
+    },
+    "video-quality-diff": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:video-quality-diff.zip",
+      "origin_name": "video-quality-diff",
+      "sha256": "bacde9c33568dd1b2fded11cf6b7182f98d2b027deacc1e28225fc7af9106985",
+      "version": "1.0.0"
+    },
+    "weighted-scorer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:weighted-scorer.zip",
+      "origin_name": "weighted-scorer",
+      "sha256": "fd8773faa099d70b6b87e3b0d470bb38005e077db8e2c5356e7ef0c1a3478698",
+      "version": "1.0.0"
+    },
+    "whatsapp-integration": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:whatsapp-integration.zip",
+      "origin_name": "whatsapp-integration",
+      "sha256": "b742e881bf4a98801c8c520ae8438108335e22592297a97899f84897144b25ba",
+      "version": "1.0.0"
+    },
+    "work-recap-writer": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:work-recap-writer.zip",
+      "origin_name": "work-recap-writer",
+      "sha256": "d0f5a8b02c25759b719cc83bb4a47063d0db933df9da324998d6794f7c1d846e",
+      "version": "1.0.0"
+    },
+    "x-thread-crafter": {
+      "imported_at": "2026-12-05T12:35:04Z",
+      "origin": "zip:x-thread-crafter.zip",
+      "origin_name": "x-thread-crafter",
+      "sha256": "278963d5b6806aed9f15a14284caf236e8f2a0e4ebebbfdc1f3344e38cd8dfc8",
+      "version": "1.0.0"
+    }
+  },
+  "version": 1
+}

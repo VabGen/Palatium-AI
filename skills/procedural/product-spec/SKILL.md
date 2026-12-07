@@ -1,6 +1,7 @@
 ---
 name: product-spec
-version: 1.0.0
+version: 1.0.1
+category: documents
 description: >-
   ТЗ, PRD, requirements. Триггеры: ТЗ, техническое задание, PRD, требования,
   user story, сценарий использования, критерии приёмки, спецификация, фича.

@@ -70,12 +70,14 @@ describe('CitationSources', () => {
     expect(screen.getByText(t('cite.page', { page: '2' }))).toBeInTheDocument();
   });
 
-  it('says the location is unavailable instead of inventing one', () => {
+  it('keeps a bare file chip instead of inventing a location', () => {
     render(<CitationSources citations={[citation({ page: null, answer_range: [0, 10] })]} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Договор.pdf' }));
-
-    expect(screen.getByText(t('cite.positionUnavailable'))).toBeInTheDocument();
+    /* Ни page, ни chars: чип остаётся именем файла, панель не открывается —
+       и «страница 0» из `answer_range` не подставляется. */
+    expect(screen.getByText('Договор.pdf')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
     expect(screen.queryByText(t('cite.page', { page: '0' }))).not.toBeInTheDocument();
   });
 
@@ -88,8 +90,7 @@ describe('CitationSources', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'https://edo.iba/docs/42' }));
-
+    /* Http-источник без page/chars — сам чип и есть ссылка на оригинал. */
     const link = screen.getByRole('link', { name: t('cite.openExternal') });
     expect(link).toHaveAttribute('href', 'https://edo.iba/docs/42');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');

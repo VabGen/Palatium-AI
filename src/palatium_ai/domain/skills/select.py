@@ -166,10 +166,19 @@ def rank_skill_entries(
 
 
 def _tokens(text: str) -> frozenset[str]:
-    return frozenset(_stem(token) for token in _TOKEN.findall(text.lower()))
+    return tokenize(text)
 
 
-def _stem(token: str) -> str:
+def tokenize(text: str) -> frozenset[str]:
+    """Meaningful tokens of ``text``, Cyrillic stemmed (one tokenizer for every ranker).
+
+    Public because the hybrid ranker must compare with the *same* notion of a word: a
+    second tokenizer would let two selectors disagree on what "shared" means.
+    """
+    return frozenset(stem_token(token) for token in _TOKEN.findall(text.lower()))
+
+
+def stem_token(token: str) -> str:
     """Cyrillic: drop a two-character ending for matching; Latin: keep exact."""
     if not _CYRILLIC.search(token):
         return token
@@ -177,6 +186,15 @@ def _stem(token: str) -> str:
 
 
 def _overlap_qualifies(overlap: frozenset[str]) -> bool:
+    return overlap_qualifies(overlap)
+
+
+def overlap_qualifies(overlap: frozenset[str]) -> bool:
+    """The selection floor: one long shared token, or two short ones.
+
+    Public so the hybrid ranker applies the *same* floor: two selectors that disagree on
+    "enough evidence" would make the flag change more than the ordering.
+    """
     if any(len(token) >= 4 for token in overlap):
         return True
     return len(overlap) >= 2

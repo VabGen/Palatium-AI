@@ -47,6 +47,7 @@ from palatium_ai.application.services.evidence_measure import (
     worker_result_from_multi_sources,
     worker_result_from_sources,
 )
+from palatium_ai.application.services.evidence_verifier import MISSING_QUOTES_NOT_VERBATIM
 from palatium_ai.application.services.tool_argument_builder import (
     ToolArgumentBuilder,
     ToolArgumentBuildError,
@@ -91,10 +92,7 @@ from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, Pro
 from palatium_ai.domain.policies.researcher_observation import ResearcherObservationPolicy
 from palatium_ai.domain.policies.retrieval import RetrievalPolicy
 from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
-from palatium_ai.domain.policies.value_grounding import (
-    DEFAULT_REQUISITE_FIELDS,
-    ValueGroundingPolicy,
-)
+from palatium_ai.domain.policies.value_grounding import ValueGroundingPolicy
 
 if TYPE_CHECKING:
     from palatium_ai.application.services.attachment_reference_resolver import (
@@ -136,6 +134,9 @@ class McpPathDeps:
     #: Optional: required only for the thread file re-read path. Without it the
     #: worker refuses the re-read instead of letting the model invent a file id.
     file_reference_resolver: AttachmentReferenceResolver | None = None
+    #: ADR 0033 (P5): opt-in bounded model-driven tool selection. Off is the shipped
+    #: pipeline — the loop is only *offered* to a flag-on turn and can still decline.
+    bounded_tool_selection: bool = False
 
 
 async def _plural_read_ids(
@@ -328,7 +329,7 @@ def _max_tool_hops_for(task_input: ResearcherInput) -> int:
     from palatium_ai.application.orchestration.policy import turn_policy
     from palatium_ai.domain.policies.types import TaskKind
 
-    kind = str(task_input.context_packet.task_kind or "knowledge_request")
+    kind = str(task_input.context_packet.task_kind)
     allowed = set(get_args(TaskKind))
     resolved: TaskKind = kind if kind in allowed else "knowledge_request"  # type: ignore[assignment]
     try:
@@ -434,7 +435,7 @@ async def _edms_hydrate_hop(
     *,
     server_name: str,
     next_tool: str,
-    arguments: dict[str, str],
+    arguments: dict[str, object],
     prior_tool: tuple[str, str],
     image_parts: tuple[ImagePart, ...] = (),
     document_parts: tuple[DocumentPart, ...] = (),
@@ -744,6 +745,17 @@ async def execute_mcp_capability(
     task_input = _require_researcher_input(task_input)
     mcp_registry = deps.mcp_registry
 
+    bounded = await _try_bounded_path(
+        deps,
+        task_input,
+        context,
+        task_uuid,
+        image_parts=image_parts,
+        document_parts=document_parts,
+    )
+    if bounded is not None:
+        return bounded
+
     binding = await resolve_mcp_tool_binding(deps, task_input)
     if binding is None:
         if deps.capability_index.degraded_servers() and task_input.context_packet.requires_mcp:
@@ -837,6 +849,35 @@ async def execute_mcp_capability(
         server_name=server_name,
         tool_name=tool_name,
         raw_probe=raw_probe,
+        image_parts=image_parts,
+        document_parts=document_parts,
+    )
+
+
+async def _try_bounded_path(
+    deps: McpPathDeps,
+    task_input: object,
+    context: AgentContext,
+    task_uuid: UUID,
+    *,
+    image_parts: tuple[ImagePart, ...] = (),
+    document_parts: tuple[DocumentPart, ...] = (),
+) -> AgentOutput | None:
+    """ADR 0033: offer the turn to the bounded loop; ``None`` = the pipeline answers.
+
+    The import is local on purpose: ``bounded_loop`` drives this module's own call seam
+    (``invoke_mcp_tool`` / ``mcp_outcome_to_output``), so a module-level import would be a
+    cycle. The flag is read from the injected deps, never from the environment here.
+    """
+    if not deps.bounded_tool_selection:
+        return None
+    from palatium_ai.application.agents.researcher.bounded_loop import try_bounded_tool_loop
+
+    return await try_bounded_tool_loop(
+        deps,
+        task_input,
+        context,
+        task_uuid,
         image_parts=image_parts,
         document_parts=document_parts,
     )
@@ -1283,6 +1324,11 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
         claims=tuple((finding.claim, finding.quote, finding.kind) for finding in output.findings),
         user_text=user_ask,
         chunks_inspected=len(covered_chunk_ids) or None,
+        read_complete=_body_fully_mapped(
+            body=body,
+            budget_chars=budget_chars,
+            covered_chunk_ids=covered_chunk_ids,
+        ),
     )
     # P4: unread-chunk field search when requisite subgoals still lack findings.
     if measured is not None and body.strip():
@@ -1318,6 +1364,13 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
             measured_status=measured.status,
             has_source_body=bool(body.strip()),
             completed_synthesis_passes=1,
+            body_fully_mapped=_body_fully_mapped(
+                body=body,
+                budget_chars=budget_chars,
+                covered_chunk_ids=covered_chunk_ids,
+            )
+            if map_evidence is not None
+            else False,
         )
         and can_afford_expand_repair()
     ):
@@ -1345,14 +1398,29 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
                 findings=len(measured.findings) if measured is not None else 0,
             )
     # P4 N5/N9: after hops, mint honest gap finding instead of empty → FTL dump.
+    # Only field/existence asks may be answered with «не найдено»: for an open content
+    # ask («дай рекомендации») the synthesized summary is the answer, and claiming
+    # absence would be a false negative with no proof (I7).
     if (
         measured is not None
         and not measured.findings
         and body.strip()
-        and ValueGroundingPolicy.classify_ask(user_ask) != "quote_required"
+        and (
+            ValueGroundingPolicy.classify_ask(user_ask) == "factual_fields"
+            or ValueGroundingPolicy.absent_topic(user_ask) is not None
+        )
         and attachment_id is not None
     ):
-        gap = mint_absent_gap_finding(attachment_id=attachment_id, source_text=body, user_text=user_ask)
+        gap = mint_absent_gap_finding(
+            attachment_id=attachment_id,
+            source_text=body,
+            user_text=user_ask,
+            read_complete=_body_fully_mapped(
+                body=body,
+                budget_chars=budget_chars,
+                covered_chunk_ids=covered_chunk_ids,
+            ),
+        )
         if gap is not None:
             measured = _measure_synthesis(
                 answer=gap.claim,
@@ -1363,6 +1431,11 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
                 claims=(),
                 user_text=user_ask,
                 chunks_inspected=len(covered_chunk_ids) or None,
+                read_complete=_body_fully_mapped(
+                    body=body,
+                    budget_chars=budget_chars,
+                    covered_chunk_ids=covered_chunk_ids,
+                ),
             )
             if measured is not None and measured.findings:
                 output = ResearcherOutput(
@@ -1374,6 +1447,33 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
                     evidence_excerpt=evidence_excerpt,
                     evidence_attachment_id=attachment_id,
                     measured=measured,
+                )
+    # N10: a value the source does not contain may not reach the answer, even when the
+    # model put it in the summary instead of a claim. Verified findings replace the
+    # prose; with none, the turn downgrades to the honest no_evidence refusal.
+    if measured is not None and attachment_id is not None:
+        invented_values = ValueGroundingPolicy.filter_answer_values(
+            answer=output.summary,
+            source_text=body,
+            fields=ValueGroundingPolicy.expected_fields_for_ask(user_ask),
+        )
+        if invented_values:
+            logger.warning(
+                "researcher.invented_answer_value",
+                task_id=str(task_uuid),
+                values=len(invented_values),
+            )
+            if measured.findings:
+                output = output.model_copy(
+                    update={"summary": "\n".join(f.claim for f in measured.findings[:EVIDENCE_MAX_FINDINGS])}
+                )
+            else:
+                output = output.model_copy(update={"summary": ""})
+                measured = WorkerResult(
+                    status="no_evidence",
+                    findings=(),
+                    missing=(MISSING_QUOTES_NOT_VERBATIM,),
+                    coverage=measured.coverage,
                 )
     output = ResearcherOutput(
         summary=output.summary,
@@ -1410,11 +1510,12 @@ def _measure_synthesis(
     user_text: str = "",
     chunks_inspected: int | None = None,
     expected_fields: tuple[str, ...] | None = None,
+    read_complete: bool | None = None,
 ) -> WorkerResult | None:
     """Build measured WorkerResult for singular or plural attachment sources."""
     fields = expected_fields
     if fields is None and ValueGroundingPolicy.classify_ask(user_text) == "factual_fields":
-        fields = DEFAULT_REQUISITE_FIELDS
+        fields = ValueGroundingPolicy.expected_fields_for_ask(user_text)
     if attachment_sources:
         return worker_result_from_multi_sources(
             answer=answer,
@@ -1424,6 +1525,7 @@ def _measure_synthesis(
             user_text=user_text,
             expected_fields=fields,
             chunks_inspected=chunks_inspected,
+            read_complete=read_complete,
         )
     if attachment_id is not None and body.strip():
         return worker_result_from_sources(
@@ -1435,8 +1537,31 @@ def _measure_synthesis(
             user_text=user_text,
             expected_fields=fields,
             chunks_inspected=chunks_inspected,
+            read_complete=read_complete,
         )
     return None
+
+
+def _body_fully_mapped(
+    *,
+    body: str,
+    budget_chars: int,
+    covered_chunk_ids: tuple[str, ...],
+) -> bool:
+    """True when the first map pass already read every planned slice of the body.
+
+    A forced repair map over the same slices cannot mint new evidence (SPEC-001 §6),
+    so the caller must skip it instead of paying for a duplicate LLM pass.
+    """
+    if not covered_chunk_ids:
+        return False
+    planned = DocumentSynthesisPolicy.plan(
+        body,
+        budget_chars=budget_chars,
+        max_chunks=CHUNKED_SYNTHESIS_MAX_CHUNKS,
+    )
+    covered = frozenset(covered_chunk_ids)
+    return bool(planned) and all(f"chunk:{chunk.index}" in covered for chunk in planned)
 
 
 async def _evidence_repair_synthesis(
@@ -1504,6 +1629,11 @@ async def _evidence_repair_synthesis(
         claims=tuple((finding.claim, finding.quote, finding.kind) for finding in output.findings),
         user_text=repair_ask,
         chunks_inspected=len(map_evidence.covered_chunk_ids) or None,
+        read_complete=_body_fully_mapped(
+            body=body,
+            budget_chars=budget_chars,
+            covered_chunk_ids=map_evidence.covered_chunk_ids,
+        ),
     )
     if measured is None or measured.status == "no_evidence":
         # Map minted verified findings — answer from those claims alone (extractive).
@@ -1519,6 +1649,11 @@ async def _evidence_repair_synthesis(
                 claims=(),
                 user_text=repair_ask,
                 chunks_inspected=len(map_evidence.covered_chunk_ids) or None,
+                read_complete=_body_fully_mapped(
+                    body=body,
+                    budget_chars=budget_chars,
+                    covered_chunk_ids=map_evidence.covered_chunk_ids,
+                ),
             )
             if measured is not None and measured.findings:
                 output = ResearcherOutput(
@@ -1575,17 +1710,17 @@ def _verbatim_mcp_output(
         )
         return soft_empty_output(task_uuid, error=MCP_EMPTY_RESULT)
     # P4: factual asks over a sealed attachment → value findings, not a raw dump.
-    if (
-        attachment_id is not None
-        and ValueGroundingPolicy.classify_ask(user_text) == "factual_fields"
-    ):
+    if attachment_id is not None and ValueGroundingPolicy.classify_ask(user_text) == "factual_fields":
         measured = worker_result_from_sources(
             answer=user_text,
             attachment_id=attachment_id,
             source_text=body,
             user_text=user_text,
-            expected_fields=DEFAULT_REQUISITE_FIELDS,
+            expected_fields=ValueGroundingPolicy.expected_fields_for_ask(user_text),
             chunks_inspected=1,
+            # The tool body is the whole reply for this attachment; a truncation marker
+            # inside it still downgrades the scope to ``partial_read``.
+            read_complete=True,
         )
         if measured.findings:
             summary = "\n".join(finding.claim for finding in measured.findings)
@@ -1801,7 +1936,8 @@ async def _unread_field_search_pass(
     if ask_class != "factual_fields":
         return None
     findings = measured.findings
-    pending = ValueGroundingPolicy.pending_fields(expected=DEFAULT_REQUISITE_FIELDS, findings=findings)
+    expected = ValueGroundingPolicy.expected_fields_for_ask(user_ask)
+    pending = ValueGroundingPolicy.pending_fields(expected=expected, findings=findings)
     planned = DocumentSynthesisPolicy.plan(
         body,
         budget_chars=budget_chars,
@@ -1836,11 +1972,12 @@ async def _unread_field_search_pass(
             claims=(),
             user_text=user_ask,
             chunks_inspected=len(covered) or len(planned),
-            expected_fields=DEFAULT_REQUISITE_FIELDS,
+            read_complete=len(covered) >= len(planned),
+            expected_fields=expected,
         )
         if remasured is not None and remasured.findings:
             still_pending = ValueGroundingPolicy.pending_fields(
-                expected=DEFAULT_REQUISITE_FIELDS,
+                expected=expected,
                 findings=remasured.findings,
             )
             if not still_pending:
@@ -1874,7 +2011,8 @@ async def _unread_field_search_pass(
         claims=(),
         user_text=user_ask,
         chunks_inspected=len(covered) + len(mapped.covered_chunk_ids),
-        expected_fields=DEFAULT_REQUISITE_FIELDS,
+        read_complete=len(covered) + len(mapped.covered_chunk_ids) >= len(planned),
+        expected_fields=expected,
     )
     if remasured is None:
         return None
@@ -1957,7 +2095,7 @@ def _synthesis_messages(
     if not clear_attached_files and attached.strip():
         tool_contents = (wrap_untrusted_tool_output(attached, source="attached_files"),)
     system = RESEARCHER_SYSTEM_PROMPT
-    if str(task_input.context_packet.answer_source or "").strip() == "edms_corpus":
+    if str(task_input.context_packet.answer_source).strip() == "edms_corpus":
         system = f"{system}\n{RESEARCHER_EDMS_SYSTEM_NOTE}"
     assembled = PromptAssemblyPolicy.assemble(
         PromptAssemblyParts(

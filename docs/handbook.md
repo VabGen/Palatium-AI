@@ -551,8 +551,12 @@ Ops checklist before staging/prod: [`ops-readiness.md`](ops-readiness.md).
 
 ### PDF export
 
-`POST /api/documents/export/pdf` — body = `ContentDocument` (тот же `output` из process).
-В chat UI кнопка **PDF** на каждом ответе ассистента.
+`POST /api/documents/export/pdf` — body = `ContentDocument` (тот же `output` из process)
+плюс необязательный `task_id` (id задачи форматтера, ADR-0040). В chat UI кнопка
+**PDF** на каждом ответе ассистента. Отрендеренный файл сервер сохраняет как вложение
+треда (`origin="generated"`, `source_task_id=task_id`), поэтому он появляется в
+«Все файлы» и после перезагрузки; повторное скачивание того же ответа не создаёт
+вторую строку.
 
 ### Sessions / MCP calls
 
@@ -591,7 +595,7 @@ Ops checklist before staging/prod: [`ops-readiness.md`](ops-readiness.md).
 | Checkpointer | Postgres `AsyncPostgresSaver` in staging/prod (or `LANGGRAPH_CHECKPOINT_POSTGRES=true`); `MemorySaver` in development; dual TTL `MEMORY_SESSION_TTL_SECONDS` + `RETENTION_CHECKPOINT_DAYS`; bake-off `scripts/bakeoff_checkpointer_workers.py` | — |
 | MemoryPort | Postgres `memory.entries` + FTS + pgvector; `MEMORY_HYBRID_FUSION`/`MEMORY_RRF_K` + search-time importance; opt-in `MEMORY_EMBEDDING_RERANK` | — |
 | Extract / promote | Durable `memory.extract_jobs` (SKIP LOCKED); promote = `uv run python -m palatium_ai.jobs.memory_promote --user-id …` (not from extract) | — |
-| Procedural skills (L5) | JIT `skill_catalog` + MCP `skill_reference`; roots `SKILLS_ROOTS` (`skills/procedural`); `.agent/MEMORY.md` = Cursor DX only | — |
+| Procedural skills (L5) | JIT `skill_catalog` + MCP `skill_reference`; read-only витрина `GET /api/skills` (+ `GET /api/skills/{name}`) читает тот же индекс; roots `SKILLS_ROOTS` (`skills/procedural`); `.agent/MEMORY.md` = Cursor DX only | — |
 | Budgeted recall | ≤4 hits / 800 chars, min confidence 0.7, thread+user+org ns | — |
 | DialogTurn payload | ContentDocument JSON for rich UI hydrate | — |
 | Sleep-time | MemoryKeeper queue (`frontier` / `gpt-oss:120b-cloud`), ADD-only | — |

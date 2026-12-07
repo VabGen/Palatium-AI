@@ -29,11 +29,15 @@ from palatium_ai.domain.attachments.errors import (
     AttachmentModeMismatchError,
     AttachmentNotFoundError,
     AttachmentNotUsableError,
+    AttachmentPreviewFailedError,
+    AttachmentPreviewUnsupportedError,
     AttachmentRestoreNotAllowedError,
     AttachmentThreadRequiredError,
     AttachmentUploadTooLargeError,
 )
 from palatium_ai.domain.attachments.models import Attachment
+from palatium_ai.domain.attachments.preview import PreviewDocument
+from palatium_ai.domain.content.content_document import ParagraphBlock
 from palatium_ai.domain.hitl.cards import HITLCardView, default_tool_approval_options
 from palatium_ai.domain.sessions.models import SessionRecord
 from palatium_ai.presentation.api.refusal_reasons import ATTACHMENT_THREAD_REQUIRED
@@ -97,6 +101,7 @@ class _FakeAttachmentService:
         self.connector_import_calls: list[dict[str, object]] = []
         self.delete_calls: list[dict[str, object]] = []
         self.locate_calls: list[dict[str, object]] = []
+        self.preview_calls: list[dict[str, object]] = []
         self.sweep_calls: list[str] = []
         self.sweep_result = AttachmentSweepResult()
         #: Mirrors the service property the router reads to cap the request body.
@@ -135,6 +140,11 @@ class _FakeAttachmentService:
         self.get_calls.append(kwargs)
         self._raise_if_needed()
         return _attachment()
+
+    async def preview_document(self, **kwargs: object) -> PreviewDocument:
+        self.preview_calls.append(kwargs)
+        self._raise_if_needed()
+        return PreviewDocument(kind="document", blocks=(ParagraphBlock(text="Строка превью"),))
 
     async def request_index(self, **kwargs: object) -> HITLCardView:
         self.index_calls.append(kwargs)
@@ -539,6 +549,46 @@ def test_attachment_response_never_exposes_blob_keys(monkeypatch: pytest.MonkeyP
 
     assert "blob_key" not in payload
     assert "derived_text_key" not in payload
+
+
+def test_preview_returns_blocks_for_the_authenticated_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, service = _client(monkeypatch)
+
+    response = client.get(f"/attachments/{_ATTACHMENT_ID}/preview")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["kind"] == "document"
+    assert payload["schema_version"] == 1
+    assert payload["blocks"] == [{"type": "paragraph", "text": "Строка превью", "icon": None}]
+    assert service.preview_calls == [{"attachment_id": _ATTACHMENT_ID, "user_id": "user-1"}]
+
+
+def test_preview_unsupported_media_type_answers_415(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _ = _client(
+        monkeypatch,
+        error=AttachmentPreviewUnsupportedError(mime_type="application/pdf"),
+    )
+
+    response = client.get(f"/attachments/{_ATTACHMENT_ID}/preview")
+
+    assert response.status_code == 415
+
+
+def test_preview_projection_failure_answers_422_not_500(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _ = _client(monkeypatch, error=AttachmentPreviewFailedError(_ATTACHMENT_ID))
+
+    response = client.get(f"/attachments/{_ATTACHMENT_ID}/preview")
+
+    assert response.status_code == 422
+
+
+def test_preview_foreign_attachment_answers_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _ = _client(monkeypatch, error=AttachmentNotFoundError(_ATTACHMENT_ID))
+
+    response = client.get(f"/attachments/{_ATTACHMENT_ID}/preview")
+
+    assert response.status_code == 404
 
 
 def test_restore_request_returns_hitl_card(monkeypatch: pytest.MonkeyPatch) -> None:

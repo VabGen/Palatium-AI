@@ -1,22 +1,27 @@
 # src/palatium_ai/application/agents/formatter/coverage_lines.py
 
-"""Measured coverage as two separate user-facing lines (owner decision 2026-11-21).
+"""Measured coverage as one user-facing line (owner decision 2026-11-21, P7 2026-12-06).
 
-One line used to carry both measurements — "Прочитано: N из M" — and when the reader could
-not measure the source size the same line printed ``units_read`` as the denominator. That
-is a made-up measurement dressed as a measured one: a docx without pagination read to the
-end rendered "Прочитано: 12 из 12", which the reader never measured.
+Two rounds of the same defect live here, and both were about *claiming a measurement*.
 
-Coverage is therefore split by axis, and each axis is allowed to say "I do not know":
+Round 1 — the made-up denominator. One line carried both measurements — "Прочитано: N из
+M" — and when the reader could not measure the source size the same line printed
+``units_read`` as the denominator. A docx without pagination read to the end rendered
+"Прочитано: 12 из 12", which the reader never measured.
 
-* ``coverage.read`` — ``units_read`` of ``units_total``; the noun follows ``unit_kind``
-  (``pages`` for paginated sources, ``units`` otherwise). ``units_total is None`` switches
-  the line to ``coverage.size_unknown``, which never prints a denominator.
-* ``coverage.evidence`` — ``findings_with_evidence`` of ``findings_total``.
+Round 2 — the unit was the answer's paragraphs, not the source's pages (P7). Numbers are
+now painted only when the unit is a **real page** measured by the parser's pagination, and
+only for a **partial** read: a full read has no limit to report, so it says nothing rather
+than congratulating itself. Every other case — a docx, a spreadsheet, an unknown size — is
+a sentence, not a ratio: «Просмотрена часть документа». An "N of M" over paragraphs is a
+metric about our own processing, and the person did not ask for it (P7-1E).
 
-Both builders return ``""`` when the locale has no copy: the caller then paints no line
+There is no "findings with verbatim evidence: N of M" axis either: that ratio is internal
+QA bookkeeping.
+
+The builder returns ``""`` when the locale has no copy: the caller then paints no line
 instead of an English fallback inside a non-Latin answer (the rule ``grounded_render``
-already follows). Neither builder invents a number — every value comes from ``Coverage``.
+already follows). The builder invents no number — every value comes from ``Coverage``.
 """
 
 from __future__ import annotations
@@ -24,42 +29,48 @@ from __future__ import annotations
 from palatium_ai.application.agents.formatter import messages as _messages
 from palatium_ai.domain.agents.evidence import Coverage
 
-#: Unit kinds that count pages. Every other kind (sheet/paragraph/section) counts "units":
-#: one key per axis is the contract, not one key per ``CoverageUnit`` member.
+#: Unit kinds that count real pages. Only the parser's own pagination (PDF page count /
+#: OCR page split) produces this kind; paragraph/section/sheet are *not* pages and must
+#: never speak in page numbers (P7 owner decision 2026-12-06).
 _PAGE_UNITS: frozenset[str] = frozenset({"page"})
 
 
-def coverage_read_line(coverage: Coverage, *, locale: str, user_text: str = "") -> str:
-    """How much of the source was read — or a statement that its size is unknown."""
-    if coverage.units_total is None:
-        unknown = _line(locale, "coverage_size_unknown", user_text)
-        if not unknown:
-            return ""
-        return _format_line(unknown, locale=locale, read=coverage.units_read)
-    key = "coverage_read_pages" if coverage.unit_kind in _PAGE_UNITS else "coverage_read_units"
-    template = _line(locale, key, user_text)
-    if not template:
-        return ""
-    return _format_line(template, locale=locale, read=coverage.units_read, total=coverage.units_total)
+def coverage_read_line(
+    coverage: Coverage,
+    *,
+    locale: str,
+    user_text: str = "",
+    read_complete: bool | None = None,
+) -> str:
+    """How much of the source was read — a number only for measured pages, only if partial.
 
+    ``read_complete`` is the reader's own statement about the slices it planned, and it is
+    the *only* input that decides whether a line exists at all:
 
-def coverage_evidence_line(coverage: Coverage, *, locale: str, user_text: str = "") -> str:
-    """How many findings carry verbatim evidence — the axis I1 is enforced on.
-
-    No findings means no evidence axis: "0 of 0" would be a division dressed as a
-    measurement, and the verdict already states that nothing was confirmed.
+    * ``True`` — every planned slice was inspected. A full read has no limit to report, so
+      it says nothing instead of congratulating itself with "4 из 4".
+    * ``False`` — a limit exists. Paginated sources say how many pages were read (a real
+      page count from the parser, plus the answer's own page total); every other format
+      says «Просмотрена часть документа», because the counts we hold are paragraphs and a
+      ratio of paragraphs is a fact about our processing, not about the document.
+    * ``None`` — the reader did not state it. Silence: an unmeasured limit is not a limit.
+      This is the same fail-closed rule as ``_missing_scope``… except there silence would
+      license a *false* absence claim, so it resolves to ``partial_read``; here silence can
+      only produce a false *limit*, so it produces nothing.
     """
-    if coverage.findings_total <= 0:
-        return ""
-    template = _line(locale, "coverage_evidence", user_text)
-    if not template:
-        return ""
-    return _format_line(
-        template,
-        locale=locale,
-        with_evidence=coverage.findings_with_evidence,
-        total=coverage.findings_total,
-    )
+    if read_complete is not True:
+        if read_complete is None:
+            return ""
+        if coverage.unit_kind in _PAGE_UNITS:
+            total = coverage.units_total
+            if total is not None and 0 < coverage.units_read < total:
+                template = _line(locale, "coverage_read_pages", user_text)
+                if template:
+                    return _format_line(template, locale=locale, read=coverage.units_read, total=total)
+        # A partial read of a non-paginated source, or a paginated one whose total we did
+        # not measure: a sentence, never a ratio.
+        return _line(locale, "coverage_partial_document", user_text)
+    return ""
 
 
 def _format_line(template: str, *, locale: str, **values: int) -> str:
@@ -84,4 +95,4 @@ def _line(locale: str, key: str, user_text: str) -> str:
     return _messages.localized_message(locale, key, user_text=user_text)
 
 
-__all__ = ["coverage_evidence_line", "coverage_read_line"]
+__all__ = ["coverage_read_line"]

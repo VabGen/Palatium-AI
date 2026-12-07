@@ -62,7 +62,6 @@ test.describe('paste auto-attach', () => {
 
     await expect(page.locator('.attachment-chip.is-paste.is-ready')).toBeVisible();
     await expect(page.locator('.composer-textarea')).toHaveValue('');
-    await expect(page.getByText(ru['composer.asDocument'])).toBeVisible();
 
     await page.getByRole('button', { name: 'Отправить сообщение' }).click();
     await expectAnswer(page);
@@ -83,10 +82,9 @@ test.describe('paste auto-attach', () => {
     expect(intentText).not.toContain(longText.slice(0, 40));
   });
 
-  test('«Показать в поле ввода» возвращает текст ≤ INTENT_TEXT_LIMIT и удаляет chip', async ({
-    page,
-  }) => {
-    // Между AUTO_ATTACH и INTENT_TEXT_LIMIT — chip создаётся, но restore в поле легален.
+  test('чип убирается с клавиатуры и шлёт DELETE', async ({ page }) => {
+    // Между AUTO_ATTACH и INTENT_TEXT_LIMIT — chip создаётся, и текст валиден
+    // как ход; восстановление в поле из чипа больше не предлагается (Kimi UI).
     const restorable = 'б'.repeat(AUTO_ATTACH_CHARS + 50);
     expect(restorable.length).toBeLessThanOrEqual(INTENT_TEXT_LIMIT);
 
@@ -103,10 +101,15 @@ test.describe('paste auto-attach', () => {
     // Paste chip is text, not a table — analyze action must not appear.
     await expect(page.getByRole('button', { name: ru['attach.analyze'] })).toHaveCount(0);
 
-    await page.getByRole('button', { name: ru['composer.showInField'] }).click();
+    const remove = page.getByRole('button', {
+      name: ru['composer.removeAttachment'].replace('{name}', filename),
+    });
+    await remove.focus();
+    await expect(remove).toBeFocused();
+    await page.keyboard.press('Enter');
 
     await expect(page.locator('.attachment-chip')).toHaveCount(0);
-    await expect(page.locator('.composer-textarea')).toHaveValue(restorable);
+    await expect(page.locator('.composer-textarea')).toHaveValue('');
     expect(server.callsTo('attachments.delete')).toHaveLength(1);
     expect(server.lastCall('attachments.delete')?.path).toContain(ATTACHMENT_ID);
     expect(filename).toMatch(/^pasted-text_/);
@@ -125,6 +128,9 @@ test.describe('paste auto-attach', () => {
     await pasteIntoComposer(page, longText);
     await expect(page.locator('.attachment-chip.is-paste.is-ready')).toBeVisible();
 
+    // Крестик появляется на hover карточки (kimi `.file-card-delete`), поэтому
+    // сначала наводим на чип, а не кликаем по невидимому контролу.
+    await page.locator('.attachment-chip.is-paste').hover();
     await page
       .getByRole('button', { name: ru['composer.removeAttachment'].replace('{name}', filename) })
       .click();
@@ -135,7 +141,9 @@ test.describe('paste auto-attach', () => {
     expect(server.callsTo('intents.process.stream')).toHaveLength(0);
   });
 
-  test('«Показать в поле» при тексте > INTENT_TEXT_LIMIT оставляет chip', async ({ page }) => {
+  test('вставка больше INTENT_TEXT_LIMIT остаётся вложением, а не текстом в поле', async ({
+    page,
+  }) => {
     const tooLongForField = 'г'.repeat(INTENT_TEXT_LIMIT + 1);
     const server = defaultApi();
     stubPastedTextUpload(server, tooLongForField);
@@ -146,11 +154,9 @@ test.describe('paste auto-attach', () => {
     await pasteIntoComposer(page, tooLongForField);
     await expect(page.locator('.attachment-chip.is-paste.is-ready')).toBeVisible();
 
-    await page.getByRole('button', { name: ru['composer.showInField'] }).click();
-
-    // Toast + chip остаётся: поле не может вместить 32k+.
-    await expect(page.locator('.attachment-chip.is-paste')).toBeVisible();
+    // Гигантский текст не попадает в поле и не режется: он уходит вложением.
     await expect(page.locator('.composer-textarea')).toHaveValue('');
+    expect(server.callsTo('attachments.init')).toHaveLength(1);
     expect(server.callsTo('attachments.delete')).toHaveLength(0);
   });
 });

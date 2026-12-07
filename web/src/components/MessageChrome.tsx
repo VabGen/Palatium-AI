@@ -2,9 +2,16 @@ import { useState } from 'react';
 import { AttachmentFileIcon, attachmentFileKind } from '../icons/fileTypeIcons';
 import { KimiActionIcon } from '../icons/kimiActionIcons';
 import { GlyphTask } from '../icons/kimiTokenGlyphs';
-import { IconAssistantFace, IconChevronDown } from '../icons/kimiStroke';
+import {
+  IconAssistantFace,
+  IconChevronDown,
+  IconDownload,
+  IconFileSpreadsheet,
+  IconFileText,
+} from '../icons/kimiStroke';
 import { t } from '../i18n';
 import { IconButton } from './ui/IconButton';
+import { KimiMenu } from './ui/KimiDropdown';
 
 export type MessageActionsProps = {
   onCopy: () => void;
@@ -12,6 +19,14 @@ export type MessageActionsProps = {
   onRegenerate?: () => void;
   onLike?: () => void;
   onDislike?: () => void;
+  /**
+   * File export of the answer. It lives with the answer (the bubble), not in the
+   * artifact pane: the pane paints an object, so exporting from there offered a
+   * file of text the user could not see.
+   */
+  onExportPdf?: () => void;
+  onExportDocx?: () => void;
+  onExportXlsx?: () => void;
   liked?: boolean;
   disliked?: boolean;
   regenerating?: boolean;
@@ -24,6 +39,9 @@ export function MessageActions({
   onRegenerate,
   onLike,
   onDislike,
+  onExportPdf,
+  onExportDocx,
+  onExportXlsx,
   liked,
   disliked,
   regenerating,
@@ -89,6 +107,51 @@ export function MessageActions({
         >
           <KimiActionIcon name="dislike" size={16} />
         </IconButton>
+      ) : null}
+      {onExportPdf || onExportDocx || onExportXlsx ? (
+        <KimiMenu
+          label={t('action.download')}
+          triggerClassName="msg-actions__menu-trigger"
+          menuClassName="msg-actions__menu"
+          trigger={<IconDownload size={16} />}
+        >
+          {onExportPdf ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="kimi-dd__item"
+              disabled={disabled}
+              onClick={onExportPdf}
+            >
+              <IconDownload size={16} />
+              <span className="kimi-dd__item-label">{t('action.exportPdf')}</span>
+            </button>
+          ) : null}
+          {onExportDocx ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="kimi-dd__item"
+              disabled={disabled}
+              onClick={onExportDocx}
+            >
+              <IconFileText size={16} />
+              <span className="kimi-dd__item-label">{t('action.exportDocx')}</span>
+            </button>
+          ) : null}
+          {onExportXlsx ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="kimi-dd__item"
+              disabled={disabled}
+              onClick={onExportXlsx}
+            >
+              <IconFileSpreadsheet size={16} />
+              <span className="kimi-dd__item-label">{t('action.exportXlsx')}</span>
+            </button>
+          ) : null}
+        </KimiMenu>
       ) : null}
     </div>
   );

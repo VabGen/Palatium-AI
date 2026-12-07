@@ -1,0 +1,277 @@
+{
+  "suite": "conversation_hold",
+  "recorded_on": "2026-12-01",
+  "adr": "0028",
+  "stage": "after-stage-3",
+  "dialog_budget_tokens": 1000,
+  "totals": {
+    "cases": 9,
+    "baseline_ok": 9,
+    "ideal_ok": 9,
+    "ideal_pass_rate": 1.0
+  },
+  "by_class": {
+    "early_constraint_late_apply": {
+      "total": 2,
+      "baseline_ok": 2,
+      "ideal_ok": 2
+    },
+    "mid_dialog_correction": {
+      "total": 1,
+      "baseline_ok": 1,
+      "ideal_ok": 1
+    },
+    "ordinal_anaphora": {
+      "total": 1,
+      "baseline_ok": 1,
+      "ideal_ok": 1
+    },
+    "short_after_long": {
+      "total": 1,
+      "baseline_ok": 1,
+      "ideal_ok": 1
+    },
+    "topic_switch_and_return": {
+      "total": 1,
+      "baseline_ok": 1,
+      "ideal_ok": 1
+    },
+    "turn_taking": {
+      "total": 3,
+      "baseline_ok": 3,
+      "ideal_ok": 3
+    }
+  },
+  "cases": [
+    {
+      "case_id": "ch_early_constraint_overflow",
+      "hold_class": "early_constraint_late_apply",
+      "assistant_count": 4,
+      "user_count": 4,
+      "total_chars": 3863,
+      "dialog_budget_tokens": 1000,
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant"
+      ],
+      "retained": [
+        "PIN-OMEGA-9"
+      ],
+      "missing": [],
+      "unexpected_present": [],
+      "baseline_ok": true,
+      "ideal_ok": true
+    },
+    {
+      "case_id": "ch_early_constraint_retained",
+      "hold_class": "early_constraint_late_apply",
+      "assistant_count": 7,
+      "user_count": 7,
+      "total_chars": 236,
+      "dialog_budget_tokens": 1000,
+      "roles": [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant"
+      ],
+      "retained": [
+        "PIN-ALPHA-7",
+        "только одно короткое предложение"
+      ],
+      "missing": [],
+      "unexpected_present": [],
+      "baseline_ok": true,
+      "ideal_ok": true
+    },
+    {
+      "case_id": "ch_mid_dialog_correction",
+      "hold_class": "mid_dialog_correction",
+      "assistant_count": 1,
+      "user_count": 2,
+      "total_chars": 212,
+      "dialog_budget_tokens": 1000,
+      "roles": [
+        "system",
+        "user",
+        "user",
+        "assistant"
+      ],
+      "retained": [
+        "понедельник",
+        "пятница была ошибка"
+      ],
+      "missing": [],
+      "unexpected_present": [],
+      "baseline_ok": true,
+      "ideal_ok": true
+    },
+    {
+      "case_id": "ch_ordinal_anaphora",
+      "hold_class": "ordinal_anaphora",
+      "assistant_count": 2,
+      "user_count": 2,
+      "total_chars": 150,
+      "dialog_budget_tokens": 1000,
+      "roles": [
+        "user",
+        "assistant",
+        "user",
+        "assistant"
+      ],
+      "retained": [
+        "Сводка за период",
+        "Квартал в цифрах"
+      ],
+      "missing": [],
+      "unexpected_present": [],
+      "baseline_ok": true,
+      "ideal_ok": true
+    },
+    {
+      "case_id": "ch_short_after_long",
+      "hold_class": "short_after_long",
+      "assistant_count": 1,
+      "user_count": 1,
+      "total_chars": 1141,
+      "dialog_budget_tokens": 1000,
+      "roles": [
+        "user",
+        "assistant"
+      ],
+      "retained": [
+        "до среды",
+        "черновик"
+      ],
+      "missing": [],
+      "unexpected_present": [],
+      "baseline_ok": true,
+      "ideal_ok": true
+    },
+    {
+      "case_id": "ch_topic_switch_and_return",
+      "hold_class": "topic_switch_and_return",
+      "assistant_count": 3,
+      "user_count": 3,
+      "total_chars": 160,
+      "dialog_budget_tokens": 1000,
+      "roles": [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant"
+      ],
+      "retained": [
+        "№77",
+        "2%",
+        "договор №77",
+        "штраф 2%"
+      ],
+      "missing": [],
+      "unexpected_present": [],
+      "baseline_ok": true,
+      "ideal_ok": true
+    },
+    {
+      "case_id": "ch_turn_taking_list",
+      "hold_class": "turn_taking",
+      "assistant_count": 4,
+      "user_count": 4,
+      "total_chars": 136,
+      "dialog_budget_tokens": 1000,
+      "roles": [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant"
+      ],
+      "retained": [
+        "2. Состав работ",
+        "4. Риски",
+        "6. Контроль",
+        "1. Цель"
+      ],
+      "missing": [],
+      "unexpected_present": [],
+      "baseline_ok": true,
+      "ideal_ok": true
+    },
+    {
+      "case_id": "ch_turn_taking_quiz",
+      "hold_class": "turn_taking",
+      "assistant_count": 4,
+      "user_count": 4,
+      "total_chars": 99,
+      "dialog_budget_tokens": 1000,
+      "roles": [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant"
+      ],
+      "retained": [
+        "Мост.",
+        "Клен.",
+        "Свеча.",
+        "Назови первую букву"
+      ],
+      "missing": [],
+      "unexpected_present": [],
+      "baseline_ok": true,
+      "ideal_ok": true
+    },
+    {
+      "case_id": "ch_turn_taking_tokens",
+      "hold_class": "turn_taking",
+      "assistant_count": 3,
+      "user_count": 3,
+      "total_chars": 89,
+      "dialog_budget_tokens": 1000,
+      "roles": [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant"
+      ],
+      "retained": [
+        "янтарный",
+        "фиолетовый",
+        "синий",
+        "зелёный"
+      ],
+      "missing": [],
+      "unexpected_present": [],
+      "baseline_ok": true,
+      "ideal_ok": true
+    }
+  ]
+}

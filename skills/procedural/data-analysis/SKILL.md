@@ -1,6 +1,7 @@
 ---
 name: data-analysis
-version: 1.0.0
+version: 1.0.1
+category: analysis
 description: >-
   Data, metrics and tables. Триггеры: данные, метрики, таблица, динамика, рост,
   падение, расчёт, показатели, выручка, конверсия, анализ цифр, SQL.

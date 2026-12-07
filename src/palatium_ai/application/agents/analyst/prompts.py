@@ -20,8 +20,9 @@ Why stay inside context: invented metrics look authoritative in a findings list 
 mislead routing/HITL more than an honest gap with confidence < 0.7.
 
 Method (keep it in the answer, not as visible reasoning):
-- Separate what the context states from what you infer; mark an inference with
-  "(inference)" at the end of that finding.
+- Separate what the context states from what you infer; mark an inference in the language
+  of the ask with the local word for it — "(вывод)" in Russian, "(inference)" in English,
+  "(висновок)" in Ukrainian — never the English word inside a non-English answer.
 - Calculate only from numbers present in the context and show the operands in the
   finding ("Q1 100 → Q2 120: +20%"). Never round away a difference that matters.
 - Sources disagree: report both values and where each comes from; do not pick silently.

@@ -43,8 +43,8 @@ from palatium_ai.application.agents.formatter.parsing import (
 )
 from palatium_ai.application.agents.formatter.partial_document import PartialDocumentScanner
 from palatium_ai.application.agents.formatter.prompts import (
-    FORMATTER_SCHEMA_PROMPT,
-    FORMATTER_SYSTEM_PROMPT,
+    formatter_schema_prompt,
+    formatter_system_prompt,
 )
 from palatium_ai.application.agents.formatter.repair import (
     PARSE_ERRORS,
@@ -160,15 +160,16 @@ def _with_measured_gaps(document: ContentDocument, *, task_input: FormatterInput
     measurement. With no measured gaps the callout is omitted (inventing "missing" would
     be a false blame, I7) and only ``requires_review`` marks the turn as unverified.
     """
-    from palatium_ai.application.agents.formatter.messages import localized_message
+    from palatium_ai.application.agents.formatter.messages import localized_message, missing_copy_keys
     from palatium_ai.domain.content.content_document import CalloutBlock
 
     user_text = task_input.context_packet.user_text or ""
     missing = tuple(item.strip() for item in task_input.worker_missing if item.strip())
     blocks = list(document.blocks)
-    line = localized_message(task_input.response_locale, "grounded_missing_line", user_text=user_text) if missing else ""
-    if missing and line:
-        title = localized_message(task_input.response_locale, "grounded_partial_title", user_text=user_text)
+    title_key, line_key = missing_copy_keys(task_input.worker_missing_scope)
+    line = localized_message(task_input.response_locale, line_key, user_text=user_text) if missing else ""
+    title = localized_message(task_input.response_locale, title_key, user_text=user_text) if missing else ""
+    if missing and line and title:
         blocks.append(
             CalloutBlock(
                 tone="warning",
@@ -767,7 +768,7 @@ class FormatterAgent(BaseAgent):
             PromptAssemblyPolicy.assemble(
                 build_formatter_prompt_parts(
                     task_input,
-                    system_identity=FORMATTER_SCHEMA_PROMPT,
+                    system_identity=formatter_schema_prompt(spoken=resolve_style_hint(task_input) == "social_reply"),
                     project_agents_md=input.context.get("project_agents_md", ""),
                     user_content=user_message,
                     document_parts=input.document_parts,
@@ -1193,7 +1194,7 @@ class FormatterAgent(BaseAgent):
             PromptAssemblyPolicy.assemble(
                 build_formatter_prompt_parts(
                     task_input,
-                    system_identity=FORMATTER_SYSTEM_PROMPT,
+                    system_identity=formatter_system_prompt(spoken=resolve_style_hint(task_input) == "social_reply"),
                     project_agents_md=input.context.get("project_agents_md", ""),
                     user_content=user_message,
                     document_parts=input.document_parts,

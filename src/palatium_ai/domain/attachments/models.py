@@ -20,6 +20,7 @@ from .policies import AttachmentRetentionPolicy
 from .types import (
     AttachmentExtractStatus,
     AttachmentMode,
+    AttachmentOrigin,
     AttachmentRejectionReason,
     AttachmentStatus,
 )
@@ -41,6 +42,11 @@ class Attachment(BaseModel):
     size_bytes: int = Field(ge=0)
     blob_key: str = Field(min_length=1, max_length=512)
     mode: AttachmentMode
+    #: Who produced the bytes (ADR-0040). Default keeps every existing row/intake
+    #: path valid; ``generated`` rows never went through the intake pipeline.
+    origin: AttachmentOrigin = "uploaded"
+    #: ``FormatterTaskResult.task_id`` the file was rendered from (``generated`` only).
+    source_task_id: str | None = Field(default=None, max_length=128)
     status: AttachmentStatus = "pending"
     page_count: int | None = Field(default=None, ge=0)
     derived_text_key: str | None = Field(default=None, max_length=512)
@@ -84,6 +90,14 @@ class Attachment(BaseModel):
         """A refused attachment must state why — refusals are never anonymous."""
         if self.status in _TERMINAL_REFUSALS and self.rejection_reason is None:
             msg = "rejected/quarantined attachments require rejection_reason"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _generated_files_stay_thread_bound(self) -> Attachment:
+        """A rendered answer export is dialog-bound; knowledge ingest is separate (ADR-0040)."""
+        if self.origin == "generated" and self.mode != "attach":
+            msg = "generated attachments are attach-mode only; indexing needs its own HITL flow"
             raise ValueError(msg)
         return self
 

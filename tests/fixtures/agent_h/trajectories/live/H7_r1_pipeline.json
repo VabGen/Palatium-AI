@@ -1,0 +1,41 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "suite": "dev",
+  "arm": "pipeline",
+  "case_id": "H7",
+  "run_index": 1,
+  "attachment_chars": 460,
+  "parse_gaps": [],
+  "preferred_name_after": "Дарья",
+  "turns": [
+    {
+      "role": "user",
+      "text": "кто стороны договора",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "• Поставщик: ООО «Вектр» [1]\n• Покупатель: ООО «Ромашка» [1]",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "• Поставщик: ООО «Вектр» [1] • Покупатель: ООО «Ромашка» [1]",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "topic_drift"
+  ],
+  "harness_error": null,
+  "token_total": 9918,
+  "llm_calls": 2,
+  "tokens_by_turn": [
+    {
+      "turn": 1,
+      "token_total": 9918,
+      "llm_calls": 2
+    }
+  ]
+}

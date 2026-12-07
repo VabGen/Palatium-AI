@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, Field, SecretStr
 
 from palatium_ai.application.agents.formatter.config import FORMATTER_CONFIG
 from palatium_ai.application.agents.formatter.repair import complete, generate_document
@@ -33,6 +33,13 @@ class _MapProbe(BaseModel):
 
     labels: dict[str, str]
     note: str
+
+
+class _LengthProbe(BaseModel):
+    """Multi-line text next to a bounded field — the shape every worker envelope has."""
+
+    summary: str = Field(min_length=1)
+    language: str = Field(default="", max_length=32)
 
 
 def _no_default_keys(node: object) -> bool:
@@ -90,6 +97,32 @@ def test_build_provider_response_format_ships_a_strict_clean_schema() -> None:
     schema = payload["json_schema"]["schema"]
     assert set(schema["required"]) == set(schema["properties"])
     assert _no_default_keys(schema)
+
+
+def test_strict_json_schema_drops_string_length_constraints() -> None:
+    """Length keywords must not reach the decoder (2026-12-07: they ate every newline).
+
+    Measured on the corporate gateway: with ``minLength``/``maxLength`` present the
+    constrained decoder writes spaces instead of ``\\n`` escapes, so a coder draft lost
+    all of its line breaks and its code fences stopped parsing. The constraint itself
+    stays enforced by pydantic after the call — this test only proves the wire is clean.
+    """
+    schema = strict_json_schema(_LengthProbe)
+    assert "minLength" not in str(schema)
+    assert "maxLength" not in str(schema)
+    # The rest of the contract is untouched: types, required and closed objects.
+    assert schema["properties"]["summary"]["type"] == "string"
+    assert schema["properties"]["language"]["type"] == "string"
+    assert set(schema["required"]) == {"summary", "language"}
+    assert schema["additionalProperties"] is False
+
+
+def test_length_constraints_are_still_enforced_by_the_model() -> None:
+    """Dropping the keyword from the wire must not drop the guarantee at the boundary."""
+    with pytest.raises(ValueError, match="at least 1 character"):
+        _LengthProbe(summary="", language="py")
+    with pytest.raises(ValueError, match="at most 32 characters"):
+        _LengthProbe(summary="x", language="p" * 33)
 
 
 def test_strict_json_schema_leaves_map_fields_untouched() -> None:

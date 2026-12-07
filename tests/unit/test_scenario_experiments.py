@@ -298,7 +298,7 @@ def test_the_temperature_probe_reaches_the_stack_that_builds_the_agent(monkeypat
 
 
 def test_the_ablation_removes_the_added_lines_and_nothing_else() -> None:
-    stripped = experiments._strip(prompts._SOCIAL_VOICE_RULE, experiments._ablation_chunks(prompts))
+    stripped = experiments._strip(prompts.SPOKEN_MODULE, experiments._ablation_chunks(prompts))
 
     for marker in (
         "`phatic_opening` is a fact about the thread",

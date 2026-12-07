@@ -1,0 +1,7 @@
+# Agent H test-set grader freeze (P6 step 0).
+#
+# The sha256 below is the canonical hash of the H21–H40 held-out test module. It was
+# recorded BEFORE the first live baseline and before any product fix. The final
+# evaluation must run with exactly these criteria; update the hash ONLY with a conscious,
+# documented criterion change written here and in the PR — never after seeing a result.
+78fbe3ac9f641b67c9269c9edf2b06a068f0b669244e7daae4eea8d2db90a8e5  src/palatium_ai/domain/mcp/agent_h_test_eval.py

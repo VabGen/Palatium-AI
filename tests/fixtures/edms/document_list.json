@@ -1,0 +1,19 @@
+{
+  "_synthetic": true,
+  "_comment": "Hand-built SliceDto of DocumentShort fields — DocumentController findAllShort path — not recorded",
+  "number": 0,
+  "size": 5,
+  "numberOfElements": 1,
+  "hasNext": false,
+  "content": [
+    {
+      "id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "organizationId": "org-1",
+      "docCategoryConstant": "OUTGOING",
+      "createDate": "2024-02-01T08:00:00Z",
+      "regNumber": "5/A",
+      "shortSummary": "Исходящее письмо",
+      "status": "SENT"
+    }
+  ]
+}

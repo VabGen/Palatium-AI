@@ -10,6 +10,7 @@ import {
   setRuntimeMode,
   setSedToken,
 } from '../../src/runtime/auth';
+import { t } from '../../src/i18n';
 
 /**
  * Auth-состояние (084, план §2.5/§4.1).
@@ -71,7 +72,12 @@ describe('token storage', () => {
 
 describe('host refresh', () => {
   it('refuses to refresh in standalone mode — there the host does not exist', async () => {
-    await expect(requestHostTokenRefresh()).rejects.toThrow(/host mode/i);
+    const error = await requestHostTokenRefresh().catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(Error);
+    // Пользователь читает причину и следующее действие, а не имя режима запуска.
+    expect((error as Error).message).toBe(t('error.hostRefreshTimeout'));
+    expect((error as Error).message).not.toMatch(/host mode/i);
   });
 
   it('asks the host exactly once for parallel callers', async () => {
@@ -108,7 +114,9 @@ describe('host refresh', () => {
     requestedEvents();
 
     const pending = requestHostTokenRefresh();
-    const rejection = expect(pending).rejects.toThrow(/Host/);
+    // Таймаут объясняется человеку словами каталога: событие и миллисекунды
+    // остаются в консоли (055), а не в тексте отказа.
+    const rejection = expect(pending).rejects.toThrow(t('error.hostRefreshTimeout'));
     await vi.advanceTimersByTimeAsync(5_000);
     await rejection;
 

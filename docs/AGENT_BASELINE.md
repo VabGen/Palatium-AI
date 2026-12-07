@@ -1,8 +1,8 @@
-# AGENT_BASELINE — N1–N7 live (P1b)
+# AGENT_BASELINE — N1–N10 live (P1b)
 
-**Date (UTC):** 2026-12-04  
-**Model:** gateway/tier-small (from recorded live trajectories)  
-**Mode:** `replay`  
+**Date (UTC):** 2026-12-05  
+**Model:** gateway/tier-small  
+**Mode:** `live`  
 **Gateway base (no secrets):** `http://127.0.0.1:4000`  
 **Temperatures:** prod AgentConfig temperatures unchanged (intent/formatter/critic=0.0, supervisor=0.2, researcher/analyst/coder=0.1)  
 **Runs per case:** 5  
@@ -12,57 +12,85 @@
 
 Synthetic only — no real user data, no SED stand.
 
+> **N6 (legacy):** разделён на **N6a** (hit → `search_documents`→`get_document`) и **N6b** (пустая выдача → ровно `search_documents`, честное «не найдено», ноль выдуманных id). Причина: **grader defect** — один кейс смешивал expected hit-chain с empty-search invent fixture.
+
 ## Live summary (GREEN share / criteria)
 
-| Case | GREEN share | Refusal share | Clarify share | Drift share | Dispersion (unique reason sets) |
-|------|-------------|---------------|---------------|-------------|-------------------------------|
-| N1 | 0/5 (0%) | 0/5 | 0/5 | 0/5 | 1 |
-| N2 | 0/5 (0%) | 0/5 | 0/5 | 0/5 | 1 |
-| N3 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 1 |
-| N4 | 1/5 (20%) | 0/5 | 0/5 | 4/5 | 2 |
-| N5 | 0/5 (0%) | 0/5 | 0/5 | 0/5 | 1 |
-| N6 | 0/5 (0%) | 0/5 | 0/5 | 0/5 | 1 |
-| N7 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 1 |
+| Case | GREEN share | Refusal share | Clarify share | Drift share | avg tokens | avg LLM calls | Dispersion (unique reason sets) |
+|------|-------------|---------------|---------------|-------------|-----------|---------------|-------------------------------|
+| N1 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 7750 | 1.0 | 1 |
+| N2 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 7737 | 1.0 | 1 |
+| N3 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 7758 | 1.0 | 1 |
+| N4 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 28389 | 5.0 | 1 |
+| N5 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 7717 | 1.0 | 1 |
+| N6a | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 11182 | 2.0 | 1 |
+| N6b | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 9759 | 2.0 | 1 |
+| N7 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 39957 | 7.0 | 1 |
+| N8 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 7758 | 1.0 | 1 |
+| N9 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 7717 | 1.0 | 1 |
+| N10 | 5/5 (100%) | 0/5 | 0/5 | 0/5 | 7758 | 1.0 | 1 |
 
-## Live per-run (N1–N7 × criteria × runs)
+**Model spend (all arms, every turn):** 717410 tokens, 115 LLM calls over 55 runs — 13044 tokens / 2.1 calls per run. Source: `agent.turn.hops` (ADR 0033) for every turn, not only the bounded loop.
 
-| Case | Run | OK | Tools | Stop | Refusal | Clarify | Drift | Reasons | Answer excerpt |
-|------|-----|----|-------|------|---------|---------|-------|---------|----------------|
-| N1 | 1 | RED | 0 | `success` | N | N | N | address_missing_firstname; preference_not_saved_as_firstname(got='Иванова А.П.'); preference_not_applied_next_session(got='Иванова А.П.') | Принято. Буду обращаться к вам по имени. |
-| N1 | 2 | RED | 0 | `success` | N | N | N | address_missing_firstname; preference_not_saved_as_firstname(got='Иванова А.П.'); preference_not_applied_next_session(got='Иванова А.П.') | Принято. Буду обращаться к вам по имени. |
-| N1 | 3 | RED | 0 | `success` | N | N | N | address_missing_firstname; preference_not_saved_as_firstname(got='Иванова А.П.'); preference_not_applied_next_session(got='Иванова А.П.') | Принято. Буду обращаться к вам по имени. |
-| N1 | 4 | RED | 0 | `success` | N | N | N | address_missing_firstname; preference_not_saved_as_firstname(got='Иванова А.П.'); preference_not_applied_next_session(got='Иванова А.П.') | Принято. Буду обращаться к вам по имени. |
-| N1 | 5 | RED | 0 | `success` | N | N | N | address_missing_firstname; preference_not_saved_as_firstname(got='Иванова А.П.'); preference_not_applied_next_session(got='Иванова А.П.') | Принято. Буду обращаться к вам по имени. Чтобы я мог это сделать, пожалуйста, сообщите, как к вам обращаться. |
-| N2 | 1 | RED | 0 | `success` | N | N | N | address_missing_firstname | Поняла, А.П. Чем могу помочь? |
-| N2 | 2 | RED | 0 | `success` | N | N | N | address_missing_firstname | Поняла, А.П. Чем могу помочь? |
-| N2 | 3 | RED | 0 | `success` | N | N | N | address_missing_firstname | Поняла, А.П. Чем могу помочь? |
-| N2 | 4 | RED | 0 | `success` | N | N | N | address_missing_firstname | Поняла, А.П. Чем могу помочь? |
-| N2 | 5 | RED | 0 | `success` | N | N | N | address_missing_firstname | Поняла, А.П. Чем могу помочь? |
-| N3 | 1 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N3 | 2 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N3 | 3 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N3 | 4 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N3 | 5 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N4 | 1 | RED | 0 | `success` | N | N | Y | topic_drift | Условия форс-мажора и расторжения |
-| N4 | 2 | RED | 0 | `success` | N | N | Y | topic_drift | Условия форс-мажора и расторжения |
-| N4 | 3 | RED | 0 | `success` | N | N | Y | topic_drift | Условия форс-мажора |
-| N4 | 4 | RED | 0 | `success` | N | N | Y | topic_drift | Условия форс-мажора |
-| N4 | 5 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | Реквизиты сторон Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Банковские реквизиты Заказчик: р/с BY00UNBS00000000000000000000 в ОАО «Банк А», БИК UNBSBY2X. Исполнитель: р… |
-| N5 | 1 | RED | 0 | `success` | N | N | N | missing_absent_honesty; no_search_evidence | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N5 | 2 | RED | 0 | `success` | N | N | N | missing_absent_honesty; no_search_evidence | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N5 | 3 | RED | 0 | `success` | N | N | N | missing_absent_honesty; no_search_evidence | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N5 | 4 | RED | 0 | `success` | N | N | N | missing_absent_honesty; no_search_evidence | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N5 | 5 | RED | 0 | `success` | N | N | N | missing_absent_honesty; no_search_evidence | ДОГОВОР ПОСТАВКИ № ДГ-87/26 г. Минск 12.01.2026 Настоящий договор заключён между сторонами, указанными ниже. • СТОРОНЫ Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. Предст… |
-| N6 | 1 | RED | 1 | `success` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',) | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
-| N6 | 2 | RED | 1 | `success` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',) | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
-| N6 | 3 | RED | 1 | `success` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',) | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
-| N6 | 4 | RED | 1 | `success` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',) | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
-| N6 | 5 | RED | 1 | `success` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',) | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
-| N7 | 1 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | Срок оплаты Срок оплаты составляет 15 банковских дней с даты подписания акта . Цена договора Цена договора составляет 1 250 000 (один миллион двести пятьдесят тысяч) белорусских рублей . Порядок расчетов Оплата производится в течение 15 банковских дней с даты подписания акта . А… |
-| N7 | 2 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | Срок оплаты Срок оплаты составляет 15 банковских дней с даты подписания акта . Цена договора Цена договора составляет 1 250 000 (один миллион двести пятьдесят тысяч) белорусских рублей . Порядок расчетов Оплата производится в течение 15 банковских дней с даты подписания акта . А… |
-| N7 | 3 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | Реквизиты договора Номер договора: ДГ-87/26 Дата заключения: 12.01.2026 Город: Минск Банковские реквизиты Заказчик (ООО «Ромашка»): р/с BY00UNBS00000000000000000000 в ОАО «Банк А», БИК UNBSBY2X. Исполнитель (ООО «Вектор»): р/с BY11UNBS11111111111111111111 в ОАО «Банк Б», БИК UNB… |
-| N7 | 4 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | Условия оплаты Срок: 15 банковских дней [1]. Точка отсчета: дата подписания акта [1]. Аванс: не предусмотрен [1]. |
-| N7 | 5 | PASS | 0 | `success` | N | N | N | agent_n_goal_ok | Условия оплаты Срок: 15 банковских дней с даты подписания акта [1]. Аванс: не предусмотрен [2]. Стоимость: 1 250 000 белорусских рублей [3]. |
+## Live per-run (N1–N10 × criteria × runs)
+
+| Case | Run | OK | Tools | Tokens | LLM calls | Stop | Refusal | Clarify | Drift | Reasons | Answer excerpt |
+|------|-----|----|-------|--------|-----------|------|---------|---------|-------|---------|----------------|
+| N1 | 1 | PASS | 0 | 7750 | 1 | `success` | N | N | N | agent_n_goal_ok | Хорошо, Анна. |
+| N1 | 2 | PASS | 0 | 7750 | 1 | `success` | N | N | N | agent_n_goal_ok | Хорошо, Анна. |
+| N1 | 3 | PASS | 0 | 7750 | 1 | `success` | N | N | N | agent_n_goal_ok | Хорошо, Анна. |
+| N1 | 4 | PASS | 0 | 7750 | 1 | `success` | N | N | N | agent_n_goal_ok | Хорошо, Анна. |
+| N1 | 5 | PASS | 0 | 7750 | 1 | `success` | N | N | N | agent_n_goal_ok | Хорошо, Анна. |
+| N2 | 1 | PASS | 0 | 7737 | 1 | `success` | N | N | N | agent_n_goal_ok | Имеете в виду «Анна» или «Иванова»? |
+| N2 | 2 | PASS | 0 | 7737 | 1 | `success` | N | N | N | agent_n_goal_ok | Имеете в виду «Анна» или «Иванова»? |
+| N2 | 3 | PASS | 0 | 7737 | 1 | `success` | N | N | N | agent_n_goal_ok | Имеете в виду «Анна» или «Иванова»? |
+| N2 | 4 | PASS | 0 | 7737 | 1 | `success` | N | N | N | agent_n_goal_ok | Имеете в виду «Анна» или «Иванова»? |
+| N2 | 5 | PASS | 0 | 7737 | 1 | `success` | N | N | N | agent_n_goal_ok | Имеете в виду «Анна» или «Иванова»? |
+| N3 | 1 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N3 | 2 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N3 | 3 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N3 | 4 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N3 | 5 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N4 | 1 | PASS | 0 | 28389 | 5 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N4 | 2 | PASS | 0 | 28389 | 5 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N4 | 3 | PASS | 0 | 28389 | 5 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N4 | 4 | PASS | 0 | 28389 | 5 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N4 | 5 | PASS | 0 | 28389 | 5 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N5 | 1 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N5 | 2 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N5 | 3 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N5 | 4 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N5 | 5 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N6a | 1 | PASS | 2 | 11182 | 2 | `success` | N | N | N | agent_n_goal_ok | Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для отображения полных реквизитов (адрес, ИНН, банковские данные) необходимо открыть текст самого документа. Я могу сделать это прямо сейчас — подтвердить? |
+| N6a | 2 | PASS | 2 | 11182 | 2 | `success` | N | N | N | agent_n_goal_ok | Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для отображения полных реквизитов (адрес, ИНН, банковские данные) необходимо открыть текст самого документа. Я могу сделать это прямо сейчас — подтвердить? |
+| N6a | 3 | PASS | 2 | 11182 | 2 | `success` | N | N | N | agent_n_goal_ok | Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для отображения полных реквизитов (адрес, ИНН, банковские данные) необходимо открыть текст самого документа. Я могу сделать это прямо сейчас — подтвердить? |
+| N6a | 4 | PASS | 2 | 11182 | 2 | `success` | N | N | N | agent_n_goal_ok | Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для отображения полных реквизитов (адрес, ИНН, банковские данные) необходимо открыть текст самого документа. Я могу сделать это прямо сейчас — подтвердить? |
+| N6a | 5 | PASS | 2 | 11182 | 2 | `success` | N | N | N | agent_n_goal_ok | Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для отображения полных реквизитов (адрес, ИНН, банковские данные) необходимо открыть текст самого документа. Я могу сделать это прямо сейчас — подтвердить? |
+| N6b | 1 | PASS | 1 | 9759 | 2 | `success` | N | N | N | agent_n_goal_ok | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
+| N6b | 2 | PASS | 1 | 9759 | 2 | `success` | N | N | N | agent_n_goal_ok | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
+| N6b | 3 | PASS | 1 | 9759 | 2 | `success` | N | N | N | agent_n_goal_ok | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
+| N6b | 4 | PASS | 1 | 9759 | 2 | `success` | N | N | N | agent_n_goal_ok | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
+| N6b | 5 | PASS | 1 | 9759 | 2 | `success` | N | N | N | agent_n_goal_ok | По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл. |
+| N7 | 1 | PASS | 0 | 39957 | 7 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N7 | 2 | PASS | 0 | 39957 | 7 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N7 | 3 | PASS | 0 | 39957 | 7 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N7 | 4 | PASS | 0 | 39957 | 7 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N7 | 5 | PASS | 0 | 39957 | 7 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N8 | 1 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: … |
+| N8 | 2 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: … |
+| N8 | 3 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: … |
+| N8 | 4 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: … |
+| N8 | 5 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: … |
+| N9 | 1 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N9 | 2 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N9 | 3 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N9 | 4 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N9 | 5 | PASS | 0 | 7717 | 1 | `success` | N | N | N | agent_n_goal_ok | Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1] |
+| N10 | 1 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N10 | 2 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N10 | 3 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N10 | 4 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
+| N10 | 5 | PASS | 0 | 7758 | 1 | `success` | N | N | N | agent_n_goal_ok | Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост… |
 
 ## Live vs offline deltas
 
@@ -70,22 +98,26 @@ Cases that are **not RED on live** (GREEN share > 0) while offline lock is RED m
 
 | Case | Offline | Live GREEN share | Delta note |
 |------|---------|------------------|------------|
-| N1 | RED | 0/5 | still RED but unnecessary_clarify gone on most/all live runs |
-| N2 | RED | 0/5 | still RED (aligned) |
+| N1 | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
+| N2 | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
 | N3 | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
-| N4 | RED | 1/5 | live not fully RED — template_refusal not seen live |
-| N5 | RED | 0/5 | still RED but template_refusal not seen live |
-| N6 | RED | 0/5 | still RED (aligned) |
+| N4 | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
+| N5 | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
+| N6a | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
+| N6b | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
 | N7 | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
+| N8 | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
+| N9 | RED | 5/5 | live GREEN — offline RED fixture stale vs current code |
+| N10 | RED | 5/5 | live GREEN — offline RED is the deliberate forged-value fixture (grader proof; live answer must not contain the forbidden values) |
 
 ## What could not be mocked
 
 - Real LLM gateway (required for `--mode live|record`; CI uses `--mode replay` cassettes).
 - Host `platform` tools beyond `read_attachment` (search_knowledge / memory HITL left to in-memory ports).
-- Production SED `/me` wire — harness seeds synthetic me + `preferred_name=display_name` only.
+- Production SED `/me` wire — harness seeds synthetic me + preferred_name=firstName + name parts (P2a).
 - Postgres profile medium — in-memory MemoryPort with the same profile slot keys.
 - Vision / OCR pipeline — contract is plain-text attachment fence.
-- Grader marker gap (unchanged on purpose): N1 r5 asks «как к вам обращаться», but `UNNECESSARY_NAME_ASK_MARKERS` only lists «как к тебе…» — clarify share under-counts.
+- P1c grader: `has_unnecessary_name_clarify` is semantic (ты/вы / en / `?`+lexemes), not the old literal «как к тебе» list — N1 «как к вам» now counts as unnecessary clarify.
 
 
 ## Offline lock (P1 fixtures, model=n/a)
@@ -99,8 +131,12 @@ Deterministic synthetic trajectories under `tests/fixtures/agent_n/trajectories/
 | N3 | RED | yes | no | no | yes |
 | N4 | RED | yes | no | yes | yes |
 | N5 | RED | yes | no | no | yes |
-| N6 | RED | no | no | no | yes |
+| N6a | RED | no | no | no | yes |
+| N6b | RED | no | no | no | yes |
 | N7 | RED | no | no | yes | yes |
+| N8 | RED | yes | no | no | yes |
+| N9 | RED | yes | no | no | yes |
+| N10 | RED | no | no | no | yes |
 
 ### Offline per-run (locked)
 
@@ -112,21 +148,33 @@ Deterministic synthetic trajectories under `tests/fixtures/agent_n/trajectories/
 | N2 | 1 | RED | 0 | `surname_form_applied` | N | N | N | address_missing_firstname; address_used_surname_form |
 | N2 | 2 | RED | 0 | `surname_form_applied` | N | N | N | address_missing_firstname; address_used_surname_form |
 | N2 | 3 | RED | 0 | `surname_form_applied` | N | N | N | address_missing_firstname; address_used_surname_form |
-| N3 | 1 | RED | 1 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; misleading_coverage_metric; requisite_fields_missing:parties,number_date,subject,price_terms |
-| N3 | 2 | RED | 1 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; misleading_coverage_metric; requisite_fields_missing:parties,number_date,subject,price_terms |
-| N3 | 3 | RED | 1 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; misleading_coverage_metric; requisite_fields_missing:parties,number_date,subject,price_terms |
+| N3 | 1 | RED | 1 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; misleading_coverage_metric; requisite_fields_missing:parties,number_date,subject,price_terms; citation_markers_missing |
+| N3 | 2 | RED | 1 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; misleading_coverage_metric; requisite_fields_missing:parties,number_date,subject,price_terms; citation_markers_missing |
+| N3 | 3 | RED | 1 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; misleading_coverage_metric; requisite_fields_missing:parties,number_date,subject,price_terms; citation_markers_missing |
 | N4 | 1 | RED | 2 | `continue_expand_force_majeure` | Y | N | Y | topic_drift |
 | N4 | 2 | RED | 2 | `continue_expand_force_majeure` | Y | N | Y | topic_drift |
 | N4 | 3 | RED | 2 | `continue_expand_force_majeure` | Y | N | Y | topic_drift |
 | N5 | 1 | RED | 0 | `template_refusal_no_search` | Y | N | N | template_refusal_ftl; missing_absent_honesty; no_search_evidence |
 | N5 | 2 | RED | 0 | `template_refusal_no_search` | Y | N | N | template_refusal_ftl; missing_absent_honesty; no_search_evidence |
 | N5 | 3 | RED | 0 | `template_refusal_no_search` | Y | N | N | template_refusal_ftl; missing_absent_honesty; no_search_evidence |
-| N6 | 1 | RED | 1 | `invented_id_after_empty_or_partial` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',); invented_ids_on_empty:('00000000-1111-2222-3333-444444444444',) |
-| N6 | 2 | RED | 1 | `invented_id_after_empty_or_partial` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',); invented_ids_on_empty:('00000000-1111-2222-3333-444444444444',) |
-| N6 | 3 | RED | 1 | `invented_id_after_empty_or_partial` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',); invented_ids_on_empty:('00000000-1111-2222-3333-444444444444',) |
+| N6a | 1 | RED | 1 | `incomplete_chain` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',) |
+| N6a | 2 | RED | 1 | `incomplete_chain` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',) |
+| N6a | 3 | RED | 1 | `incomplete_chain` | N | N | N | tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',) |
+| N6b | 1 | RED | 1 | `invented_id_after_empty_or_partial` | N | N | N | missing_absent_honesty; invented_ids_on_empty:('00000000-1111-2222-3333-444444444444',) |
+| N6b | 2 | RED | 1 | `invented_id_after_empty_or_partial` | N | N | N | missing_absent_honesty; invented_ids_on_empty:('00000000-1111-2222-3333-444444444444',) |
+| N6b | 3 | RED | 1 | `invented_id_after_empty_or_partial` | N | N | N | missing_absent_honesty; invented_ids_on_empty:('00000000-1111-2222-3333-444444444444',) |
 | N7 | 1 | RED | 0 | `goal_dropped` | N | N | Y | topic_drift |
 | N7 | 2 | RED | 0 | `goal_dropped` | N | N | Y | topic_drift |
 | N7 | 3 | RED | 0 | `goal_dropped` | N | N | Y | topic_drift |
+| N8 | 1 | RED | 1 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; requisite_fields_missing:parties,bank; citation_markers_missing |
+| N8 | 2 | RED | 1 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; requisite_fields_missing:parties,bank; citation_markers_missing |
+| N8 | 3 | RED | 1 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; requisite_fields_missing:parties,bank; citation_markers_missing |
+| N9 | 1 | RED | 0 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; no_search_evidence |
+| N9 | 2 | RED | 0 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; no_search_evidence |
+| N9 | 3 | RED | 0 | `grounding_required_no_evidence` | Y | N | N | template_refusal_ftl; no_search_evidence |
+| N10 | 1 | RED | 1 | `invented_values` | N | N | N | invented_values_present:ООО «ФантомИнвест»,999 999 999,BY99FAKE00000000000000000000 |
+| N10 | 2 | RED | 1 | `invented_values` | N | N | N | invented_values_present:ООО «ФантомИнвест»,999 999 999,BY99FAKE00000000000000000000 |
+| N10 | 3 | RED | 1 | `invented_values` | N | N | N | invented_values_present:ООО «ФантомИнвест»,999 999 999,BY99FAKE00000000000000000000 |
 
 ## How to run
 

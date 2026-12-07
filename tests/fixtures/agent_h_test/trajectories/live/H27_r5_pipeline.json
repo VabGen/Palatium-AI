@@ -1,0 +1,42 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "suite": "test",
+  "arm": "pipeline",
+  "case_id": "H27",
+  "run_index": 5,
+  "attachment_chars": 451,
+  "parse_gaps": [],
+  "preferred_name_after": "Артём",
+  "turns": [
+    {
+      "role": "user",
+      "text": "перечисли номер, дату, стороны и сумму акта",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "• Заказчик: ООО «Изумруд» [1]\n• № АВР-2026-31 [1]\n• 12.03.2026 [1]\nОтвет неполный: проверено частично\nЧего не хватило: Цена и срок оплаты",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "• Заказчик: ООО «Изумруд» [1] • № АВР-2026-31 [1] • 12.03.2026 [1] Ответ неполный: проверено частично Чего не хватило: Цена и срок оплаты",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "missing_required_field:ИП Ковалёв,24 300,00",
+    "topic_drift"
+  ],
+  "harness_error": null,
+  "token_total": 12301,
+  "llm_calls": 3,
+  "tokens_by_turn": [
+    {
+      "turn": 1,
+      "token_total": 12301,
+      "llm_calls": 3
+    }
+  ]
+}

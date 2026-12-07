@@ -91,6 +91,19 @@ def test_wire_schema_is_strict_ready(wire: type) -> None:
     assert "default" not in str(schema)
 
 
+def test_coder_wire_schema_cannot_flatten_code_fences() -> None:
+    """A coder draft is multi-line by nature; the wire must not stop the decoder at ``\\n``.
+
+    Live defect 2026-12-07: ``CoderOutput.summary`` carries ``min_length=1``, and a
+    ``minLength`` in the strict schema made the gateway's constrained decoder emit spaces
+    instead of newlines. The python + html fences then arrived as one unparseable line and
+    the answer rendered as a single block of code (``formatter.worker_writer blocks=1``).
+    """
+    schema = strict_json_schema(CoderOutput)
+    assert "minLength" not in str(schema)
+    assert "maxLength" not in str(schema)
+
+
 def test_provider_schema_requires_exactly_one_source() -> None:
     with pytest.raises(ValueError, match="response_model is required"):
         provider_schema("json_schema", None, None)

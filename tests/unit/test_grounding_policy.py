@@ -38,15 +38,30 @@ def test_empty_required_clarifies() -> None:
     assert d.reason == "grounding_required_empty"
 
 
-def test_knowledge_empty_is_honest_clarify_not_degrade() -> None:
-    """Knowledge ask with zero hits must not degrade into LLM small-talk."""
-    d = GroundingPolicy.decide_empty_retrieval(
+def test_knowledge_empty_follows_the_grounding_mode() -> None:
+    """``task_kind`` must not override the grounding axis on its own.
+
+    Decision (P4 gate review): an ``optional`` knowledge ask with zero hits degrades to
+    the model's own knowledge and is marked ``grounding_degraded`` downstream — it is
+    not small-talk. Only ``required`` may force a clarification (I2). The earlier
+    unconditional ``knowledge_request -> clarify`` branch made the optional axis
+    meaningless and contradicted ``test_optional_empty_degrades_to_llm``.
+    """
+    optional = GroundingPolicy.decide_empty_retrieval(
         enabled=True,
         grounding="optional",
         task_kind="knowledge_request",
     )
-    assert d.action == "clarify"
-    assert d.reason == "grounding_knowledge_empty"
+    assert optional.action == "degrade_reason"
+    assert optional.reason == "grounding_optional_empty"
+
+    required = GroundingPolicy.decide_empty_retrieval(
+        enabled=True,
+        grounding="required",
+        task_kind="knowledge_request",
+    )
+    assert required.action == "clarify"
+    assert required.reason == "grounding_required_empty"
 
 
 def test_required_blocks_prior_skip_when_adaptive_on() -> None:

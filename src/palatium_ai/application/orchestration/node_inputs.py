@@ -21,6 +21,7 @@ from palatium_ai.domain.agents.researcher import (
 from palatium_ai.domain.agents.supervisor import SupervisorInput
 from palatium_ai.domain.content import ProvenanceState
 from palatium_ai.domain.policies.uncertainty import UncertaintyPolicy
+from palatium_ai.domain.types.axes import AnswerSource
 
 if TYPE_CHECKING:
     from palatium_ai.application.orchestration.snapshot import OrchestrationSnapshot
@@ -42,6 +43,18 @@ def build_supervisor_input(snapshot: OrchestrationSnapshot) -> SupervisorInput:
     )
 
 
+def _packet_world(source: AnswerSource) -> AnswerSource:
+    """The world a *packet* may claim: a bound one, or ``none`` for the default suggestion.
+
+    ``AnswerSourcePolicy`` resolves ``knowledge_corpus`` only as a medium-confidence
+    fallback (``default_knowledge`` / ``attributive_document_probe_no_edms``); every
+    explicit world is HIGH. Passing the fallback through as a world made
+    ``MCPCapabilityResolver`` drop EDMS from the candidate pool and bound
+    ``platform.search_knowledge`` for plain document asks (P7 step 3 acceptance run).
+    """
+    return "none" if source == "knowledge_corpus" else source
+
+
 def build_context_weaver_input(
     snapshot: OrchestrationSnapshot,
     state: AgentGraphState,
@@ -58,7 +71,11 @@ def build_context_weaver_input(
         candidate_capabilities=snapshot.candidate_capabilities,
         response_shape=snapshot.response_shape,
         file_reference=snapshot.file_reference,
-        answer_source=snapshot.answer_source,
+        # ADR-0032: only a *bound* world travels with the packet. ``knowledge_corpus`` is
+        # the default suggestion (every explicit world has HIGH confidence; this one has
+        # 0.5), and sending it as a world removed EDMS tools from the candidate pool —
+        # live S1/S3/S4/S8/S9/S33/S34 then bound ``platform.search_knowledge`` and died.
+        answer_source=_packet_world(snapshot.answer_source),
         attachment_scope=snapshot.attachment_scope,
         grounding=selectors.resolved_grounding(state),
         grounding_reason=selectors.resolved_grounding_reason(state),
@@ -126,6 +143,8 @@ def build_researcher_input(
         transformation=selectors.resolved_transformation(state),
         refers_to_prior=selectors.resolved_refers_to_prior(state),
         raw_user_text=str(state.get("user_text") or "").strip(),
+        response_locale=selectors.resolved_response_locale(state),
+        answer_source=selectors.resolved_answer_source(state),
     )
 
 
@@ -220,13 +239,18 @@ def build_formatter_input(
     # live defect — expand one banner line into a page of disclaimer prose the user then
     # reads as our refusal. The document boundary renders the catalog notice instead, so
     # nothing about provenance enters the model's input channel.
-    provenance: ProvenanceState = (
-        "unverified"
-        if execution is not None
-        and getattr(execution, "grounding_degraded", False)
-        and not getattr(execution, "cannot_answer_without_source", False)
-        and not policy_refusal
-        else "verified"
+    #
+    # A label is a measurement, not an absence of errors: ``not_applicable`` keeps the
+    # banner off greeting / identity / social / refusal turns, ``unverified`` is reserved
+    # for a *claimed* answer the measurement could not back.
+    from palatium_ai.domain.policies.provenance import ProvenancePolicy
+
+    provenance: ProvenanceState = ProvenancePolicy.stamp(
+        task_kind=str(snapshot.task_kind),
+        grounding=selectors.resolved_grounding(state),
+        worker_result=selectors.resolved_worker_result(state),
+        grounding_degraded=bool(execution is not None and getattr(execution, "grounding_degraded", False)),
+        policy_refusal=policy_refusal,
     )
 
     packet = snapshot.context_packet(
@@ -262,6 +286,7 @@ def build_formatter_input(
         worker_summary=worker_summary,
         worker_result=measured,
         worker_missing=measured.missing if measured is not None else (),
+        worker_missing_scope=measured.missing_scope if measured is not None else "coverage",
         critic_summary=snapshot.critic_summary,
         requires_review=intent_review or critic_requires_review,
         requires_user_choice=selectors.requires_user_choice(state),

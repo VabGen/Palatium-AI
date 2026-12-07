@@ -48,6 +48,8 @@ def _orm(*, attachment_id: UUID, thread_id: str, filename: str) -> AttachmentORM
         size_bytes=1024,
         blob_key=f"attachments/{attachment_id}",
         mode="attach",
+        origin="uploaded",
+        source_task_id=None,
         status="ready",
         page_count=1,
         derived_text_key=None,

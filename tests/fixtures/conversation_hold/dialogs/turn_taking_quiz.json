@@ -1,0 +1,68 @@
+{
+  "case_id": "ch_turn_taking_quiz",
+  "hold_class": "turn_taking",
+  "note": "Shared letter-quiz: writer must see prior letters/rules, not one open-thread fact.",
+  "turns": [
+    {
+      "role": "user",
+      "content": "давай квиз: я называю букву, ты — слово на неё"
+    },
+    {
+      "role": "assistant",
+      "content": "Договорились. Назови первую букву."
+    },
+    {
+      "role": "user",
+      "content": "М"
+    },
+    {
+      "role": "assistant",
+      "content": "Мост."
+    },
+    {
+      "role": "user",
+      "content": "К"
+    },
+    {
+      "role": "assistant",
+      "content": "Клен."
+    },
+    {
+      "role": "user",
+      "content": "С"
+    },
+    {
+      "role": "assistant",
+      "content": "Свеча."
+    },
+    {
+      "role": "user",
+      "content": "дальше на П"
+    }
+  ],
+  "check_turn_index": 8,
+  "writer": {
+    "task_kind": "social_conversation",
+    "refers_to_prior": true,
+    "user_text": "дальше на П"
+  },
+  "expected": {
+    "min_assistant_messages": 2,
+    "must_retain": [
+      "Мост.",
+      "Клен.",
+      "Свеча."
+    ],
+    "must_absent": []
+  },
+  "ideal": {
+    "min_assistant_messages": 3,
+    "must_retain": [
+      "Мост.",
+      "Клен.",
+      "Свеча.",
+      "Назови первую букву"
+    ],
+    "must_absent": []
+  }
+}

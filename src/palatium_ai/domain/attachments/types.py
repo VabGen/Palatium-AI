@@ -10,6 +10,14 @@ from typing import Literal
 # index  — durable write into knowledge, irreversible, HITL-gated (020, 070).
 AttachmentMode = Literal["attach", "index"]
 
+# Who produced the bytes. Closed registry (ADR-0040): widening it is a contract
+# change, not a config switch.
+#   uploaded  — the client sent them; the intake pipeline scans and parses them.
+#   generated — the server rendered them from an answer (PDF/DOCX export). The
+#               renderer output is trusted; only shape is validated, no scan/parse.
+#   sandbox   — a code-sandbox run produced them (reserved; no producer yet).
+AttachmentOrigin = Literal["uploaded", "generated", "sandbox"]
+
 AttachmentStatus = Literal[
     "pending",  # row created, presigned URL issued, nothing uploaded yet
     "uploaded",  # client confirmed the PUT and the object exists
@@ -55,6 +63,7 @@ AttachmentExtractStatus = Literal["text_ok", "ocr_ok", "vision_ok", "empty"]
 __all__ = [
     "AttachmentExtractStatus",
     "AttachmentMode",
+    "AttachmentOrigin",
     "AttachmentRejectionReason",
     "AttachmentStatus",
 ]

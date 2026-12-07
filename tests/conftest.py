@@ -1059,13 +1059,20 @@ async def run_context_weaver(task_input: object, mcp_registry: object | None = N
 def make_dual_agent_stack(
     intent_response: str,
     contextualizer_response: str,
+    extra_responses: list[str] | None = None,
 ) -> tuple[object, object, object, SequentialFakeLLMPort]:
-    """Shared harness for Intent → Contextualizer graph order (P0.1)."""
+    """Shared harness for Intent → Contextualizer graph order (P0.1).
+
+    ``extra_responses`` are worker turns on the *same* harness: Researcher/analyst
+    nodes receive ``harness=...`` and therefore call this sequential fake, not the
+    per-agent ``FakeLLMPort``. A test that lets a follow-up reach the Researcher must
+    append its synthesis envelope here or the queue runs dry mid-turn.
+    """
     from palatium_ai.application.agents.context_enricher import CONTEXTUALIZER_CONFIG, ContextualizerAgent
     from palatium_ai.application.agents.harness import Harness
     from palatium_ai.application.agents.intent_classifier import INTENT_CLASSIFIER_CONFIG, IntentClassifierAgent
 
-    llm = SequentialFakeLLMPort([intent_response, contextualizer_response])
+    llm = SequentialFakeLLMPort([intent_response, contextualizer_response, *(extra_responses or [])])
     harness = Harness(llm=llm)
     return (
         harness,

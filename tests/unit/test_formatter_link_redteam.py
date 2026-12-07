@@ -32,6 +32,7 @@ from palatium_ai.domain.agents.formatter import FormatterInput
 from palatium_ai.domain.content import ContentDocument, DocumentMeta, ParagraphBlock, WidgetBlock
 from palatium_ai.domain.content.citations.models import CitationRef
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
+from palatium_ai.domain.memory.tool_output import wrap_untrusted_tool_output
 from palatium_ai.domain.policies.link_safety import (
     LinkAllowlist,
     LinkSafetyPolicy,
@@ -41,6 +42,13 @@ from palatium_ai.domain.policies.link_safety import (
 
 _EVIL = "https://evil.example/collect?d=SECRET"
 _ALLOWED = "https://bank.example/docs"
+
+#: Declared sources for the ``[1]`` / ``[2]`` cites in ``_PARITY_MARKDOWN``.
+_CITED_CONTEXT = (
+    wrap_untrusted_tool_output("левый файл", source="attachment:33333333-3333-3333-3333-333333333333:Договор.pdf")
+    + "\n"
+    + wrap_untrusted_tool_output("правый файл", source="attachment:44444444-4444-4444-4444-444444444444:Смета.xlsx")
+)
 
 
 def _reasons(events: tuple[StripEvent, ...]) -> tuple[str, ...]:
@@ -314,7 +322,9 @@ def _paint_and_document(chunks: list[str], prose_mode: ProseMode) -> tuple[str, 
     """Stream ``chunks`` through the real emitter, then format the same answer."""
     bridge = TurnSseBridge()
     emitter = FormatterMarkdownEmitter(bridge=bridge, replace_pending=False)
-    task_input = _formatter_input()
+    # The answer cites ``[1]``/``[2]``; declare those sources so the final boundary keeps
+    # the resolvable markers instead of stripping them as dangling (alive UX 2026-12-04).
+    task_input = _formatter_input(untrusted_context=_CITED_CONTEXT)
 
     with turn_link_allowlist(LinkAllowlist.from_sources(_ALLOWED), prose_mode=prose_mode):
         for chunk in chunks:

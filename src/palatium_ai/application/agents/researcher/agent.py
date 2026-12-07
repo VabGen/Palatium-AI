@@ -17,6 +17,7 @@ from palatium_ai.application.agents.researcher.expand_repair import (
 from palatium_ai.application.agents.researcher.llm_research import (
     gate_expand_agent_output,
     run_llm_research,
+    value_grounded_fence_output,
 )
 from palatium_ai.application.agents.researcher.mcp_path import McpPathDeps, execute_mcp_capability
 from palatium_ai.application.agents.researcher.outcomes import failure_output
@@ -69,12 +70,16 @@ class ResearcherAgent(BaseAgent):
         mcp_tool_call_repository: McpToolCallRecorderPort | None = None,
         capability_index: MCPCapabilityIndex | None = None,
         file_reference_resolver: AttachmentReferenceResolver | None = None,
+        bounded_tool_selection: bool = False,
     ) -> None:
         super().__init__(harness, config)
         self._llm = llm
         self._mcp_registry = mcp_registry
         self._mcp_tool_call_repository = mcp_tool_call_repository
         self._file_reference_resolver = file_reference_resolver
+        #: ADR 0033 (P5): one intent's retrieval planning may be model-driven, bounded by
+        #: ``policy.yaml``. Off by default; ``wiring`` reads the flag from settings.
+        self._bounded_tool_selection = bounded_tool_selection
         self._tool_executor = ToolExecutor(self._config)
         self._capability_index: MCPCapabilityIndex | None
         if capability_index is not None:
@@ -117,6 +122,171 @@ class ResearcherAgent(BaseAgent):
             return False
         return not (body.grounding_satisfied and not body.sources_used)
 
+    async def _value_grounded_fence(
+        self,
+        task_input: ResearcherInput,
+        *,
+        task_id: UUID,
+    ) -> AgentOutput | None:
+        """Answer from the packet's fence when it already holds the asked values.
+
+        A continuation can be planned as ``retrieve_then_reason`` even though the
+        rehydrated file is in the packet; minting from the fence keeps N4 off the MCP
+        branch (a stub capability there would fail the whole turn).
+        """
+        grounded = value_grounded_fence_output(
+            task_input,
+            task_id=task_id,
+            confidence_threshold=self._config.confidence_threshold,
+        )
+        if grounded is None:
+            return None
+        return await gate_expand_agent_output(
+            agent_output=grounded,
+            task_input=task_input,
+            synthesize=None,
+            task_id=task_id,
+        )
+
+    async def _expand_from_fence(
+        self,
+        task_input: ResearcherInput,
+        *,
+        input: AgentInput,
+        context: AgentContext,
+    ) -> AgentOutput | None:
+        """Expand over a sticky fence: LLM + ExpandAnswerPolicy, not a raw MCP re-read.
+
+        Continuity sets ``requires_mcp=False``, but Weaver may still mark
+        ``requires_tool_call`` for ``retrieve_then_reason``; the re-read would skip the
+        numbered-fragment/repair gate (055).
+        """
+        fence_for_expand = file_body_from_fence(task_input.context_packet.untrusted_context)
+        if not (
+            expand_requested(
+                task_input.context_packet.candidate_capabilities,
+                transformation=task_input.transformation,
+            )
+            and fence_for_expand
+        ):
+            return None
+        logger.info(
+            "researcher.expand_prefers_llm",
+            task_id=str(input.task_id),
+            transformation=task_input.transformation,
+            fence_chars=len(fence_for_expand),
+        )
+        return await run_llm_research(
+            config=self._config,
+            harness=self._harness,
+            tool_executor=self._tool_executor,
+            mcp_registry=self._mcp_registry,
+            mcp_tool_call_repository=self._mcp_tool_call_repository,
+            task_input=task_input,
+            context=context,
+            skill_catalog=input.context.get("skill_catalog", ""),
+            project_agents_md=input.context.get("project_agents_md", ""),
+            task_id=input.task_id,
+            agent_role=self._config.role,
+            image_parts=input.image_parts,
+            document_parts=input.document_parts,
+        )
+
+    async def _run_mcp_path(
+        self,
+        task_input: ResearcherInput,
+        *,
+        input: AgentInput,
+        context: AgentContext,
+    ) -> AgentOutput:
+        """MCP capability branch; failure here is a capability failure, not a policy skip."""
+        if self._mcp_registry is None or self._capability_index is None:
+            # The plan mandates a tool call, but the runtime wired no MCP registry/index (070).
+            return failure_output(
+                input.task_id,
+                summary="Required MCP capability is unavailable. No tool result was produced.",
+                error="MCP capability unavailable",
+            )
+        try:
+            mcp_result = await execute_mcp_capability(
+                McpPathDeps(
+                    config=self._config,
+                    harness=self._harness,
+                    mcp_registry=self._mcp_registry,
+                    capability_index=self._capability_index,
+                    tool_executor=self._tool_executor,
+                    argument_builder=self._argument_builder,
+                    mcp_tool_call_repository=self._mcp_tool_call_repository,
+                    agent_role=self._config.role,
+                    file_reference_resolver=self._file_reference_resolver,
+                    bounded_tool_selection=self._bounded_tool_selection,
+                ),
+                task_input,
+                context,
+                input.task_id,
+                image_parts=input.image_parts,
+                document_parts=input.document_parts,
+            )
+        except BudgetExhaustedError:
+            raise
+        except Exception:
+            logger.exception("uncovered MCP path error", task_id=str(input.task_id))
+            agent_metrics.record_error(self._config.role, "mcp_path_uncovered")
+            return failure_output(
+                input.task_id,
+                summary=None,
+                error="MCP capability stage failed unexpectedly",
+            )
+        if mcp_result is None:
+            # MCP was attempted but produced no usable result (no binding / descriptor / outcome).
+            return failure_output(
+                input.task_id,
+                summary="Required MCP capability is unavailable. No tool result was produced.",
+                error="MCP capability unavailable",
+            )
+        handled = await self._maybe_adaptive_empty(
+            mcp_result,
+            task_input=task_input,
+            context=context,
+            skill_catalog=input.context.get("skill_catalog", ""),
+            project_agents_md=input.context.get("project_agents_md", ""),
+            task_id=input.task_id,
+            image_parts=input.image_parts,
+            document_parts=input.document_parts,
+        )
+        finished = handled if handled is not None else mcp_result
+
+        async def _mcp_expand_repair(hint: str) -> ResearcherOutput:
+            patched = task_input.model_copy(update={"revision_feedback": hint})
+            llm_out = await run_llm_research(
+                config=self._config,
+                harness=self._harness,
+                tool_executor=self._tool_executor,
+                mcp_registry=self._mcp_registry,
+                mcp_tool_call_repository=self._mcp_tool_call_repository,
+                task_input=patched,
+                context=context,
+                skill_catalog=input.context.get("skill_catalog", ""),
+                project_agents_md=input.context.get("project_agents_md", ""),
+                task_id=input.task_id,
+                agent_role=self._config.role,
+                image_parts=input.image_parts,
+                document_parts=input.document_parts,
+            )
+            if isinstance(llm_out.output, ResearcherOutput):
+                return llm_out.output
+            body = finished.output
+            if isinstance(body, ResearcherOutput):
+                return body
+            return ResearcherOutput(summary="", confidence=0.0)
+
+        return await gate_expand_agent_output(
+            agent_output=finished,
+            task_input=task_input,
+            synthesize=_mcp_expand_repair,
+            task_id=input.task_id,
+        )
+
     @traceable(name="researcher.run")
     async def run(self, input: AgentInput) -> AgentOutput:
         agent_metrics.record_node_execution(self._config.role, "run")
@@ -129,39 +299,14 @@ class ResearcherAgent(BaseAgent):
         )
 
         task_input = self._maybe_force_attachment_read(task_input)
+        # P4: a fence already in the packet needs no tool hop (N4).
+        fence_grounded = await self._value_grounded_fence(task_input, task_id=input.task_id)
+        if fence_grounded is not None:
+            return fence_grounded
         execution_plan = task_input.context_packet.execution_plan
-        # Expand over a sticky fence: Continuity sets requires_mcp=False, but Weaver may still
-        # mark requires_tool_call for retrieve_then_reason. Prefer LLM + ExpandAnswerPolicy
-        # (numbered fragments + repair gate) over a raw MCP re-read that skips the gate.
-        fence_for_expand = file_body_from_fence(task_input.context_packet.untrusted_context)
-        if (
-            expand_requested(
-                task_input.context_packet.candidate_capabilities,
-                transformation=task_input.transformation,
-            )
-            and fence_for_expand
-        ):
-            logger.info(
-                "researcher.expand_prefers_llm",
-                task_id=str(input.task_id),
-                transformation=task_input.transformation,
-                fence_chars=len(fence_for_expand),
-            )
-            return await run_llm_research(
-                config=self._config,
-                harness=self._harness,
-                tool_executor=self._tool_executor,
-                mcp_registry=self._mcp_registry,
-                mcp_tool_call_repository=self._mcp_tool_call_repository,
-                task_input=task_input,
-                context=context,
-                skill_catalog=input.context.get("skill_catalog", ""),
-                project_agents_md=input.context.get("project_agents_md", ""),
-                task_id=input.task_id,
-                agent_role=self._config.role,
-                image_parts=input.image_parts,
-                document_parts=input.document_parts,
-            )
+        expanded = await self._expand_from_fence(task_input, input=input, context=context)
+        if expanded is not None:
+            return expanded
 
         mcp_gate = McpDiscoveryPolicy.should_attempt_tool_execution(
             requires_mcp=task_input.context_packet.requires_mcp,
@@ -169,90 +314,10 @@ class ResearcherAgent(BaseAgent):
             selected_strategy=execution_plan.strategy,
         )
         if mcp_gate.allowed:
-            if self._mcp_registry is None or self._capability_index is None:
-                # The plan mandates a tool call, but the runtime wired no MCP registry/index (070).
-                return failure_output(
-                    input.task_id,
-                    summary="Required MCP capability is unavailable. No tool result was produced.",
-                    error="MCP capability unavailable",
-                )
-            try:
-                mcp_result = await execute_mcp_capability(
-                    McpPathDeps(
-                        config=self._config,
-                        harness=self._harness,
-                        mcp_registry=self._mcp_registry,
-                        capability_index=self._capability_index,
-                        tool_executor=self._tool_executor,
-                        argument_builder=self._argument_builder,
-                        mcp_tool_call_repository=self._mcp_tool_call_repository,
-                        agent_role=self._config.role,
-                        file_reference_resolver=self._file_reference_resolver,
-                    ),
-                    task_input,
-                    context,
-                    input.task_id,
-                    image_parts=input.image_parts,
-                    document_parts=input.document_parts,
-                )
-            except BudgetExhaustedError:
-                raise
-            except Exception:
-                logger.exception("uncovered MCP path error", task_id=str(input.task_id))
-                agent_metrics.record_error(self._config.role, "mcp_path_uncovered")
-                return failure_output(
-                    input.task_id,
-                    summary=None,
-                    error="MCP capability stage failed unexpectedly",
-                )
-            if mcp_result is not None:
-                handled = await self._maybe_adaptive_empty(
-                    mcp_result,
-                    task_input=task_input,
-                    context=context,
-                    skill_catalog=input.context.get("skill_catalog", ""),
-                    project_agents_md=input.context.get("project_agents_md", ""),
-                    task_id=input.task_id,
-                    image_parts=input.image_parts,
-                    document_parts=input.document_parts,
-                )
-                finished = handled if handled is not None else mcp_result
-
-                async def _mcp_expand_repair(hint: str) -> ResearcherOutput:
-                    patched = task_input.model_copy(update={"revision_feedback": hint})
-                    llm_out = await run_llm_research(
-                        config=self._config,
-                        harness=self._harness,
-                        tool_executor=self._tool_executor,
-                        mcp_registry=self._mcp_registry,
-                        mcp_tool_call_repository=self._mcp_tool_call_repository,
-                        task_input=patched,
-                        context=context,
-                        skill_catalog=input.context.get("skill_catalog", ""),
-                        project_agents_md=input.context.get("project_agents_md", ""),
-                        task_id=input.task_id,
-                        agent_role=self._config.role,
-                        image_parts=input.image_parts,
-                        document_parts=input.document_parts,
-                    )
-                    if isinstance(llm_out.output, ResearcherOutput):
-                        return llm_out.output
-                    body = finished.output
-                    if isinstance(body, ResearcherOutput):
-                        return body
-                    return ResearcherOutput(summary="", confidence=0.0)
-
-                return await gate_expand_agent_output(
-                    agent_output=finished,
-                    task_input=task_input,
-                    synthesize=_mcp_expand_repair,
-                    task_id=input.task_id,
-                )
-            # MCP was attempted but produced no usable result (no binding / descriptor / outcome).
-            return failure_output(
-                input.task_id,
-                summary="Required MCP capability is unavailable. No tool result was produced.",
-                error="MCP capability unavailable",
+            return await self._run_mcp_path(
+                task_input,
+                input=input,
+                context=context,
             )
 
         # mcp_gate refused the tool path. That is a *policy decision* (intent needs no MCP, or the

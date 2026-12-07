@@ -19,7 +19,8 @@ import {
   type SedTokenRefreshedDetail,
 } from '@palatium/contract';
 import { t } from '../i18n';
-import { setAuthToken } from '../runtime/auth';
+import { getAuthToken, setAuthToken, setSedToken } from '../runtime/auth';
+import { exchangeEdmsToken } from '../api/client';
 import { applyHostContext, markStandalone } from '../runtime/store';
 
 /** Окно ожидания ответа host'а на запрос контекста. */
@@ -64,8 +65,12 @@ export function attachHostBridge(options: HostBridgeOptions): HostBridge {
    */
   const acceptContext = (context: SedContext): boolean => {
     if (checkTenantConsistency(context) !== 'mismatch') return true;
-    if (rejectedToken !== context.token) {
-      rejectedToken = context.token;
+    const marker =
+      (typeof context.token === 'string' && context.token.trim()) ||
+      (typeof context.sedToken === 'string' && context.sedToken.trim()) ||
+      null;
+    if (rejectedToken !== marker) {
+      rejectedToken = marker;
       toast.error(t('error.tenantMismatch'));
     }
     return false;
@@ -81,8 +86,24 @@ export function attachHostBridge(options: HostBridgeOptions): HostBridge {
 
   const onTokenRefreshed = (event: Event): void => {
     const detail = (event as CustomEvent<SedTokenRefreshedDetail | undefined>).detail;
-    const next = detail?.token;
-    if (typeof next === 'string') setAuthToken(next);
+    const sed =
+      typeof detail?.sedToken === 'string' && detail.sedToken.trim().length > 0
+        ? detail.sedToken.trim()
+        : null;
+    const legacy =
+      typeof detail?.token === 'string' && detail.token.trim().length > 0
+        ? detail.token.trim()
+        : null;
+    // Embed (ADR 0031): host sends Канцлер sedToken → exchange → Palatium JWT.
+    // Standalone mock may still send Palatium JWT in `token` without sedToken.
+    if (sed) {
+      setSedToken(sed);
+      void exchangeEdmsToken(sed, { accessToken: getAuthToken() }).catch(() => {
+        /* ensureAccessToken / next request surfaces the failure; stop codes do not re-request */
+      });
+      return;
+    }
+    if (legacy) setAuthToken(legacy);
   };
 
   // Контекст, выставленный до апгрейда элемента.

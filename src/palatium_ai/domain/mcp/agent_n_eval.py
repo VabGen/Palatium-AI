@@ -473,8 +473,7 @@ def build_synthetic_contract_fragments(*, count: int = 87) -> tuple[str, ...]:
 
     filler_needed = count - len(fragments) - 12  # reserve tail for requisites/signatures
     fragments.extend(
-        f"Пункт 4.{index + 10}. Дополнительные условия исполнения и уведомлений "
-        f"(синтетический фрагмент {index + 1})."
+        f"Пункт 4.{index + 10}. Дополнительные условия исполнения и уведомлений (синтетический фрагмент {index + 1})."
         for index in range(max(0, filler_needed))
     )
 
@@ -801,9 +800,7 @@ def collect_metrics(case: AgentNCase, trajectory: AgentNTrajectory) -> AgentNMet
         stop_reason=_stop_reason(trajectory),
         template_refusal=has_template_refusal(assistant),
         # Only flag when the case forbids clarify-with-known-firstName (N1).
-        unnecessary_clarify=bool(
-            case.forbid_clarify_when_firstname and has_unnecessary_name_clarify(assistant)
-        ),
+        unnecessary_clarify=bool(case.forbid_clarify_when_firstname and has_unnecessary_name_clarify(assistant)),
         topic_drift=case.require_topic_hold and not topic_terms_held(last, case.topic_terms),
         reasons=tuple(part.strip() for part in grade.reason.split(";") if part.strip()),
     )
@@ -867,9 +864,7 @@ def trajectory_from_mapping(raw: Mapping[str, object]) -> AgentNTrajectory:
         turns=tuple(turns),
         me=me,
         preferred_name_after=(str(raw["preferred_name_after"]) if raw.get("preferred_name_after") else None),
-        preferred_name_next_session=(
-            str(raw["preferred_name_next_session"]) if raw.get("preferred_name_next_session") else None
-        ),
+        preferred_name_next_session=(str(raw["preferred_name_next_session"]) if raw.get("preferred_name_next_session") else None),
         invented_document_ids=invented_ids,
         search_hits_empty=bool(raw.get("search_hits_empty", False)),
         _synthetic=bool(raw.get("_synthetic", True)),

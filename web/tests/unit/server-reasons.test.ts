@@ -15,6 +15,19 @@ describe('server reason copy (F27)', () => {
     expect(serverReasonCopy('empty_turn_text')).toBe('Message cannot be empty.');
   });
 
+  it('translates the long-ask reason in both catalogs', () => {
+    // 2026-12-07: a 5k paste arrived as prose and the turn died inside the graph; the
+    // server now refuses it as a carrier problem and the bubble must say how to fix it.
+    setI18nLocale('ru-RU');
+    expect(serverReasonCopy('long_ask_needs_attachment')).toBe(
+      'Текст слишком длинный для сообщения — приложите его файлом.'
+    );
+    setI18nLocale('en-US');
+    expect(serverReasonCopy('long_ask_needs_attachment')).toBe(
+      'This text is too long for a message — attach it as a file.'
+    );
+  });
+
   it('never speaks a code outside the set', () => {
     // A server reason we do not know is not ours to speak: the caller falls back to its
     // own line instead of printing the machine token at a person (F25 rule).

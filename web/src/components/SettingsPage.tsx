@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import toast from 'react-hot-toast';
-import { IconChevronDown, IconLoader, IconPlus, IconSearch, IconTrash } from '../icons/kimiStroke';
+import { IconLoader, IconPlus, IconSearch, IconTrash } from '../icons/kimiStroke';
 import {
   SettingsGlyph,
   SettingsChromeGlyph,
@@ -10,8 +10,10 @@ import {
 import { requestMemoryClear } from '../api/client';
 import { getI18nLocale, resolveLanguage, t } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
+import { getSessionIdentity, subscribeSessionIdentity } from '../runtime/sessionIdentity';
 import { setLangOverride } from '../runtime/store';
 import { KimiMenu } from './ui/KimiDropdown';
+import { ThemePreview } from './ui/ThemePreview';
 import { KimiDialog } from './KimiDialog';
 import {
   applyTheme,
@@ -24,9 +26,6 @@ import {
   type ThemePreference,
   type VoiceId,
 } from '../lib/settingsPrefs';
-import themePreviewLight from '../assets/theme/theme-preview-light.png';
-import themePreviewSystem from '../assets/theme/theme-preview-system.png';
-import themePreviewDark from '../assets/theme/theme-preview-dark.png';
 import type { SettingsSectionId } from '../lib/shellView';
 import type { HITLCardView } from '../types/contentDocument';
 
@@ -61,24 +60,42 @@ export const SETTINGS_SECTIONS: readonly SettingsNavItem[] = [
   { id: 'prompts', label: 'settings.nav.prompts', glyph: 'prompts', group: 2 },
 ];
 
-const OCCUPATIONS = [
-  'Product',
-  'Engineering',
-  'Design',
-  'Marketing',
-  'Sales',
-  'Finance',
-  'Operations',
-  'Legal',
-  'Education',
-  'Other',
-] as const;
+const CHAT_INSTRUCTIONS_LIMIT = 1500;
+
+/**
+ * kimi mobile settings = list → detail drill-down, never a scrolling tab strip.
+ * Matches the ≤760px stylesheet step (the layer is `position: fixed; inset: 0`,
+ * so viewport width *is* the layer width).
+ */
+const SETTINGS_DRILLDOWN_QUERY = '(max-width: 760px)';
+
+function useSettingsDrilldown(): boolean {
+  const [drilldown, setDrilldown] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(SETTINGS_DRILLDOWN_QUERY).matches
+      : false
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(SETTINGS_DRILLDOWN_QUERY);
+    const onChange = (event: MediaQueryListEvent) => setDrilldown(event.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+  return drilldown;
+}
 
 type SettingsPageProps = {
   section: SettingsSectionId;
+  /** `#/settings` with no tail — the narrow drill-down list instead of a section. */
+  index: boolean;
   onSection: (section: SettingsSectionId) => void;
+  /** Leave the drilled-in section for the settings list (narrow only). */
+  onIndex: () => void;
   onBack: () => void;
   userName: string | null;
+  /** SED avatar object URL after exchange; omit → letter initials. */
+  userAvatarUrl?: string | null;
   /** Current chat thread — required for HITL Clear Memories (session ownership). */
   threadId?: string | null;
   userId?: string | null;
@@ -96,9 +113,12 @@ type SettingsPageProps = {
  */
 export function SettingsPage({
   section,
+  index,
   onSection,
+  onIndex,
   onBack,
   userName,
+  userAvatarUrl = null,
   threadId = null,
   userId = null,
   orgId = null,
@@ -126,9 +146,14 @@ export function SettingsPage({
     const letters = parts.slice(0, 2).map(part => part[0]?.toUpperCase() ?? '');
     return letters.join('') || 'P';
   }, [displayName]);
+  const sedProfile = useSyncExternalStore(subscribeSessionIdentity, getSessionIdentity, () => null);
+  const drilldown = useSettingsDrilldown();
+  const showIndex = drilldown && index;
+  const layout = drilldown ? (showIndex ? 'index' : 'detail') : 'split';
+  const activeItem = SETTINGS_SECTIONS.find(item => item.id === section) ?? SETTINGS_SECTIONS[0];
 
   return (
-    <div className="settings-layer">
+    <div className={`settings-layer is-${layout}`}>
       <aside className="settings-nav">
         <button type="button" className="settings-nav__back icon-hover" onClick={onBack}>
           <SettingsChromeGlyph name="chevronLeft" size={18} />
@@ -148,7 +173,10 @@ export function SettingsPage({
                     onClick={() => onSection(item.id)}
                   >
                     <SettingsGlyph name={item.glyph} size={18} />
-                    <span>{t(item.label)}</span>
+                    <span className="settings-nav__label">{t(item.label)}</span>
+                    <span className="settings-nav__chevron" aria-hidden>
+                      <SettingsChromeGlyph name="chevronRight" size={18} />
+                    </span>
                   </button>
                 ))}
               </div>
@@ -158,13 +186,26 @@ export function SettingsPage({
       </aside>
 
       <div className="settings-panel">
+        <div className="settings-panel__bar">
+          <button type="button" className="settings-nav__back icon-hover" onClick={onIndex}>
+            <SettingsChromeGlyph name="chevronLeft" size={18} />
+            <span>{t('settings.back')}</span>
+          </button>
+          <span className="settings-panel__title">{t(activeItem.label)}</span>
+        </div>
         <div className="settings-panel__header" aria-hidden />
-        <div className="settings-panel__body">
+        {/* Remount per section/layout so the reading column starts at the top. */}
+        <div className="settings-panel__body" key={`${layout}-${section}`}>
           <div className={`settings-page${section === 'account' ? ' settings-page--fill' : ''}`}>
             {section === 'account' ? (
               <AccountSection
                 displayName={displayName}
                 initials={initials}
+                avatarUrl={userAvatarUrl}
+                phone={sedProfile?.phone ?? null}
+                email={sedProfile?.email ?? null}
+                department={sedProfile?.department ?? null}
+                post={sedProfile?.post ?? sedProfile?.fullPostName ?? null}
                 onLogOut={() => setNotice('logout')}
                 onDelete={() => setNotice('delete')}
               />
@@ -211,11 +252,21 @@ export function SettingsPage({
 function AccountSection({
   displayName,
   initials,
+  avatarUrl,
+  phone,
+  email,
+  department,
+  post,
   onLogOut,
   onDelete,
 }: {
   displayName: string;
   initials: string;
+  avatarUrl: string | null;
+  phone: string | null;
+  email: string | null;
+  department: string | null;
+  post: string | null;
   onLogOut: () => void;
   onDelete: () => void;
 }) {
@@ -223,9 +274,13 @@ function AccountSection({
     <>
       <div className="settings-profile">
         <label className="settings-profile__avatar">
-          <span className="settings-profile__avatar-initials" aria-hidden>
-            {initials}
-          </span>
+          {avatarUrl ? (
+            <img className="settings-profile__avatar-img" src={avatarUrl} alt="" decoding="async" />
+          ) : (
+            <span className="settings-profile__avatar-initials" aria-hidden>
+              {initials}
+            </span>
+          )}
           <span className="settings-profile__avatar-mask" aria-hidden>
             <SettingsChromeGlyph name="camera" size={24} />
           </span>
@@ -240,6 +295,9 @@ function AccountSection({
             <SettingsChromeGlyph name="edit" size={20} />
           </button>
         </div>
+        {department || post ? (
+          <p className="settings-profile__meta">{[post, department].filter(Boolean).join(' · ')}</p>
+        ) : null}
       </div>
 
       <section className="settings-section">
@@ -253,10 +311,16 @@ function AccountSection({
               <span className="settings-row__label">{t('settings.account.phone')}</span>
             </div>
             <div className="settings-row__control">
-              <span className="settings-row__value">{t('settings.account.notLinked')}</span>
-              <button type="button" className="settings-link">
-                {t('settings.account.add')}
-              </button>
+              {phone ? (
+                <span className="settings-row__value">{phone}</span>
+              ) : (
+                <>
+                  <span className="settings-row__value">{t('settings.account.notLinked')}</span>
+                  <button type="button" className="settings-link">
+                    {t('settings.account.add')}
+                  </button>
+                </>
+              )}
             </div>
           </div>
           <div className="settings-row">
@@ -264,10 +328,16 @@ function AccountSection({
               <span className="settings-row__label">{t('settings.account.email')}</span>
             </div>
             <div className="settings-row__control">
-              <span className="settings-row__value">{t('settings.account.notLinked')}</span>
-              <button type="button" className="settings-link">
-                {t('settings.account.link')}
-              </button>
+              {email ? (
+                <span className="settings-row__value">{email}</span>
+              ) : (
+                <>
+                  <span className="settings-row__value">{t('settings.account.notLinked')}</span>
+                  <button type="button" className="settings-link">
+                    {t('settings.account.link')}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -407,25 +477,21 @@ const THEME_OPTIONS: readonly {
   id: ThemePreference;
   label: MessageKey;
   glyph: SettingsChromeName;
-  preview: string;
 }[] = [
   {
     id: 'light',
     label: 'settings.appearance.light',
     glyph: 'lightMode',
-    preview: themePreviewLight,
   },
   {
     id: 'system',
     label: 'settings.appearance.system',
     glyph: 'followSystem',
-    preview: themePreviewSystem,
   },
   {
     id: 'dark',
     label: 'settings.appearance.dark',
     glyph: 'darkMode',
-    preview: themePreviewDark,
   },
 ];
 
@@ -468,12 +534,7 @@ function AppearanceSection({
               onClick={() => update({ theme: option.id })}
             >
               <span className="settings-theme-card__preview">
-                <img
-                  className="settings-theme-card__preview-img"
-                  src={option.preview}
-                  alt=""
-                  draggable={false}
-                />
+                <ThemePreview scheme={option.id} />
               </span>
               <span className="settings-theme-card__label">
                 <SettingsChromeGlyph name={option.glyph} size={18} />
@@ -742,6 +803,7 @@ function ChatSettingsSection({
   const [occupation, setOccupation] = useState(prefs.occupation);
   const [instructions, setInstructions] = useState(prefs.instructions);
   const [saved, setSaved] = useState(false);
+  const remaining = Math.max(0, CHAT_INSTRUCTIONS_LIMIT - instructions.length);
 
   useEffect(() => {
     if (!saved) return;
@@ -758,26 +820,21 @@ function ChatSettingsSection({
             className="settings-field__control"
             value={name}
             maxLength={40}
+            placeholder={t('settings.chat.nameHint')}
+            autoComplete="nickname"
             onChange={event => setName(event.target.value)}
           />
         </label>
         <label className="settings-field">
           <span className="settings-field__label">{t('settings.chat.occupation')}</span>
-          <span className="settings-field__control settings-field__control--select">
-            <select
-              value={occupation}
-              aria-label={t('settings.chat.occupation')}
-              onChange={event => setOccupation(event.target.value)}
-            >
-              <option value="">{t('settings.chat.occupationHint')}</option>
-              {OCCUPATIONS.map(item => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-            <IconChevronDown size={16} aria-hidden />
-          </span>
+          <input
+            className="settings-field__control"
+            value={occupation}
+            maxLength={80}
+            placeholder={t('settings.chat.occupationHint')}
+            autoComplete="organization-title"
+            onChange={event => setOccupation(event.target.value)}
+          />
         </label>
       </div>
       <label className="settings-field settings-field--wide">
@@ -786,11 +843,12 @@ function ChatSettingsSection({
           <textarea
             className="settings-field__textarea"
             value={instructions}
-            maxLength={1500}
+            maxLength={CHAT_INSTRUCTIONS_LIMIT}
+            placeholder={t('settings.chat.instructionsHint')}
             onChange={event => setInstructions(event.target.value)}
           />
-          <span className="settings-field__counter">
-            {t('settings.chat.counter', { used: instructions.length, limit: 1500 })}
+          <span className="settings-field__counter" aria-live="polite">
+            {remaining}
           </span>
         </span>
       </label>
@@ -800,7 +858,11 @@ function ChatSettingsSection({
           type="button"
           className="settings-button settings-button--primary"
           onClick={() => {
-            update({ preferredName: name.trim(), occupation, instructions });
+            update({
+              preferredName: name.trim(),
+              occupation: occupation.trim(),
+              instructions: instructions.trim(),
+            });
             setSaved(true);
           }}
         >

@@ -1,8 +1,8 @@
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { ApiError, fetchDialogTurns, processIntent } from '../../src/api/client';
-import { setAuthToken, setRuntimeMode } from '../../src/runtime/auth';
+import { ApiError, exchangeEdmsToken, fetchDialogTurns, processIntent } from '../../src/api/client';
+import { getAuthToken, setAuthToken, setRuntimeMode, setSedToken } from '../../src/runtime/auth';
 import { TRACE_HEADER } from '../../src/lib/trace';
 import { server } from '../msw';
 import type { DialogTurnResponse, FormatterTaskResult } from '../../src/types/contentDocument';
@@ -38,6 +38,68 @@ const PROCESS_URL = '*/api/intents/process';
 beforeEach(() => {
   setRuntimeMode('standalone');
   setAuthToken('tok-1');
+  setSedToken(null);
+});
+
+describe('exchangeEdmsToken', () => {
+  it('posts SED bearer and stores the minted Palatium JWT in memory', async () => {
+    let authorization: string | null = null;
+    server.use(
+      http.post('*/api/auth/edms-exchange', ({ request }) => {
+        authorization = request.headers.get('Authorization');
+        return HttpResponse.json({
+          access_token: 'palatium-from-exchange',
+          expires_in: 600,
+          user: { id: 'u-1', orgId: '114' },
+        });
+      })
+    );
+
+    await expect(exchangeEdmsToken('kancler-access')).resolves.toBe('palatium-from-exchange');
+    expect(authorization).toBe('Bearer kancler-access');
+    expect(getAuthToken()).toBe('palatium-from-exchange');
+  });
+
+  it('retries as primary exchange on sed_actor_mismatch (account switch)', async () => {
+    let calls = 0;
+    let secondHadAccessToken = true;
+    server.use(
+      http.post('*/api/auth/edms-exchange', async ({ request }) => {
+        calls += 1;
+        const body = (await request.json()) as { accessToken?: string };
+        if (calls === 1) {
+          return HttpResponse.json(
+            {
+              detail: {
+                code: 'sed_actor_mismatch',
+                message: 'SED identity does not match current Palatium session',
+              },
+            },
+            { status: 403 }
+          );
+        }
+        secondHadAccessToken = Boolean(body.accessToken);
+        return HttpResponse.json({
+          access_token: 'palatium-user-b',
+          expires_in: 600,
+          user: {
+            id: 'user-b',
+            orgId: '114',
+            displayName: 'Иванов И.И.',
+            avatarUrl: '/api/auth/edms-me-avatar',
+          },
+        });
+      })
+    );
+
+    setAuthToken('palatium-user-a');
+    await expect(
+      exchangeEdmsToken('kancler-user-b', { accessToken: 'palatium-user-a' })
+    ).resolves.toBe('palatium-user-b');
+    expect(calls).toBe(2);
+    expect(secondHadAccessToken).toBe(false);
+    expect(getAuthToken()).toBe('palatium-user-b');
+  });
 });
 
 describe('processIntent', () => {
@@ -86,6 +148,38 @@ describe('processIntent', () => {
 
     await expect(
       processIntent('привет', 'th-1', null, null, ['1', '2', '3', '4', '5', '6'])
+    ).rejects.toThrow();
+    expect(calls).toBe(0);
+  });
+
+  it('sends the composer pins and leaves the key out when there are none', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(PROCESS_URL, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(RESULT);
+      })
+    );
+
+    await processIntent('привет', 'th-1', null, null, [], null, true, ['quarterly-report']);
+    await processIntent('привет', 'th-1');
+
+    expect(bodies[0]).toMatchObject({ attached_skills: ['quarterly-report'] });
+    // An empty pin list is absence, not ``attached_skills: []``: the server defaults to none.
+    expect(bodies[1]).not.toHaveProperty('attached_skills');
+  });
+
+  it('rejects more pins than the turn accepts, without sending a request', async () => {
+    let calls = 0;
+    server.use(
+      http.post(PROCESS_URL, () => {
+        calls += 1;
+        return HttpResponse.json(RESULT);
+      })
+    );
+
+    await expect(
+      processIntent('привет', 'th-1', null, null, [], null, true, ['a', 'b', 'c', 'd'])
     ).rejects.toThrow();
     expect(calls).toBe(0);
   });
@@ -187,6 +281,39 @@ describe('processIntent', () => {
       RESULT
     );
     expect(body).toMatchObject({ use_memory: false, thread_id: 'th-1' });
+  });
+});
+
+describe('I2a stop statuses', () => {
+  it('does not mint/refresh on 502 from the API', async () => {
+    let tokenCalls = 0;
+    server.use(
+      http.post('*/api/auth/dev-token', () => {
+        tokenCalls += 1;
+        return HttpResponse.json({ access_token: 'fresh' });
+      }),
+      http.post(PROCESS_URL, () => HttpResponse.json({ detail: 'sed_me_invalid' }, { status: 502 }))
+    );
+
+    const error = await processIntent('привет', 'th-1', 'user-1').catch((e: unknown) => e);
+    expect((error as ApiError).status).toBe(502);
+    // First ensureAccessToken may mint once for the request; 502 must not trigger another refresh cycle.
+    expect(tokenCalls).toBeLessThanOrEqual(1);
+  });
+
+  it('does not mint/refresh on 403 from the API', async () => {
+    let tokenCalls = 0;
+    server.use(
+      http.post('*/api/auth/dev-token', () => {
+        tokenCalls += 1;
+        return HttpResponse.json({ access_token: 'fresh' });
+      }),
+      http.post(PROCESS_URL, () => HttpResponse.json({ detail: 'forbidden' }, { status: 403 }))
+    );
+
+    const error = await processIntent('привет', 'th-1', 'user-1').catch((e: unknown) => e);
+    expect((error as ApiError).status).toBe(403);
+    expect(tokenCalls).toBeLessThanOrEqual(1);
   });
 });
 

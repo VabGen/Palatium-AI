@@ -46,8 +46,7 @@ class JwtTokenService:
         """
         if not self._security.jwt_algorithm.startswith("HS"):
             raise JwtValidationError(
-                "Palatium-as-issuer mint requires HS* JWT_ALGORITHM "
-                "(set JWT_SECRET; RS*/ES*+JWKS is verify-only IdP mode)"
+                "Palatium-as-issuer mint requires HS* JWT_ALGORITHM (set JWT_SECRET; RS*/ES*+JWKS is verify-only IdP mode)"
             )
         if self._security.jwt_secret is None:
             raise JwtValidationError("JWT_SECRET is not configured")

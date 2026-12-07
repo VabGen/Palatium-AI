@@ -36,6 +36,22 @@ _Environment = Literal["development", "staging", "production"]
 _Backend = Literal["postgres", "mem0", "graphiti"]
 
 
+@pytest.fixture(autouse=True)
+def _deploy_valid_ambient_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Do not let the lab working profile decide a deployed-environment contract test.
+
+    ``Settings`` builds its sub-configs from ``env/.env`` (working compose: loopback
+    CORS, lab EDMS URL), which the deployed fail-closed gate rightly refuses. Pin only
+    the deploy-required keys so this module tests the memory gate. Product gates stay.
+    """
+    monkeypatch.setenv("CORS_ORIGINS", "https://palatium.internal")
+    monkeypatch.setenv("EDMS_SED_BEARER_SOURCE", "store")
+    monkeypatch.setenv("EDMS_FORWARD_INBOUND_BEARER", "false")
+    monkeypatch.setenv("EDMS_BASE_URL", "https://edms.palatium.internal")
+    monkeypatch.setenv("EDMS_EXCHANGE_ORIGINS", "https://palatium.internal")
+    monkeypatch.setenv("EDMS_SED_BEARER_TTL_CAP", "3600")
+
+
 @pytest.mark.parametrize("backend", ("mem0", "graphiti"))
 @pytest.mark.parametrize("environment", ("staging", "production"))
 def test_deployed_environment_refuses_a_backend_without_erasure(backend: _Backend, environment: _Environment) -> None:

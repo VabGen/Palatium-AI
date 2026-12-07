@@ -63,6 +63,61 @@ def test_an_unknown_reason_has_no_copy_and_the_turn_fails_closed() -> None:
     assert clarification_line("ru-RU", reason="no_such_reason") == ""
 
 
+# ── R2.6: an echoed goal is not a question ──────────────────────────────────────────────
+
+
+def test_an_echoed_goal_falls_back_to_the_closed_source_question() -> None:
+    """The defect: the card asked back exactly what the user already wrote."""
+    goal = "какие условия оплаты в договоре?"
+
+    line = clarification_line("ru-RU", question=f"Уточните: {goal}", user_text=goal)
+
+    assert line
+    assert "источник" in line
+    assert line != f"Уточните: {goal}"
+
+
+def test_the_fallback_speaks_the_users_language() -> None:
+    goal = "what are the payment terms in the contract?"
+
+    line = clarification_line("en-US", question=goal, user_text=goal)
+
+    assert line
+    assert "source" in line
+
+
+def test_an_echo_with_a_reason_uses_the_reason_copy() -> None:
+    goal = "какой срок хранения в договоре?"
+
+    line = clarification_line(
+        "ru-RU",
+        question=goal,
+        reason=CLARIFICATION_SOURCE_REQUIRED,
+        user_text=goal,
+    )
+
+    assert "источник" in line
+
+
+def test_a_real_narrowing_question_survives_the_echo_filter() -> None:
+    """A new choice (period/document/person) is the question; only the goal is the echo."""
+    goal = "какие условия оплаты в договоре?"
+    asked = "За какой период — 2024 или 2025?"
+
+    line = clarification_line("ru-RU", question=asked, user_text=goal)
+
+    assert line == asked
+
+
+def test_the_fallback_is_never_empty() -> None:
+    """An echo without a reason code must still ask something (the empty-card defect)."""
+    from palatium_ai.application.i18n import DECLARED_LOCALES
+
+    for locale in DECLARED_LOCALES:
+        line = clarification_line(locale, question="одно и то же", user_text="одно и то же")
+        assert line.strip(), f"{locale}: an echoed goal produced an empty clarify card"
+
+
 # ── the renderers read the reason, not a literal ────────────────────────────────────────
 
 

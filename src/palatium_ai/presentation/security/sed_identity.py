@@ -113,8 +113,7 @@ def parse_sed_employee_profile(payload: object) -> SedEmployeeProfile | None:
         email=_optional_name(payload.get("email") or payload.get("mail")),
         extension_number=_optional_name(payload.get("extensionNumber")),
         office_room=_optional_name(payload.get("officeRoom")),
-        department=_nested_name(payload.get("department"))
-        or _optional_name(payload.get("departmentName")),
+        department=_nested_name(payload.get("department")) or _optional_name(payload.get("departmentName")),
         post=_nested_name(payload.get("post")),
         full_post_name=_optional_name(payload.get("fullPostName")),
     )

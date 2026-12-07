@@ -1,0 +1,6 @@
+fix(agent-n): split the tool-chain grader to stay under the complexity gate
+
+Ruff C901 flagged `_grade_tool_chain` at 11 > 10 after the P1c harness merged.
+Split it into `_bare_tool_name`, `_first_forbidden_tool` and
+`_grade_expected_subset` with no behaviour change (grader test subset green
+except the known untracked-adapter pin check).

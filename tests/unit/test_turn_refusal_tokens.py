@@ -32,7 +32,12 @@ from palatium_ai.domain.attachments.errors import (
     AttachmentNotUsableError,
     AttachmentThreadRequiredError,
 )
-from palatium_ai.domain.policies.turn_input import EMPTY_TURN_TEXT, EmptyTurnInputError
+from palatium_ai.domain.policies.turn_input import (
+    EMPTY_TURN_TEXT,
+    LONG_ASK_NEEDS_ATTACHMENT,
+    EmptyTurnInputError,
+    LongAskNeedsAttachmentError,
+)
 from palatium_ai.domain.sessions.errors import SessionOwnershipError
 from palatium_ai.presentation.api.refusal_reasons import (
     ATTACHMENT_NOT_FOUND,
@@ -71,6 +76,11 @@ def _cases() -> tuple[tuple[Exception, int, str], ...]:
         (AttachmentThreadRequiredError(), status.HTTP_422_UNPROCESSABLE_CONTENT, ATTACHMENT_THREAD_REQUIRED),
         (AttachmentIntakeRejectedError("size_exceeded", filename="a.exe"), status.HTTP_400_BAD_REQUEST, ATTACHMENT_REFUSED),
         (EmptyTurnInputError(), status.HTTP_422_UNPROCESSABLE_CONTENT, EMPTY_TURN_TEXT),
+        (
+            LongAskNeedsAttachmentError(),
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            LONG_ASK_NEEDS_ATTACHMENT,
+        ),
     )
 
 
@@ -86,9 +96,9 @@ def test_no_prose_from_the_exception_reaches_the_client(exc: Exception, expected
     """The concrete leak the tokens close: identifiers, figures and state names."""
     del expected_status
     detail = str(_map_runtime_error(exc).detail)
-    if not isinstance(exc, EmptyTurnInputError):
-        # ``EmptyTurnInputError``'s message *is* its code (F27), so it is the one case
-        # where ``str(exc)`` may equal the detail — the assertion would be tautological.
+    if not isinstance(exc, (EmptyTurnInputError, LongAskNeedsAttachmentError)):
+        # These refusals' messages *are* their codes (F27, 2026-12-07), so they are the
+        # cases where ``str(exc)`` may equal the detail — the assertion would be tautological.
         assert str(exc) not in detail
     assert " " not in detail
     assert str(_ATTACHMENT_ID) not in detail

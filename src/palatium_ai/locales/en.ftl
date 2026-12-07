@@ -24,15 +24,13 @@ attachment_text_unavailable = Could not extract text from the attached file. Try
 
 grounding_required_no_evidence = After searching the requested fields in the inspected source fragments, I found no confirmation. I am not asserting missing data — name the field to look for, or attach another file.
 
-grounding_fields_searched = Searched fields: { $fields }. Fragments inspected: { $chunks }.
+grounding_required_field_absent_document = The document was read in full and the requested fields are not stated in it — { $fields }. The document carries no confirmation.
+
+grounding_required_field_absent_partial = The document was not read in full: the requested fields were not found in the part reviewed — { $fields }. I am not asserting they are absent from the document.
 
 coverage_read_pages = Read: { $read } of { $total } pages.
 
-coverage_read_units = Read: { $read } of { $total } units.
-
-coverage_size_unknown = Read: { $read } — source size unknown.
-
-coverage_evidence = Findings with verbatim evidence: { $with_evidence } of { $total }.
+coverage_partial_document = Part of the document was reviewed.
 
 citation_source_unnamed = file { $number }
 
@@ -73,6 +71,14 @@ grounded_partial_title = Partial answer: partly verified
 grounded_summary_body = Confirmed findings: { $findings }.
 
 grounded_missing_line = What was missing: { $items }
+
+grounded_absent_title = Field not stated in the document
+
+grounded_absent_line = Not stated in the document: { $items }
+
+grounded_partial_absence_title = Not found in the part reviewed
+
+grounded_partial_absence_line = Not found in the part of the document reviewed: { $items }
 
 provenance_unverified = Answer not confirmed by external sources.
 

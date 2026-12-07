@@ -9,7 +9,8 @@ import {
   uploadAttachmentViaApi,
 } from '../api/client';
 import type { AttachmentResponse } from '../api/client';
-import { formatNumber, t } from '../i18n';
+import { t } from '../i18n';
+import { formatFileSize } from './formatFileSize';
 
 /**
  * Browser-side door to the attachment intake API (`docs/runbook.md` §16).
@@ -295,6 +296,23 @@ export function shouldAutoAttachText(text: string): boolean {
   return text.length > AUTO_ATTACH_CHARS;
 }
 
+/**
+ * Whether a *submit* must carry its text as a file instead of inline prose.
+ *
+ * The server applies the same boundary (`domain/policies/turn_input.py` →
+ * `route_text_from_chat`) and answers `422 long_ask_needs_attachment` for a
+ * document-sized ask with no attachment, so prose typed rather than pasted used to
+ * dead-end in an error the person could not act on. The composer converts on submit
+ * exactly as it converts on paste: one threshold, two entry points.
+ *
+ * `attachmentCount` is the number of *ready* chips travelling with this turn — a failed
+ * or still-uploading chip does not accompany the request, so it cannot carry the words.
+ */
+export function shouldAttachOnSubmit(text: string, attachmentCount: number): boolean {
+  if (attachmentCount > 0) return false;
+  return shouldAutoAttachText(text);
+}
+
 /** UTF-8 byte length of ``text`` (attachment size gate uses bytes, not chars). */
 export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;
@@ -323,13 +341,7 @@ export function createPastedTextFile(text: string, now: Date = new Date()): File
 }
 
 export function formatAttachmentSize(sizeBytes: number): string {
-  if (sizeBytes < 1024) return `${formatNumber(sizeBytes)} B`;
-  if (sizeBytes < 1024 * 1024) return `${formatNumber(Math.round(sizeBytes / 1024))} KB`;
-  // Разделитель дробной части — по локали интерфейса (`1,5 MB` в RU), не `toFixed`.
-  return `${formatNumber(sizeBytes / (1024 * 1024), {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  })} MB`;
+  return formatFileSize(sizeBytes);
 }
 
 export function extensionOf(name: string): string {

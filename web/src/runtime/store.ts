@@ -8,9 +8,20 @@
  * Идентификаторы (`threadId`, standalone `userId`/`orgId`) живут в памяти:
  * storage запрещён (план §4.1, гейт «ноль storage под токен/тред»).
  */
-import { normalizeThreadId, preferredName, toBcp47, type SedContext } from '@palatium/contract';
+import {
+  chromeDisplayName,
+  normalizeThreadId,
+  preferredName,
+  toBcp47,
+  type SedContext,
+} from '@palatium/contract';
 import { setI18nLocale } from '../i18n';
-import { setAuthToken, setRuntimeMode, type RuntimeMode } from './auth';
+import { getAuthToken, setAuthToken, setRuntimeMode, setSedToken, type RuntimeMode } from './auth';
+import {
+  clearSessionIdentity,
+  getSessionIdentity,
+  subscribeSessionIdentity,
+} from './sessionIdentity';
 
 /** Статус рукопожатия с host'ом. `pending` — ждём ответа, окно 500 мс (план §2.2). */
 export type HostStatus = 'pending' | 'connected' | 'standalone';
@@ -37,11 +48,15 @@ export interface AssistantRuntime {
   /** BCP-47 для форматирования дат/чисел. */
   readonly locale: string;
   /**
-   * Имя для обращения; `null` — host его не дал (автономный режим или контекст
-   * без имени). Считается из контекста, а не хранится отдельным состоянием:
-   * второй источник того же имени разошёлся бы с первым.
+   * Имя для chrome профиля (сайдбар / settings).
+   *
+   * Только после ADR 0031 exchange (авторизованный SED). Без сессии — ``null``,
+   * UI показывает «Профиль». Host/lab stub FIO не маскирует неавторизованного.
+   * Greeting по-прежнему через ``preferredName`` / ``firstName`` в контракте.
    */
   readonly userName: string | null;
+  /** Object URL SED-аватара после authenticated fetch; иначе ``null`` → initials. */
+  readonly userAvatarUrl: string | null;
   /** Панель развёрнута. Лончер показывается при `false` (см. `widget.css`). */
   readonly panelOpen: boolean;
 }
@@ -98,18 +113,41 @@ function resolveLocale(): string {
   return navigator.language || FALLBACK_LOCALE;
 }
 
+/**
+ * ADR 0031: after edms-exchange, SED ``/me`` userinfo is chrome SoT.
+ * Without exchange identity the sidebar stays «Профиль» — never paint host/lab
+ * stub FIO (standalone MOCK «Петров») as if the user were signed in.
+ * Host may still send a lab stub whose id ≠ me.id; that must not mask exchange
+ * FIO/avatar or clear the session as an «actor switch».
+ */
+function resolveUserName(context: SedContext | null): string | null {
+  const session = getSessionIdentity();
+  if (session === null) return null;
+  const fromExchange = session.displayName?.trim() || null;
+  if (fromExchange) return fromExchange;
+  // Exchange ran but omitted displayName: host FIO only for the same actor.
+  const hostId = context?.user.id?.trim() ?? '';
+  if (hostId && hostId === session.userId) {
+    return chromeDisplayName(context?.user) ?? preferredName(context?.user);
+  }
+  return null;
+}
+
 function buildSnapshot(): AssistantRuntime {
   const context = state.context;
+  const session = getSessionIdentity();
   return {
     mode: state.mode,
     hostStatus: state.hostStatus,
     context,
-    userId: context?.user.id ?? state.standaloneUserId,
-    orgId: context?.scope.tenantId ?? state.orgId,
+    // Prefer exchange actor ids when present (host stub must not win).
+    userId: session?.userId ?? context?.user.id ?? state.standaloneUserId,
+    orgId: session?.orgId ?? context?.scope.tenantId ?? state.orgId,
     threadId: state.threadId,
     threadFromHost: state.threadFromHost,
     locale: resolveLocale(),
-    userName: preferredName(context?.user),
+    userName: resolveUserName(context),
+    userAvatarUrl: session?.avatarObjectUrl ?? null,
     panelOpen: state.panelOpen,
   };
 }
@@ -131,6 +169,11 @@ export function subscribeRuntime(listener: () => void): () => void {
   };
 }
 
+/** Exchange identity updates must refresh the same snapshot as host context. */
+subscribeSessionIdentity(() => {
+  publish();
+});
+
 /** Стабильная ссылка между изменениями — требование `useSyncExternalStore`. */
 export function getRuntimeSnapshot(): AssistantRuntime {
   return snapshot;
@@ -141,12 +184,47 @@ setI18nLocale(snapshot.locale);
 
 /** Принимает контекст от host'а: обновляет состояние и переводит виджет в host-режим. */
 export function applyHostContext(context: SedContext): void {
+  const hostUserId = context.user.id?.trim() ?? '';
+  const priorHostUserId = state.context?.user.id?.trim() ?? '';
+  // Real account switch = host user.id changed (Канцлер login switch), not
+  // exchange me.id ≠ lab MOCK user.id.
+  const actorSwitched =
+    hostUserId.length > 0 && priorHostUserId.length > 0 && hostUserId !== priorHostUserId;
+
+  // Account switch (same tab): drop prior Palatium JWT + chrome before re-exchange.
+  // Server fence (sed_actor_mismatch) is the backstop when host omits a new user.id.
+  if (actorSwitched) {
+    setAuthToken(null);
+    clearSessionIdentity();
+    // New actor must not keep the previous user's open thread id.
+    state.threadId = randomId('thread');
+    state.threadFromHost = false;
+  }
+
   state.context = context;
   state.hostStatus = 'connected';
   state.mode = 'host';
   state.orgId = context.scope.tenantId;
   setRuntimeMode('host');
-  setAuthToken(context.token);
+  // ADR 0031: sedToken → exchange (async); legacy/mock host may send Palatium token only.
+  const sed = typeof context.sedToken === 'string' ? context.sedToken.trim() : '';
+  const palatium = typeof context.token === 'string' ? context.token.trim() : '';
+  if (sed.length > 0) {
+    setSedToken(sed);
+    void import('../api/client')
+      .then(({ exchangeEdmsToken }) =>
+        exchangeEdmsToken(sed, {
+          // Primary exchange after actor switch — never fence with the previous sub.
+          accessToken: actorSwitched ? null : getAuthToken(),
+        })
+      )
+      .catch((err: unknown) => {
+        // Chrome FIO/avatar come from exchange userinfo — silent drop leaves «Профиль».
+        console.warn('[palatium] edms-exchange failed; profile chrome stays host/fallback', err);
+      });
+  } else if (palatium.length > 0) {
+    setAuthToken(palatium);
+  }
   adoptHostThread(context.threadId);
   publish();
 }

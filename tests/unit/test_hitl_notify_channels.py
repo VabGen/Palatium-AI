@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from pydantic import SecretStr
 
 from palatium_ai.application.wiring import build_hitl_service
@@ -12,6 +14,28 @@ from palatium_ai.infrastructure.hitl.webhook_notifier import CompositeHitlNotifi
 
 _HMAC = "unit-test-hitl-hmac-key-32bytes!!"
 
+_NOTIFY_KEYS = (
+    "HITL_NOTIFY_WEBHOOK_URL",
+    "HITL_NOTIFY_EMAIL_TO",
+    "HITL_NOTIFY_EMAIL_FROM",
+    "HITL_NOTIFY_SMTP_HOST",
+    "HITL_NOTIFY_SLACK_BOT_TOKEN",
+    "HITL_NOTIFY_SLACK_CHANNEL",
+)
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_security_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`SecurityConfig` is a BaseSettings: the lab working profile must not decide this test.
+
+    ``env/.env`` (compose profile) points ``HITL_NOTIFY_WEBHOOK_URL`` at a real relay;
+    reading it here made "no external channel by default" fail while the product gate
+    was right. Clear ambient notify keys and skip the env file below — the product still
+    loads ``env/.env`` in every real process.
+    """
+    for key in _NOTIFY_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
 
 def _security(**overrides: object) -> SecurityConfig:
     base: dict[str, object] = {
@@ -21,7 +45,7 @@ def _security(**overrides: object) -> SecurityConfig:
         "cors_origins": "http://127.0.0.1:8000",
     }
     base.update(overrides)
-    return SecurityConfig(**base)
+    return SecurityConfig(_env_file=None, **base)
 
 
 def test_no_external_channel_by_default() -> None:

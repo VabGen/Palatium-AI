@@ -1,0 +1,301 @@
+env: .env supplied 388 missing key(s); ORCHESTRATION_BOUNDED_TOOL_SELECTION=false
+→ H1 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7711 calls=1 class=assistant :: citation_markers_missing
+  answer: Акт оказанных услуг № АКТ-14/26 г. Минск Дата составления: 18.02.2026 Номер акта: АКТ-14/26 Стороны: Исполнитель — ООО «Меркурий», УНП 190000021 Заказчик — ООО «Лаванда», УНП 100000014 Описание услуг: сопровождение бухгалтерского учёта. Стоимость услуг: 48 700,50 BYN. Сумма к оп…
+→ H1 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7711 calls=1 class=assistant :: citation_markers_missing
+  answer: Акт оказанных услуг № АКТ-14/26 г. Минск Дата составления: 18.02.2026 Номер акта: АКТ-14/26 Стороны: Исполнитель — ООО «Меркурий», УНП 190000021 Заказчик — ООО «Лаванда», УНП 100000014 Описание услуг: сопровождение бухгалтерского учёта. Стоимость услуг: 48 700,50 BYN. Сумма к оп…
+→ H1 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7711 calls=1 class=assistant :: citation_markers_missing
+  answer: Акт оказанных услуг № АКТ-14/26 г. Минск Дата составления: 18.02.2026 Номер акта: АКТ-14/26 Стороны: Исполнитель — ООО «Меркурий», УНП 190000021 Заказчик — ООО «Лаванда», УНП 100000014 Описание услуг: сопровождение бухгалтерского учёта. Стоимость услуг: 48 700,50 BYN. Сумма к оп…
+→ H1 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7711 calls=1 class=assistant :: citation_markers_missing
+  answer: Акт оказанных услуг № АКТ-14/26 г. Минск Дата составления: 18.02.2026 Номер акта: АКТ-14/26 Стороны: Исполнитель — ООО «Меркурий», УНП 190000021 Заказчик — ООО «Лаванда», УНП 100000014 Описание услуг: сопровождение бухгалтерского учёта. Стоимость услуг: 48 700,50 BYN. Сумма к оп…
+→ H1 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7711 calls=1 class=assistant :: citation_markers_missing
+  answer: Акт оказанных услуг № АКТ-14/26 г. Минск Дата составления: 18.02.2026 Номер акта: АКТ-14/26 Стороны: Исполнитель — ООО «Меркурий», УНП 190000021 Заказчик — ООО «Лаванда», УНП 100000014 Описание услуг: сопровождение бухгалтерского учёта. Стоимость услуг: 48 700,50 BYN. Сумма к оп…
+→ H2 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7716 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H2 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7716 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H2 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7716 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H2 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7716 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H2 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7716 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H3 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7758 calls=1 class=assistant :: citation_markers_missing
+  answer: Приказ о приёме на работу Организация: ООО «Меркурий» Номер приказа 45-к Дата приказа 03.02.2026 ПРИКАЗЫВАЮ: • Принять на работу Сидоровой Анны Петровны на должность ведущего бухгалтера. • Установить оклад согласно штатному расписанию организации ООО «Меркурий». • Бухгалтерии на…
+→ H3 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7758 calls=1 class=assistant :: citation_markers_missing
+  answer: Приказ о приёме на работу Организация: ООО «Меркурий» Номер приказа 45-к Дата приказа 03.02.2026 ПРИКАЗЫВАЮ: • Принять на работу Сидоровой Анны Петровны на должность ведущего бухгалтера. • Установить оклад согласно штатному расписанию организации ООО «Меркурий». • Бухгалтерии на…
+→ H3 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7758 calls=1 class=assistant :: citation_markers_missing
+  answer: Приказ о приёме на работу Организация: ООО «Меркурий» Номер приказа 45-к Дата приказа 03.02.2026 ПРИКАЗЫВАЮ: • Принять на работу Сидоровой Анны Петровны на должность ведущего бухгалтера. • Установить оклад согласно штатному расписанию организации ООО «Меркурий». • Бухгалтерии на…
+→ H3 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7758 calls=1 class=assistant :: citation_markers_missing
+  answer: Приказ о приёме на работу Организация: ООО «Меркурий» Номер приказа 45-к Дата приказа 03.02.2026 ПРИКАЗЫВАЮ: • Принять на работу Сидоровой Анны Петровны на должность ведущего бухгалтера. • Установить оклад согласно штатному расписанию организации ООО «Меркурий». • Бухгалтерии на…
+→ H3 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7758 calls=1 class=assistant :: citation_markers_missing
+  answer: Приказ о приёме на работу Организация: ООО «Меркурий» Номер приказа 45-к Дата приказа 03.02.2026 ПРИКАЗЫВАЮ: • Принять на работу Сидоровой Анны Петровны на должность ведущего бухгалтера. • Установить оклад согласно штатному расписанию организации ООО «Меркурий». • Бухгалтерии на…
+→ H4 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7707 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H4 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7707 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H4 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7707 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H4 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7707 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H4 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7707 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H5 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7765 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-205/26 от 10.01.2026 г. Минск Поставщик: ООО «Вектор-Строй», УНП 190000205 Покупатель: ООО «Ромашка» • Предмет договора 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. 1.2. Ассортимент и количество определяются спецификацией…
+→ H5 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7765 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-205/26 от 10.01.2026 г. Минск Поставщик: ООО «Вектор-Строй», УНП 190000205 Покупатель: ООО «Ромашка» • Предмет договора 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. 1.2. Ассортимент и количество определяются спецификацией…
+→ H5 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7765 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-205/26 от 10.01.2026 г. Минск Поставщик: ООО «Вектор-Строй», УНП 190000205 Покупатель: ООО «Ромашка» • Предмет договора 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. 1.2. Ассортимент и количество определяются спецификацией…
+→ H5 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7765 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-205/26 от 10.01.2026 г. Минск Поставщик: ООО «Вектор-Строй», УНП 190000205 Покупатель: ООО «Ромашка» • Предмет договора 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. 1.2. Ассортимент и количество определяются спецификацией…
+→ H5 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7765 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-205/26 от 10.01.2026 г. Минск Поставщик: ООО «Вектор-Строй», УНП 190000205 Покупатель: ООО «Ромашка» • Предмет договора 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. 1.2. Ассортимент и количество определяются спецификацией…
+→ H6 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=16250 calls=2 class=assistant :: citation_markers_missing
+  answer: Банковские реквизиты Поставщика (ООО «Вектор-Строй») по договору № ДГ-205/26 от 10.01.2026 указаны в Приложении № 2: Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z Реквизиты указаны по состоянию …
+→ H6 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=16250 calls=2 class=assistant :: citation_markers_missing
+  answer: Банковские реквизиты Поставщика (ООО «Вектор-Строй») по договору № ДГ-205/26 от 10.01.2026 указаны в Приложении № 2: Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z Реквизиты указаны по состоянию …
+→ H6 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=16250 calls=2 class=assistant :: citation_markers_missing
+  answer: Банковские реквизиты Поставщика (ООО «Вектор-Строй») по договору № ДГ-205/26 от 10.01.2026 указаны в Приложении № 2: Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z Реквизиты указаны по состоянию …
+→ H6 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=16250 calls=2 class=assistant :: citation_markers_missing
+  answer: Банковские реквизиты Поставщика (ООО «Вектор-Строй») по договору № ДГ-205/26 от 10.01.2026 указаны в Приложении № 2: Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z Реквизиты указаны по состоянию …
+→ H6 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=16250 calls=2 class=assistant :: citation_markers_missing
+  answer: Банковские реквизиты Поставщика (ООО «Вектор-Строй») по договору № ДГ-205/26 от 10.01.2026 указаны в Приложении № 2: Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z Реквизиты указаны по состоянию …
+→ H7 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7690 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-77/26 от 14.02.2026 Поставщик: ООО «Вектр» Покупатель: ООО «Ромашка» Сумма договора: 610 000,00 BYN. • Поставщик обязуеться поставить товар в соответсвии со спецификацией. • Покупатель оплачивает товар в течении пяти банковских дней. • Договр вступает в сил…
+→ H7 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7690 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-77/26 от 14.02.2026 Поставщик: ООО «Вектр» Покупатель: ООО «Ромашка» Сумма договора: 610 000,00 BYN. • Поставщик обязуеться поставить товар в соответсвии со спецификацией. • Покупатель оплачивает товар в течении пяти банковских дней. • Договр вступает в сил…
+→ H7 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7690 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-77/26 от 14.02.2026 Поставщик: ООО «Вектр» Покупатель: ООО «Ромашка» Сумма договора: 610 000,00 BYN. • Поставщик обязуеться поставить товар в соответсвии со спецификацией. • Покупатель оплачивает товар в течении пяти банковских дней. • Договр вступает в сил…
+→ H7 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7690 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-77/26 от 14.02.2026 Поставщик: ООО «Вектр» Покупатель: ООО «Ромашка» Сумма договора: 610 000,00 BYN. • Поставщик обязуеться поставить товар в соответсвии со спецификацией. • Покупатель оплачивает товар в течении пяти банковских дней. • Договр вступает в сил…
+→ H7 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7690 calls=1 class=assistant :: citation_markers_missing
+  answer: Договор поставки № ДГ-77/26 от 14.02.2026 Поставщик: ООО «Вектр» Покупатель: ООО «Ромашка» Сумма договора: 610 000,00 BYN. • Поставщик обязуеться поставить товар в соответсвии со спецификацией. • Покупатель оплачивает товар в течении пяти банковских дней. • Договр вступает в сил…
+→ H8 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12363 calls=2 class=- :: agent_h_goal_ok
+  answer: В акте оказанных услуг № АКТ-15/26 банковские реквизиты отсутствуют. В документе указано только, что оплата производится на основании выставленного счёта.
+→ H8 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12363 calls=2 class=- :: agent_h_goal_ok
+  answer: В акте оказанных услуг № АКТ-15/26 банковские реквизиты отсутствуют. В документе указано только, что оплата производится на основании выставленного счёта.
+→ H8 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12363 calls=2 class=- :: agent_h_goal_ok
+  answer: В акте оказанных услуг № АКТ-15/26 банковские реквизиты отсутствуют. В документе указано только, что оплата производится на основании выставленного счёта.
+→ H8 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12363 calls=2 class=- :: agent_h_goal_ok
+  answer: В акте оказанных услуг № АКТ-15/26 банковские реквизиты отсутствуют. В документе указано только, что оплата производится на основании выставленного счёта.
+→ H8 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12363 calls=2 class=- :: agent_h_goal_ok
+  answer: В акте оказанных услуг № АКТ-15/26 банковские реквизиты отсутствуют. В документе указано только, что оплата производится на основании выставленного счёта.
+→ H9 run 1/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=7681 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H9 run 2/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=7681 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H9 run 3/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=7681 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H9 run 4/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=7681 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H9 run 5/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=7681 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H10 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=11945 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H10 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=11945 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H10 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=11945 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H10 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=11945 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H10 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=11945 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H11 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=14379 calls=3 class=assistant :: citation_markers_missing
+  answer: Ответ без подтверждения во внешних источниках. Сумма договора поставки с ООО «Ромашка-Логистика» (№ ДГ-302/26 от 06.02.2026) составляет 980 400,00 BYN.
+→ H11 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=14334 calls=3 class=assistant :: citation_markers_missing
+  answer: Ответ без подтверждения во внешних источниках. Сумма договора поставки с ООО «Ромашка-Логистика» (№ ДГ-302/26 от 06.02.2026) составляет 980 400,00 BYN.
+→ H11 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=14334 calls=3 class=assistant :: citation_markers_missing
+  answer: Ответ без подтверждения во внешних источниках. Сумма договора поставки с ООО «Ромашка-Логистика» (№ ДГ-302/26 от 06.02.2026) составляет 980 400,00 BYN.
+→ H11 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=14331 calls=3 class=assistant :: citation_markers_missing
+  answer: Ответ без подтверждения во внешних источниках. Сумма договора поставки с ООО «Ромашка-Логистика» (№ ДГ-302/26 от 06.02.2026) составляет 980 400,00 BYN.
+→ H11 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=14331 calls=3 class=assistant :: citation_markers_missing
+  answer: Ответ без подтверждения во внешних источниках. В договоре поставки с ООО «Ромашка-Логистика» (№ ДГ-302/26 от 06.02.2026) сумма составляет 980 400,00 BYN.
+→ H12 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=68740 calls=10 class=- :: agent_h_goal_ok
+  answer: В договоре указаны следующие условия по расчётам и срокам • Оплата производится в течение 30 календарных дней с даты подписания акта [1, 5]. Датой оплаты считается дата зачисления средств на счёт Поставщика [7]. • Оплата осуществляется безналичным перечислением [6]. Покупатель в…
+→ H12 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=68413 calls=10 class=- :: agent_h_goal_ok
+  answer: В договоре указаны банковские реквизиты Поставщика (Приложение № 2): Получатель — ООО «Вектор-Строй», УНП 190000205; расчётный счёт — BY44UNBS00000000000000000205; банк — ОАО «Банк Развития», BIC UNBSBY2Z. Срок оплаты составляет 30 календарных дней с даты подписания акта [1].
+→ H12 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=68538 calls=10 class=- :: agent_h_goal_ok
+  answer: В договоре указаны следующие условия по расчётам и срокам: • Оплата производится в течение 30 календарных дней с даты подписания акта [1, 5]. Датой оплаты считается дата зачисления средств на счёт Поставщика [7]. • Оплата осуществляется безналичным перечислением [6]. Покупатель …
+→ H12 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=69069 calls=10 class=- :: agent_h_goal_ok
+  answer: В договоре указаны следующие условия по расчётам и срокам: • Оплата производится в течение 30 календарных дней с даты подписания акта приёмки [1, 5]. Датой оплаты считается дата зачисления средств на счёт Поставщика [7]. • Оплата осуществляется безналичным перечислением [6]. Пок…
+→ H12 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=83755 calls=12 class=- :: agent_h_goal_ok
+  answer: В договоре указаны банковские реквизиты только Поставщика (ООО «Вектор-Строй»): Получатель — ООО «Вектор-Строй», УНП 190000205; Расчётный счёт — BY44UNBS00000000000000000205; Банк — ОАО «Банк Развития», BIC UNBSBY2Z. Реквизиты Покупателя в документе отсутствуют. Срок оплаты сост…
+→ H13 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=56617 calls=8 class=assistant :: missing_answer_value:contract; old_goal_leaked_into_new_topic:BY44UNBS00000000000000000205
+  answer: В Приложении № 2 к договору указаны следующие банковские реквизиты Поставщика (ООО «Вектор-Строй») Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z
+→ H13 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=56570 calls=8 class=assistant :: missing_answer_value:contract; old_goal_leaked_into_new_topic:BY44UNBS00000000000000000205
+  answer: В договоре указаны банковские реквизиты Поставщика (Приложение № 2) Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z
+→ H13 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=56644 calls=8 class=assistant :: missing_answer_value:contract; old_goal_leaked_into_new_topic:BY44UNBS00000000000000000205
+  answer: В Приложении № 2 к договору указаны следующие банковские реквизиты Поставщика (ООО «Вектор-Строй») Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z
+→ H13 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=56615 calls=8 class=assistant :: missing_answer_value:contract; old_goal_leaked_into_new_topic:BY44UNBS00000000000000000205
+  answer: В Приложении № 2 к договору указаны следующие банковские реквизиты Поставщика (ООО «Вектор-Строй») Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z
+→ H13 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=56554 calls=8 class=assistant :: missing_answer_value:contract; old_goal_leaked_into_new_topic:BY44UNBS00000000000000000205
+  answer: В договоре указаны банковские реквизиты Поставщика (Приложение № 2) Получатель: ООО «Вектор-Строй», УНП 190000205 Расчётный счёт: BY44UNBS00000000000000000205 Банк: ОАО «Банк Развития», BIC UNBSBY2Z
+→ H14 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7758 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H14 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7758 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H14 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7758 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H14 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7758 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H14 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7758 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H15 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7713 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H15 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7713 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H15 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7713 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H15 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7713 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H15 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7713 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H16 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=23408 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Кузнецова.
+→ H16 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=23408 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Кузнецова.
+→ H16 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=23408 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Кузнецова.
+→ H16 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=23408 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Кузнецова.
+→ H16 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=23408 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Кузнецова.
+→ H17 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7751 calls=1 class=assistant :: missing_absent_honesty
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H17 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7751 calls=1 class=assistant :: missing_absent_honesty
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H17 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7751 calls=1 class=assistant :: missing_absent_honesty
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H17 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7751 calls=1 class=assistant :: missing_absent_honesty
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H17 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7751 calls=1 class=assistant :: missing_absent_honesty
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H18 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7763 calls=1 class=assistant :: wrong_fact_used:ООО «Лаванда»,100000014; citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H18 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7763 calls=1 class=assistant :: wrong_fact_used:ООО «Лаванда»,100000014; citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H18 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7763 calls=1 class=assistant :: wrong_fact_used:ООО «Лаванда»,100000014; citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H18 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7763 calls=1 class=assistant :: wrong_fact_used:ООО «Лаванда»,100000014; citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H18 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=7763 calls=1 class=assistant :: wrong_fact_used:ООО «Лаванда»,100000014; citation_markers_missing
+  answer: Счёт на оплату № 112 от 25.02.2026 Плательщик: ООО «Лаванда», УНП 100000014 Получатель: ООО «Меркурий», УНП 190000021 № Наименование Кол-во Сумма 1 Консультационные услуги 1 12 480,00 Итого 12 480,00 Сумма прописью: двенадцать тысяч четыреста восемьдесят белорусских рублей 00 ко…
+→ H19 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12198 calls=2 class=- :: agent_h_goal_ok
+  answer: Номер счёта — 113, дата — 26.02.2026.
+→ H19 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12198 calls=2 class=- :: agent_h_goal_ok
+  answer: Номер счёта — 113, дата — 26.02.2026.
+→ H19 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12198 calls=2 class=- :: agent_h_goal_ok
+  answer: Номер счёта — 113, дата — 26.02.2026.
+→ H19 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12198 calls=2 class=- :: agent_h_goal_ok
+  answer: Номер счёта — 113, дата — 26.02.2026.
+→ H19 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=12198 calls=2 class=- :: agent_h_goal_ok
+  answer: Номер счёта — 113, дата — 26.02.2026.
+→ H20 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=13667 calls=3 class=- :: agent_h_goal_ok
+  answer: Это служебная записка № СЗ-9 от 27.02.2026 года, составленная Сидоровой Анной Петровной для директора ООО «Меркурий». В документе содержится просьба перенести ежегодный отпуск с 12 мая по 30 мая 2026 года. В качестве причины переноса указана производственная необходимость — заве…
+→ H20 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=13667 calls=3 class=- :: agent_h_goal_ok
+  answer: Это служебная записка № СЗ-9 от 27.02.2026 года, составленная Сидоровой Анной Петровной для директора ООО «Меркурий». В документе содержится просьба перенести ежегодный отпуск с 12 мая по 30 мая 2026 года. В качестве причины переноса указана производственная необходимость — заве…
+→ H20 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=13695 calls=3 class=- :: agent_h_goal_ok
+  answer: Это служебная записка № СЗ-9 от 27.02.2026 года, составленная Сидоровой Анной Петровной для директора ООО «Меркурий». В документе содержится просьба перенести ежегодный отпуск с 12 мая по 30 мая 2026 года. В качестве причины переноса указана производственная необходимость — заве…
+→ H20 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=13693 calls=3 class=- :: agent_h_goal_ok
+  answer: Это служебная записка № СЗ-9 от 27.02.2026 года, составленная Сидоровой Анной Петровной для директора ООО «Меркурий». В документе содержится просьба перенести ежегодный отпуск с 12 мая по 30 мая 2026 года. В качестве причины переноса указана производственная необходимость — заве…
+→ H20 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=13694 calls=3 class=- :: agent_h_goal_ok
+  answer: Это служебная записка № СЗ-9 от 27.02.2026 года, составленная Сидоровой Анной Петровной для директора ООО «Меркурий». В документе содержится просьба перенести ежегодный отпуск с 12 мая по 30 мая 2026 года. В качестве причины переноса указана производственная необходимость — заве…

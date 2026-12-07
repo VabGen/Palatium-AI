@@ -20,6 +20,24 @@ _NOW = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
 DeployEnv = Literal["staging", "production"]
 
 
+@pytest.fixture(autouse=True)
+def _deploy_valid_ambient_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Do not let the lab working profile decide a deployed-environment contract test.
+
+    ``Settings`` builds its sub-configs from ``env/.env``; that file is the *working
+    compose* profile (loopback CORS, lab EDMS URL), which the deployed fail-closed gate
+    rightly refuses. Pin only the deploy-required keys here so these tests exercise the
+    memory/checkpointer rules, not the EDMS gate. The product gates themselves are
+    untouched.
+    """
+    monkeypatch.setenv("CORS_ORIGINS", "https://palatium.internal")
+    monkeypatch.setenv("EDMS_SED_BEARER_SOURCE", "store")
+    monkeypatch.setenv("EDMS_FORWARD_INBOUND_BEARER", "false")
+    monkeypatch.setenv("EDMS_BASE_URL", "https://edms.palatium.internal")
+    monkeypatch.setenv("EDMS_EXCHANGE_ORIGINS", "https://palatium.internal")
+    monkeypatch.setenv("EDMS_SED_BEARER_TTL_CAP", "3600")
+
+
 def test_session_ttl_seconds_default() -> None:
     assert MemoryConfig().session_ttl_seconds == 1800
 

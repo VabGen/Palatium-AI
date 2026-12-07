@@ -68,18 +68,23 @@ export function getSedToken(): string | null {
  */
 export function requestHostTokenRefresh(): Promise<string> {
   if (mode !== 'host') {
-    return Promise.reject(new Error('Token refresh is only available in host mode'));
+    // Внутренний отказ: вне СЭД обновлять токен не у кого. Пользователю — та же
+    // пользовательская формулировка, что и у неудавшегося обновления, а причина
+    // (режим запуска) остаётся в консоли для разработчика.
+    console.warn('[palatium] token refresh requested outside the EDMS host; mode=', mode);
+    return Promise.reject(new Error(t('error.hostRefreshTimeout')));
   }
   if (pendingRefresh) return pendingRefresh;
 
   const guarded = new Promise<string>((resolve, reject) => {
     const timer = window.setTimeout(() => {
       waiters.delete(waiter);
-      reject(
-        new Error(
-          `${t('error.hostRefreshTimeout')} (${SED_EVENTS.TOKEN_REFRESHED}, ${REFRESH_TIMEOUT_MS} ms)`
-        )
-      );
+      // Событие и таймаут — диагностика, а не текст для человека.
+      console.warn('[palatium] host token refresh timed out', {
+        event: SED_EVENTS.TOKEN_REFRESHED,
+        timeoutMs: REFRESH_TIMEOUT_MS,
+      });
+      reject(new Error(t('error.hostRefreshTimeout')));
     }, REFRESH_TIMEOUT_MS);
 
     const waiter = (value: string): void => {

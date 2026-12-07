@@ -128,6 +128,10 @@
     "multi_step_workflow": {
       "why": "No measured path: no capture in this repository drives a multi-step workflow, so there is no per-node p95 to sum. The 30 s budget stays a design ceiling, not a measurement.",
       "owner": "no calibration series yet"
+    },
+    "general_request": {
+      "why": "No measured path yet: the row is new (P7 step 3, 2026-12-07) and no cache-free capture of its own turns exists. Its 15 s budget is copied from the measured knowledge_request shape minus the retrieval tail, so it is a design ceiling until a dedicated series is captured.",
+      "owner": "P7 step 3 follow-up: capture a general_request series (label + worker + writer) before claiming the latency axis"
     }
   }
 }

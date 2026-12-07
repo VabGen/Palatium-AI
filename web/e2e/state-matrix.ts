@@ -33,6 +33,7 @@ import {
   stepUpChallenge,
   toolCard,
   uploadedAttachment,
+  widgetDocument,
 } from './fixtures';
 
 /** Что проверить в кадре. Пустой селектор означает сам элемент `<palatium-assistant>`. */
@@ -90,14 +91,24 @@ export const STATE_MATRIX: readonly WidgetState[] = [
   {
     id: 'empty',
     title: 'Пустой диалог',
-    proves: 'Виджет стартует автономно, показывает подсказки и не даёт отправить пустоту.',
+    proves:
+      'Виджет поднимается сам (элемент смонтирован без host-контекста), показывает домашний композер и не даёт отправить пустое сообщение.',
     api: [],
     checks: [
       { kind: 'count', selector: '.msg', count: 0 },
-      { kind: 'text', selector: '.empty h2', contains: 'Спросите что угодно' },
-      { kind: 'count', selector: '.suggestion', count: 2 },
+      // Пустой экран — композер с домашним плейсхолдером: отдельного `h2` в
+      // лендинге больше нет, поэтому проверяется то, что видит пользователь.
+      {
+        kind: 'attr',
+        selector: '.composer-textarea',
+        name: 'placeholder',
+        value: 'Спросите что угодно или поручите задачу агенту…',
+      },
+      { kind: 'visible', selector: '.composer-capsule' },
       { kind: 'disabled', selector: '.send-btn' },
-      { kind: 'text', selector: '.dev-badge:has-text("автономно")', contains: 'автономно' },
+      // Пустой селектор = сам `<palatium-assistant>`: кадр доказывает, что виджет
+      // смонтировался в автономном стенде (host-бейджа в standalone нет).
+      { kind: 'visible', selector: '' },
       { kind: 'noEnglish' },
     ],
   },
@@ -174,20 +185,46 @@ export const STATE_MATRIX: readonly WidgetState[] = [
   {
     id: 'answer',
     title: 'Ответ агента',
-    proves: 'Структурированный ответ рендерится блоками и получает полный набор действий.',
+    proves:
+      'Структурированный ответ рендерится блоками в ленте и не превращается в артефакт по массе.',
     api: [{ key: 'intents.process.stream', replies: [{ json: formatterResult() }] }],
     drive: async page => ask(page, 'Составь письмо'),
     checks: [
-      { kind: 'visible', selector: '.msg.assistant .artifact-anchor' },
-      { kind: 'visible', selector: '.artifact-pane .block-paragraph' },
-      { kind: 'visible', selector: '.artifact-pane .kv-row' },
-      {
-        kind: 'attr',
-        selector: '.artifact-pane .msg-actions button',
-        name: 'aria-label',
-        value: 'Ответ полезен',
-      },
+      { kind: 'visible', selector: '.msg.assistant .block-paragraph' },
+      { kind: 'visible', selector: '.msg.assistant .kv-row' },
+      // Kimi Work: the answer body is not a built object — no artifact card.
+      { kind: 'count', selector: '.answer-file-card', count: 0 },
+      // Действия ответа живут под ответом (панель артефакта их не дублирует):
+      // оценка — по имени, экспорт — меню рядом с ней (ADR 0006 §2).
+      { kind: 'visible', selector: '.msg.assistant .msg-actions [aria-label="Ответ полезен"]' },
+      { kind: 'visible', selector: '.msg.assistant .msg-actions [aria-label="Скачать ответ"]' },
       { kind: 'hidden', selector: '.thinking-indicator' },
+      { kind: 'noEnglish' },
+    ],
+  },
+  {
+    id: 'artifact.widget',
+    title: 'Артефакт-виджет',
+    proves:
+      'Карточка артефакта — указатель на внешний объект; панель открывается по клику и показывает объект, а не копию ответа.',
+    api: [
+      {
+        key: 'intents.process.stream',
+        replies: [{ json: formatterResult({ output: widgetDocument() }) }],
+      },
+    ],
+    drive: async page => {
+      await ask(page, 'Сделай дашборд входящих');
+      await page.getByRole('button', { name: 'Открыть артефакт' }).click();
+    },
+    checks: [
+      { kind: 'visible', selector: '.artifact-pane .widget-embed--pane' },
+      { kind: 'count', selector: '.artifact-pane .block-paragraph', count: 0 },
+      // Панель — объект, а не второй экран ответа: ни прозы, ни адреса-указателя
+      // (`ref_id`), ни действий над текстом ответа.
+      { kind: 'count', selector: '.artifact-pane .widget-ref', count: 0 },
+      { kind: 'count', selector: '.artifact-pane .msg-actions', count: 0 },
+      { kind: 'visible', selector: '.side-console-resizer__hit' },
       { kind: 'noEnglish' },
     ],
   },
@@ -204,7 +241,8 @@ export const STATE_MATRIX: readonly WidgetState[] = [
     drive: async page => ask(page, 'Составь письмо'),
     checks: [
       { kind: 'text', selector: '.msg-error', contains: 'LiteLLM недоступен' },
-      { kind: 'count', selector: '.msg-actions', count: 0 },
+      // Ход закончился ошибкой: у ответа нет панели действий (только текст причины).
+      { kind: 'count', selector: '.msg.assistant .msg-actions', count: 0 },
       { kind: 'noEnglish' },
     ],
   },
@@ -224,7 +262,8 @@ export const STATE_MATRIX: readonly WidgetState[] = [
       { kind: 'text', selector: '.hitl-kicker', contains: 'Выберите один вариант' },
       { kind: 'count', selector: '.hitl-options button', count: 2 },
       { kind: 'attr', selector: '.hitl-options', name: 'aria-label', value: 'Варианты' },
-      { kind: 'visible', selector: '.hitl-choice-hint' },
+      // Подсказка — sr-only (карточки и так кликабельны), но она должна быть в DOM.
+      { kind: 'text', selector: '.hitl-card .sr-only', contains: 'Нажмите одну из карточек' },
       { kind: 'noEnglish' },
     ],
   },
@@ -261,13 +300,13 @@ export const STATE_MATRIX: readonly WidgetState[] = [
       await ask(page, 'Отправь письмо');
       await page.getByRole('button', { name: 'Отправить', exact: true }).click();
       await page.locator('.hitl-step-up-input').fill('idp.jwt.assertion');
-      await page.getByRole('button', { name: 'Отправить step-up' }).click();
+      await page.locator('.hitl-step-up-form button.action-primary').click();
     },
     checks: [
-      // После резолва карточка уходит; достойный документ открывается в Artifacts.
+      // После резолва карточка уходит; ответ остаётся в ленте (проза — не артефакт).
       { kind: 'hidden', selector: '.hitl-card' },
       { kind: 'hidden', selector: '.hitl-step-up-form' },
-      { kind: 'visible', selector: '.artifact-pane .block-paragraph' },
+      { kind: 'visible', selector: '.msg.assistant .block-paragraph' },
       { kind: 'noEnglish' },
     ],
   },
@@ -284,7 +323,8 @@ export const STATE_MATRIX: readonly WidgetState[] = [
     ],
     drive: async page => {
       await ask(page, 'Какой тон?');
-      await page.getByRole('button', { name: 'Официальный' }).click();
+      // Выбор — радиогруппа, а не кнопки: роль элемента часть контракта.
+      await page.getByRole('radio', { name: 'Официальный' }).click();
     },
     checks: [
       { kind: 'text', selector: '.msg-error', contains: 'Срок действия карточки истёк.' },
@@ -293,102 +333,32 @@ export const STATE_MATRIX: readonly WidgetState[] = [
     ],
   },
   {
-    id: 'memory.save',
-    title: 'Память: сохранение',
-    proves: 'Мутация памяти не происходит напрямую — пользователь получает HITL-карточку.',
+    id: 'memory.clear',
+    title: 'Память: очистка через HITL',
+    proves:
+      'Мутация памяти не происходит напрямую: Settings просит карточку, а стирание подтверждает человек.',
     api: [
       {
-        key: 'memory.save',
-        replies: [
-          {
-            json: {
-              ...choiceCard({ title: 'Сохранить в память?', purpose: 'quality_review' }),
-            },
-          },
-        ],
+        key: 'memory.clear',
+        replies: [{ json: choiceCard({ title: 'Очистить всю память?' }) }],
       },
     ],
     drive: async page => {
-      await page.getByRole('button', { name: 'Инструменты композера' }).click();
-      await page.getByRole('menuitem', { name: 'Память' }).click();
-      await page.locator('.memory-input').fill('pref-lang');
-      await page.locator('.memory-textarea').fill('Общается по-русски');
-      await page.getByRole('button', { name: 'Запросить сохранение' }).click();
+      // Футер рейла лежит вне вьюпорта стэнда: событие шлём на сам триггер меню,
+      // иначе Playwright отказывается кликать по невидимой области.
+      await page.locator('.history-sidebar__profile-row button').dispatchEvent('click');
+      await page.getByRole('menuitem', { name: 'Настройки' }).click();
+      await page.getByRole('button', { name: 'Память чата' }).click();
+      await page.getByRole('button', { name: 'Очистить память' }).click();
+      await page.getByRole('button', { name: 'Продолжить' }).click();
     },
     checks: [
       {
         kind: 'text',
         selector: '.msg.assistant .block-paragraph',
-        contains: 'Сохранение в память ожидает подтверждения',
+        contains: 'Очистка памяти ожидает подтверждения',
       },
       { kind: 'visible', selector: '.hitl-card' },
-      { kind: 'noEnglish' },
-    ],
-  },
-  {
-    id: 'memory.forget',
-    title: 'Память: забывание',
-    proves: 'Удаление записи из памяти идёт тем же путём: HITL-карточка, а не прямой вызов.',
-    api: [
-      {
-        key: 'memory.forget',
-        replies: [
-          {
-            json: {
-              ...choiceCard({ title: 'Забыть запись?', purpose: 'quality_review' }),
-            },
-          },
-        ],
-      },
-    ],
-    drive: async page => {
-      await page.getByRole('button', { name: 'Инструменты композера' }).click();
-      await page.getByRole('menuitem', { name: 'Память' }).click();
-      await page.getByRole('tab', { name: 'Забыть' }).click();
-      // Поле ровно одно — ключ записи: текст для забывания не нужен.
-      await page.locator('.memory-input').fill('pref-lang');
-      await page.getByRole('button', { name: 'Запросить забывание' }).click();
-    },
-    checks: [
-      {
-        kind: 'text',
-        selector: '.msg.assistant .block-paragraph',
-        contains: 'Забывание из памяти ожидает подтверждения',
-      },
-      { kind: 'visible', selector: '.hitl-card' },
-      { kind: 'hidden', selector: '.memory-textarea' },
-      { kind: 'noEnglish' },
-    ],
-  },
-  {
-    id: 'memory.extract',
-    title: 'Память: извлечение из диалога',
-    proves: 'extract = transcript → medium (не путать с promote).',
-    api: [
-      {
-        key: 'memory.extract',
-        replies: [
-          {
-            json: {
-              ...choiceCard({ title: 'Извлечь факты?', purpose: 'quality_review' }),
-            },
-          },
-        ],
-      },
-    ],
-    drive: async page => {
-      await page.getByRole('button', { name: 'Инструменты композера' }).click();
-      await page.getByRole('menuitem', { name: 'Память' }).click();
-      await page.getByRole('tab', { name: 'Извлечь' }).click();
-      await page.getByRole('button', { name: 'Запросить извлечение' }).click();
-    },
-    checks: [
-      { kind: 'text', selector: '.memory-hint', contains: 'sleep-time extract' },
-      {
-        kind: 'text',
-        selector: '.msg.assistant .block-paragraph',
-        contains: 'Извлечение из диалога ожидает подтверждения',
-      },
       { kind: 'noEnglish' },
     ],
   },
@@ -400,6 +370,11 @@ export const STATE_MATRIX: readonly WidgetState[] = [
       { key: 'attachments.init', replies: [{ json: attachmentTicket() }] },
       { key: 'attachments.content', replies: [{ json: uploadedAttachment() }] },
       { key: 'attachments.complete', replies: [{ json: readyAttachment() }] },
+      {
+        // Список файлов треда — серверный (ADR-0040): готовый файл виден и там.
+        key: 'attachments.list',
+        replies: [{ json: { thread_id: 'thread-e2e', items: [readyAttachment()] } }],
+      },
       { key: 'intents.process.stream', replies: [{ json: formatterResult() }] },
     ],
     drive: async page => {
@@ -408,7 +383,7 @@ export const STATE_MATRIX: readonly WidgetState[] = [
       await ask(page, 'Что в договоре?');
     },
     checks: [
-      { kind: 'text', selector: '.msg.user .bubble-attachments', contains: 'dogovor.pdf' },
+      { kind: 'text', selector: '.msg.user .user-file-list', contains: 'dogovor.pdf' },
       // Чипы снимаются после отправки: файл уже в этом ходе, повторно он не уедет.
       { kind: 'hidden', selector: '.attachment-chip' },
       { kind: 'noEnglish' },
@@ -431,7 +406,11 @@ export const STATE_MATRIX: readonly WidgetState[] = [
       await page.locator('.attachment-chip.is-failed').waitFor();
     },
     checks: [
-      { kind: 'text', selector: '.attachment-reason', contains: 'обнаружено вредоносное ПО' },
+      {
+        kind: 'text',
+        selector: '.attachment-chip .attachment-size',
+        contains: 'обнаружено вредоносное ПО',
+      },
       { kind: 'count', selector: '.attachment-chip', count: 1 },
       { kind: 'noEnglish' },
     ],
@@ -443,7 +422,7 @@ export const STATE_MATRIX: readonly WidgetState[] = [
       'close()/open() переключают состояние, отражают его в `[collapsed]` и не теряют диалог.',
     api: [],
     drive: async page => {
-      await page.getByRole('button', { name: 'Свернуть: close()' }).click();
+      await page.getByRole('button', { name: 'close()' }).click();
       await page.locator('.launcher').waitFor();
     },
     checks: [
@@ -456,13 +435,14 @@ export const STATE_MATRIX: readonly WidgetState[] = [
   {
     id: 'theme.light',
     title: 'Светлая тема (opt-in хоста)',
-    proves: 'Тема переключается атрибутом `data-theme`, а не системной настройкой пользователя.',
+    proves:
+      'Тема объявлена атрибутом `data-theme` на хосте (по умолчанию light), а не системной настройкой пользователя.',
     api: [],
-    drive: async page => {
-      await page.getByRole('button', { name: 'Тема: светлая' }).click();
-    },
+    // Стендовая кнопка «Тема: светлая» снимает атрибут: на загруженном хосте он уже
+    // выставлен виджетом (`ensureDefaultTheme`), поэтому кадр фиксирует это состояние.
     checks: [
-      { kind: 'cssVar', selector: '', name: '--bg', value: '#f6f7f9' },
+      // Токены объявлены на хосте виджета (Shadow DOM), как и сам `data-theme`.
+      { kind: 'cssVar', selector: '', name: '--bg', value: '#fbfaf9' },
       { kind: 'attr', selector: '', name: 'data-theme', value: 'light' },
       { kind: 'noEnglish' },
     ],

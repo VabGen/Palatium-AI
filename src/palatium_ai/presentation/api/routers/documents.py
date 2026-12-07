@@ -13,11 +13,15 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from palatium_ai.application.services.document_export_service import ExportFormatUnavailableError
+from palatium_ai.core.logging import get_logger
+from palatium_ai.domain.attachments import AttachmentError
 from palatium_ai.domain.content import ContentDocument
 from palatium_ai.domain.hitl.cards import HITLCardView
 from palatium_ai.presentation.resources import get_app_resources
 from palatium_ai.presentation.security.deps import get_principal
 from palatium_ai.presentation.security.ownership import load_session_for_principal
+
+logger = get_logger(__name__)
 
 router = APIRouter()
 
@@ -25,6 +29,8 @@ router = APIRouter()
 #: Serving it as ``application/octet-stream`` makes browsers save a nameless blob and
 #: LibreOffice refuse the file, so the format is declared, not sniffed client-side (ADR-0018).
 _DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+#: XLSX is also an OOXML zip; Excel/Numbers refuse the file under a generic octet-stream.
+_XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 class ContentExportRequest(BaseModel):
@@ -35,6 +41,11 @@ class ContentExportRequest(BaseModel):
     thread_id: str = Field(min_length=1, max_length=128)
 
     document: ContentDocument
+
+    #: ``FormatterTaskResult.task_id`` of the answer this file was rendered from.
+    #: Optional: a legacy payload still downloads, it just cannot be deduplicated
+    #: or traced back to its turn (ADR-0040).
+    task_id: str | None = Field(default=None, max_length=128)
 
 
 #: Name kept for callers that imported the PDF-only request before DOCX existed.
@@ -117,6 +128,16 @@ async def export_content_document_pdf(body: ContentExportRequest, request: Reque
     )
 
     pdf_bytes = resources.document_export_service.export_pdf(body.document)
+    await _register_export(
+        request=request,
+        user_id=principal.subject,
+        thread_id=body.thread_id,
+        title=body.document.title,
+        data=pdf_bytes,
+        media_type="application/pdf",
+        suffix="pdf",
+        task_id=body.task_id,
+    )
 
     return Response(
         content=pdf_bytes,
@@ -146,10 +167,63 @@ async def export_content_document_docx(body: ContentExportRequest, request: Requ
         # Fail-closed: a ``.docx`` download must never carry bytes of another format.
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="DOCX export unavailable") from exc
 
+    await _register_export(
+        request=request,
+        user_id=principal.subject,
+        thread_id=body.thread_id,
+        title=body.document.title,
+        data=docx_bytes,
+        media_type=_DOCX_MEDIA_TYPE,
+        suffix="docx",
+        task_id=body.task_id,
+    )
+
     return Response(
         content=docx_bytes,
         media_type=_DOCX_MEDIA_TYPE,
         headers={"Content-Disposition": _content_disposition(body.document.title, suffix="docx")},
+    )
+
+
+@router.post("/export/xlsx")
+async def export_content_document_xlsx(body: ContentExportRequest, request: Request) -> Response:
+    """Тот же ContentDocument в XLSX (ADR-0041): сетка, не второй писатель."""
+    principal = get_principal(request)
+
+    resources = get_app_resources(request.app)
+
+    await load_session_for_principal(
+        request=request,
+        principal=principal,
+        session_service=resources.session_service,
+        thread_id=body.thread_id,
+        allow_missing=False,
+    )
+
+    try:
+        xlsx_bytes = resources.document_export_service.export_xlsx(body.document)
+    except ExportFormatUnavailableError as exc:
+        # Fail-closed: a ``.xlsx`` download must never carry bytes of another format.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="XLSX export unavailable",
+        ) from exc
+
+    await _register_export(
+        request=request,
+        user_id=principal.subject,
+        thread_id=body.thread_id,
+        title=body.document.title,
+        data=xlsx_bytes,
+        media_type=_XLSX_MEDIA_TYPE,
+        suffix="xlsx",
+        task_id=body.task_id,
+    )
+
+    return Response(
+        content=xlsx_bytes,
+        media_type=_XLSX_MEDIA_TYPE,
+        headers={"Content-Disposition": _content_disposition(body.document.title, suffix="xlsx")},
     )
 
 
@@ -247,6 +321,47 @@ async def commit_document_ingest(body: IngestCommitRequest, request: Request) ->
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     return card.without_secrets()
+
+
+async def _register_export(
+    *,
+    request: Request,
+    user_id: str,
+    thread_id: str,
+    title: str | None,
+    data: bytes,
+    media_type: str,
+    suffix: str,
+    task_id: str | None,
+) -> None:
+    """Make the exported file a real thread attachment (ADR-0040).
+
+    The download is the primary outcome and must not be lost to a bookkeeping
+    failure, so a *typed* domain refusal is logged and swallowed here — the bytes
+    still reach the user, the rail just does not gain a row. Anything unexpected
+    keeps propagating: masking it would hide a defect behind a working download.
+    """
+    resources = get_app_resources(request.app)
+    service = resources.attachment_service
+    if service is None:
+        # Attachments unconfigured (lean install): export works, there is no rail.
+        return
+    try:
+        await service.register_generated(
+            user_id=user_id,
+            thread_id=thread_id,
+            filename=f"{_safe_download_stem(title)}.{suffix}",
+            mime_type=media_type,
+            data=data,
+            source_task_id=task_id,
+        )
+    except AttachmentError as exc:
+        logger.warning(
+            "export.attachment_registration_refused",
+            thread_id=thread_id,
+            media_type=media_type,
+            reason=str(exc),
+        )
 
 
 def _content_disposition(title: str | None, *, suffix: str = "pdf") -> str:

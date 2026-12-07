@@ -1,17 +1,29 @@
-import { useId, useRef, useState, type RefObject } from 'react';
+import { useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { IconCheck, IconChevronLeft, IconGlobe } from '../icons/kimiStroke';
 import { KimiToolkitGlyph, type KimiToolkitName } from '../icons/kimiToolkitGlyphs';
-import { PLUGINS_CATALOG, TOOLKIT_PLUGIN_IDS } from '../mocks/pluginsCatalog';
+import { TOOLKIT_PLUGIN_IDS } from '../lib/pluginLayout';
+import type { PluginItem } from '../lib/pluginCatalog';
+import { usePluginCatalog } from '../lib/usePluginCatalog';
 import { PluginLogo } from './ui/PluginLogo';
 import { PopoverSurface } from './ui/PopoverSurface';
+import { SkillAreaIcon } from './ui/SkillAreaIcon';
 
 export type SlashAction =
   | { kind: 'attach' }
   | { kind: 'plugins' }
   | { kind: 'skills' }
+  | { kind: 'skill'; name: string }
   | { kind: 'goal' }
   | { kind: 'plugin'; id: string }
   | { kind: 'webSearch'; mode: 'auto' | 'off' };
+
+/** One attachable skill in the nested `Skills` panel (stage 4 composer pins). */
+export type SlashSkillOption = {
+  name: string;
+  /** Card description, already localized by the server. */
+  description: string;
+  category?: string | null;
+};
 
 export type SlashPaletteProps = {
   open: boolean;
@@ -29,12 +41,22 @@ export type SlashPaletteProps = {
   variant?: 'home' | 'chat';
   /** Current web-search preference for the nested panel checkmark. */
   webSearchMode?: 'auto' | 'off';
+  /** Skills the composer may pin to this turn (stage 4); empty hides nothing but the rows. */
+  skillOptions?: readonly SlashSkillOption[];
+  /** Names already pinned — the panel shows a check, and a second click unpins. */
+  attachedSkillNames?: readonly string[];
+  /** Toggle one pin without leaving the panel (the turn is not started yet). */
+  onToggleSkill?: (name: string) => void;
   labels: {
     addFiles: string;
     plugins: string;
     pluginsDesc: string;
     skills: string;
     skillsDesc: string;
+    skillsBack: string;
+    skillsAll: string;
+    skillsEmpty: string;
+    skillsPinned: string;
     goal: string;
     goalDesc: string;
     webSearch: string;
@@ -77,11 +99,17 @@ const HOME_CORE: HomeRow[] = [
   },
 ];
 
-const TOOLKIT_PLUGINS = TOOLKIT_PLUGIN_IDS.map(id =>
-  PLUGINS_CATALOG.find(plugin => plugin.id === id)
-).filter(plugin => plugin !== undefined);
+/**
+ * Tool rows: only the plugins this deployment actually lists (ADR-0043 S3). A mock row
+ * that opens nothing is worse than a short menu — the catalog is the server's.
+ */
+function toolkitPlugins(items: readonly PluginItem[]): PluginItem[] {
+  return TOOLKIT_PLUGIN_IDS.map(id => items.find(plugin => plugin.id === id)).filter(
+    (plugin): plugin is PluginItem => plugin !== undefined
+  );
+}
 
-type Panel = 'root' | 'webSearch';
+type Panel = 'root' | 'webSearch' | 'skills';
 
 /**
  * Toolkit menu attached to the composer's `+` (kimi.ai `.toolkit-panel`).
@@ -101,6 +129,9 @@ export function SlashPalette({
   onDismiss,
   variant = 'home',
   webSearchMode = 'auto',
+  skillOptions = [],
+  attachedSkillNames = [],
+  onToggleSkill,
   labels,
   onSelect,
 }: SlashPaletteProps) {
@@ -109,6 +140,8 @@ export function SlashPalette({
   const [panel, setPanel] = useState<Panel>('root');
   // Closed palette always paints root; remount via `key` from Composer resets nest.
   const activePanel: Panel = open ? panel : 'root';
+  const catalog = usePluginCatalog();
+  const toolkit = useMemo(() => toolkitPlugins(catalog.items), [catalog.items]);
 
   const isChat = variant === 'chat';
 
@@ -124,7 +157,7 @@ export function SlashPalette({
       matchWidth
       id={listId}
       className={`slash-palette${isChat ? ' slash-palette--chat' : ''}${
-        activePanel === 'webSearch' ? ' slash-palette--nested' : ''
+        activePanel === 'root' ? '' : ' slash-palette--nested'
       }`}
       role="listbox"
       label={labels.plugins}
@@ -135,7 +168,61 @@ export function SlashPalette({
         ...(keepOpenRef ? [keepOpenRef] : []),
       ]}
     >
-      {activePanel === 'webSearch' ? (
+      {activePanel === 'skills' ? (
+        <ul className="slash-palette__list">
+          <li>
+            <button
+              type="button"
+              className="slash-palette__item slash-palette__item--back icon-hover"
+              onClick={() => setPanel('root')}
+            >
+              <IconChevronLeft size={16} aria-hidden />
+              <span className="slash-palette__label">{labels.skillsBack}</span>
+            </button>
+          </li>
+          {skillOptions.length === 0 ? (
+            <li className="slash-palette__empty">{labels.skillsEmpty}</li>
+          ) : (
+            skillOptions.map(skill => {
+              const pinned = attachedSkillNames.includes(skill.name);
+              return (
+                <li key={skill.name}>
+                  <button
+                    type="button"
+                    className={`slash-palette__item slash-palette__item--choice icon-hover${
+                      pinned ? ' is-selected' : ''
+                    }`}
+                    role="option"
+                    aria-selected={pinned}
+                    /* aria-label carries the state too: the check is a glyph, not text. */
+                    aria-label={`${skill.name}${pinned ? ` — ${labels.skillsPinned}` : ''}`}
+                    onClick={() => onToggleSkill?.(skill.name)}
+                  >
+                    <SkillAreaIcon area={skill.category ?? 'other'} size={18} />
+                    <span className="slash-palette__choice-text">
+                      <span className="slash-palette__label">{skill.name}</span>
+                      <span className="slash-palette__desc">{skill.description}</span>
+                    </span>
+                    {pinned ? (
+                      <IconCheck size={16} className="slash-palette__check" aria-hidden />
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })
+          )}
+          <li>
+            <button
+              type="button"
+              className="slash-palette__item slash-palette__item--back icon-hover"
+              role="option"
+              onClick={() => onSelect({ kind: 'skills' })}
+            >
+              <span className="slash-palette__label">{labels.skillsAll}</span>
+            </button>
+          </li>
+        </ul>
+      ) : activePanel === 'webSearch' ? (
         <ul className="slash-palette__list">
           <li>
             <button
@@ -204,6 +291,17 @@ export function SlashPalette({
               type="button"
               className="slash-palette__item icon-hover"
               role="option"
+              onClick={() => setPanel('skills')}
+            >
+              <KimiToolkitGlyph name="skills" size={18} />
+              <span className="slash-palette__label">{labels.skills}</span>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              className="slash-palette__item icon-hover"
+              role="option"
               onClick={() => setPanel('webSearch')}
             >
               <IconGlobe size={18} />
@@ -220,7 +318,11 @@ export function SlashPalette({
                 type="button"
                 className="slash-palette__item icon-hover"
                 role="option"
-                onClick={() => onSelect(row.action)}
+                onClick={() =>
+                  /* «Skills» opens the pin list (stage 4). The list keeps «Все навыки»
+                     as its last row, so the page is one click further, not gone. */
+                  row.action.kind === 'skills' ? setPanel('skills') : onSelect(row.action)
+                }
               >
                 <KimiToolkitGlyph name={row.glyph} size={18} />
                 <span className="slash-palette__label">{labels[row.labelKey]}</span>
@@ -230,7 +332,7 @@ export function SlashPalette({
               </button>
             </li>
           ))}
-          {TOOLKIT_PLUGINS.map(plugin => (
+          {toolkit.map(plugin => (
             <li key={plugin.id}>
               <button
                 type="button"

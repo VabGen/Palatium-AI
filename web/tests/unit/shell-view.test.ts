@@ -3,8 +3,11 @@ import {
   hashForProject,
   hashForProjectCreate,
   hashForShellView,
+  isSettingsIndexHash,
   isShellView,
   projectIdFromHash,
+  SETTINGS_INDEX_HASH,
+  settingsSectionFromHash,
   shellViewFromHash,
 } from '../../src/lib/shellView';
 
@@ -40,5 +43,16 @@ describe('shellView', () => {
     expect(isShellView('inspiration')).toBe(false);
     expect(isShellView('project-create')).toBe(true);
     expect(isShellView('billing')).toBe(false);
+  });
+
+  it('separates the settings index from its sections', () => {
+    // `#/settings` = the narrow drill-down list; a tail = one section.
+    expect(hashForShellView('settings')).toBe(SETTINGS_INDEX_HASH);
+    expect(isSettingsIndexHash(SETTINGS_INDEX_HASH)).toBe(true);
+    expect(isSettingsIndexHash('#/settings/')).toBe(true);
+    expect(isSettingsIndexHash('#/settings/chat')).toBe(false);
+    // Wide screens keep account as the landing section.
+    expect(settingsSectionFromHash(SETTINGS_INDEX_HASH)).toBe('account');
+    expect(settingsSectionFromHash('#/settings/memory')).toBe('memory');
   });
 });

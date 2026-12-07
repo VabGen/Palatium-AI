@@ -1,20 +1,38 @@
 import { useId, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 import {
   IconFileText,
+  IconLoader,
   IconMoreHorizontal,
   IconPencil,
   IconPin,
   IconPlus,
   IconTrash,
+  IconX,
 } from '../icons/kimiStroke';
 import { KimiGlyph } from '../icons/kimiNavGlyphs';
+import { attachmentRefusalReason, formatAttachmentSize } from '../lib/attachments';
 import { t } from '../i18n';
+import { userFacingErrorText } from '../lib/userFacingError';
 import { KimiDialog } from './KimiDialog';
 import { KimiMenu } from './ui/KimiDropdown';
 
+export type ProjectUploadedFile = {
+  readonly localId: string;
+  readonly filename: string;
+  readonly sizeBytes: number;
+  readonly status: 'uploading' | 'ready' | 'failed';
+  readonly attachmentId?: string;
+  readonly error?: string;
+};
+
 export type ProjectWorkspacePageProps = {
   title: string;
-  onAddFiles?: (files: FileList) => void;
+  /**
+   * Project KB upload (`mode=index`). Must NOT stage chips in the chat composer —
+   * files belong to the project Files card (kimi.ai `/project/{id}`).
+   */
+  onUploadProjectFile?: (file: File) => Promise<{ attachmentId: string; filename: string }>;
   onRename?: () => void;
   onPinTop?: () => void;
   onDelete?: () => void;
@@ -26,7 +44,7 @@ export type ProjectWorkspacePageProps = {
  */
 export function ProjectWorkspacePage({
   title,
-  onAddFiles,
+  onUploadProjectFile,
   onRename,
   onPinTop,
   onDelete,
@@ -35,6 +53,7 @@ export function ProjectWorkspacePage({
   const [filesOpen, setFilesOpen] = useState(false);
   const [instructions, setInstructions] = useState('');
   const [savedInstructions, setSavedInstructions] = useState('');
+  const [files, setFiles] = useState<readonly ProjectUploadedFile[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const instructionsId = useId();
 
@@ -47,6 +66,102 @@ export function ProjectWorkspacePage({
     setSavedInstructions(instructions.trim());
     setInstructionsOpen(false);
   };
+
+  const enqueueProjectFiles = (list: FileList | File[]) => {
+    if (!onUploadProjectFile) {
+      toast.error(t('project.files.uploadUnavailable'));
+      return;
+    }
+    const batch = Array.from(list);
+    if (batch.length === 0) return;
+
+    for (const file of batch) {
+      const refusal = attachmentRefusalReason(file);
+      if (refusal) {
+        toast.error(`${file.name}: ${refusal}`);
+        continue;
+      }
+
+      const localId = crypto.randomUUID();
+      setFiles(prev => [
+        ...prev,
+        {
+          localId,
+          filename: file.name,
+          sizeBytes: file.size,
+          status: 'uploading',
+        },
+      ]);
+
+      void (async () => {
+        try {
+          const stored = await onUploadProjectFile(file);
+          setFiles(prev =>
+            prev.map(row =>
+              row.localId === localId
+                ? {
+                    ...row,
+                    status: 'ready',
+                    attachmentId: stored.attachmentId,
+                    filename: stored.filename || row.filename,
+                    error: undefined,
+                  }
+                : row
+            )
+          );
+        } catch (err) {
+          const message = userFacingErrorText(err, t('toast.uploadFailed'));
+          setFiles(prev =>
+            prev.map(row =>
+              row.localId === localId ? { ...row, status: 'failed', error: message } : row
+            )
+          );
+          toast.error(`${file.name}: ${message.slice(0, 160)}`);
+        }
+      })();
+    }
+  };
+
+  const removeFile = (localId: string) => {
+    setFiles(prev => prev.filter(row => row.localId !== localId));
+  };
+
+  const filesBody = (
+    <ul className="project-files__list">
+      {files.map(row => (
+        <li
+          key={row.localId}
+          className={`project-files__item${row.status === 'failed' ? ' is-failed' : ''}`}
+        >
+          <IconFileText size={16} aria-hidden />
+          <span className="project-files__item-main">
+            <span className="project-files__item-name" title={row.filename}>
+              {row.filename}
+            </span>
+            <span className="project-files__item-meta">
+              {row.status === 'uploading'
+                ? t('project.files.uploading')
+                : row.status === 'failed'
+                  ? row.error?.slice(0, 80) || t('toast.uploadFailed')
+                  : formatAttachmentSize(row.sizeBytes)}
+            </span>
+          </span>
+          {row.status === 'uploading' ? (
+            <IconLoader size={14} className="spin" aria-hidden />
+          ) : (
+            <button
+              type="button"
+              className="project-files__item-remove"
+              aria-label={t('project.files.remove', { name: row.filename })}
+              onClick={() => removeFile(row.localId)}
+            >
+              <IconX size={14} />
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <section className="project-workspace" data-zone="ZONE_BODY">
@@ -129,15 +244,32 @@ export function ProjectWorkspacePage({
             </p>
           </button>
 
-          <button type="button" className="project-card" onClick={() => setFilesOpen(true)}>
-            <span className="project-card__head">
+          <div className="project-card project-card--files">
+            <div className="project-card__head">
               <span className="project-card__title">{t('project.files.title')}</span>
-              <span className="project-card__add" aria-hidden>
+              <button
+                type="button"
+                className="project-card__add"
+                aria-label={t('project.files.addTitle')}
+                onClick={() => setFilesOpen(true)}
+              >
                 <IconPlus size={16} />
-              </span>
-            </span>
-            <p className="project-card__body">{t('project.files.empty')}</p>
-          </button>
+              </button>
+            </div>
+            <div className="project-card__body">
+              {files.length === 0 ? (
+                <button
+                  type="button"
+                  className="project-card__empty"
+                  onClick={() => setFilesOpen(true)}
+                >
+                  {t('project.files.empty')}
+                </button>
+              ) : (
+                filesBody
+              )}
+            </div>
+          </div>
         </aside>
       </div>
 
@@ -217,7 +349,7 @@ export function ProjectWorkspacePage({
           multiple
           onChange={e => {
             if (e.target.files && e.target.files.length > 0) {
-              onAddFiles?.(e.target.files);
+              enqueueProjectFiles(e.target.files);
               setFilesOpen(false);
             }
             e.target.value = '';

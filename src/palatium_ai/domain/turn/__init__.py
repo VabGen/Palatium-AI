@@ -6,10 +6,11 @@
 """
 
 from .state import AddressFormality, Requirement, TurnState
-from .task_state import TASK_STATE_CONTEXT_KEY, Subgoal, TaskState, TaskStatePolicy
+from .task_state import TASK_STATE_CONTEXT_KEY, USER_GOAL_MAX_CHARS, Subgoal, TaskState, TaskStatePolicy
 
 __all__ = [
     "TASK_STATE_CONTEXT_KEY",
+    "USER_GOAL_MAX_CHARS",
     "AddressFormality",
     "Requirement",
     "Subgoal",

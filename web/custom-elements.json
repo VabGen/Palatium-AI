@@ -12,9 +12,8 @@
           "name": "PalatiumAssistantElement",
           "cssProperties": [
             {
-              "description": "— акцент; любой токен из `tokens.css` переопределяется на хосте",
-              "name": "--accent",
-              "default": "#3dbea0"
+              "description": "— Kimi brand blue (`--kimi-brand-blue`); любой токен из `tokens.css` переопределяется на хосте",
+              "name": "--accent"
             }
           ],
           "cssParts": [
@@ -61,6 +60,16 @@
                 "text": "HTMLDivElement"
               },
               "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "#overlay",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLDivElement"
+              },
+              "readonly": true,
+              "description": "Слой поповеров и модалок — ребёнок shadow root, а не `document.body`.\n\nСтили виджета подключены через `adoptedStyleSheets` и действуют только внутри\nshadow tree. Портал наружу оставлял меню и модалки без CSS (нативные рамки,\nсклеенные подписи, дефолтный фокус-ринг). Здесь они получают те же правила,\nа страница СЭД по-прежнему не видит ни одного нашего селектора."
             },
             {
               "kind": "field",
@@ -181,7 +190,7 @@
               "type": {
                 "text": "string"
               },
-              "default": "'palatium-root'"
+              "default": "'palatium-overlay'"
             }
           ],
           "events": [

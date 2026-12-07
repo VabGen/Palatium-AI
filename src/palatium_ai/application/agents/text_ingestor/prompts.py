@@ -4,10 +4,16 @@
 
 from __future__ import annotations
 
+from palatium_ai.application.agents.text_ingestor.config import DEFAULT_MAX_CHUNK_CHARS
 from palatium_ai.core.prompting.fences import escape_fence_markers, fence
 from palatium_ai.domain.agents.text_ingestor import TextChunk
 
-_CHUNK_CHAR_LIMIT = 800
+#: Chunk clipping must follow the chunker, not a second hard-coded number: the chunker
+#: is told ``max_chunk_chars`` per turn (default 1500), so a fixed 800-char clip here
+#: hid half of every ordinary chunk while the prompt said "describe what is visible".
+#: Clipping to the chunker's own limit is a guard against a caller that bypasses it;
+#: for chunks produced by ``chunk_text`` it never fires.
+_CHUNK_CHAR_LIMIT = DEFAULT_MAX_CHUNK_CHARS
 
 TEXT_INGESTOR_CONTEXT_PREFIX_SYSTEM_PROMPT = """# CONTRACT
 Generate short contextual prefixes for document chunks before embedding. The prefix is
@@ -58,22 +64,30 @@ per chunk, in chunk order.
 """
 
 
-def _clip(text: str) -> str:
+def _clip(text: str, limit: int) -> str:
     text = escape_fence_markers(text)
-    if len(text) <= _CHUNK_CHAR_LIMIT:
+    if len(text) <= limit:
         return text
-    return text[:_CHUNK_CHAR_LIMIT] + " […]"
+    return text[:limit] + " […]"
 
 
 def build_context_prefix_user_prompt(
     *,
     document_title: str | None,
     chunks: tuple[TextChunk, ...],
+    max_chunk_chars: int = _CHUNK_CHAR_LIMIT,
 ) -> str:
+    """Build the prefix call payload, clipping at the chunker's own limit.
+
+    ``max_chunk_chars`` is the same knob ``chunk_text`` received this turn, so a chunk
+    the chunker produced is shown whole; only a caller that bypassed the chunker gets a
+    clipped body (and the prompt's "[…]" rule then applies honestly).
+    """
+    limit = max(1, max_chunk_chars)
     lines: list[str] = []
     if document_title:
-        lines.append(fence("document_title", _clip(document_title)))
+        lines.append(fence("document_title", _clip(document_title, limit)))
     lines.append(f"chunk_count: {len(chunks)}")
     lines.append("chunks:")
-    lines.extend(fence("document_chunk", _clip(chunk.text), index=str(chunk.index)) for chunk in chunks)
+    lines.extend(fence("document_chunk", _clip(chunk.text, limit), index=str(chunk.index)) for chunk in chunks)
     return "\n".join(lines)

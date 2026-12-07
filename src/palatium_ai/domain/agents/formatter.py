@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from palatium_ai.domain.agents.context_packet import ContextPacket
 from palatium_ai.domain.agents.contracts import TaskResult
-from palatium_ai.domain.agents.evidence import WorkerResult
+from palatium_ai.domain.agents.evidence import MissingScope, WorkerResult
 from palatium_ai.domain.content import ActionKind, AssumptionBasis, ContentDocument, ProvenanceState
 from palatium_ai.domain.hitl.cards import HITLCardView
 from palatium_ai.domain.memory import DialogTurnWindow
@@ -43,6 +43,9 @@ class FormatterInput(BaseModel):
     #: Reasons the worker could not assert a complete answer even when the measured
     #: record is absent (e.g. an unmeasured refusal path). Never invented by the Formatter.
     worker_missing: tuple[str, ...] = ()
+    #: What ``worker_missing`` covers (``MissingScope``). The renderer must not print
+    #: «в документе не указано» unless the measured scope says the body was read in full.
+    worker_missing_scope: MissingScope = "coverage"
     critic_summary: str | None = None
     requires_review: bool = False
     requires_user_choice: bool = False
@@ -100,10 +103,11 @@ class FormatterInput(BaseModel):
     #: измерен; форматер тогда не рисует блок, а не угадывает файл.
     turn_state: TurnState | None = None
     #: Server-assigned provenance of this turn (ADR 0022). ``unverified`` = the worker
-    #: answered without retrieval hits. The value is *data*, not copy: the document boundary
+    #: answered without retrieval hits; ``not_applicable`` = no check applied (greeting,
+    #: identity, social, refusal). The value is *data*, not copy: the document boundary
     #: renders the localized notice, so the model's input never carries a banner it could
     #: drop, reword or expand into an essay.
-    provenance: ProvenanceState = "verified"
+    provenance: ProvenanceState = "not_applicable"
 
 
 class FormatterTaskResult(TaskResult):

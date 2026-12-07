@@ -1,0 +1,7 @@
+# Agent H held-out grader freeze (H41–H60).
+#
+# The sha256 below is the canonical hash of the H41–H60 held-out module. It is recorded
+# BEFORE the first live baseline and before any further product change, so the final
+# evaluation runs with exactly these criteria. Update the hash ONLY with a conscious,
+# documented criterion change written here and in the PR — never after seeing a result.
+76ab1d31dba65bfe167c319797ab3015b2004fc097ad14804b8b9a82e9cb93a2  src/palatium_ai/domain/mcp/agent_h_heldout_eval.py

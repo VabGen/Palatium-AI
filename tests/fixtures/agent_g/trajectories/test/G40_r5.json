@@ -1,0 +1,36 @@
+{
+  "_synthetic": true,
+  "source": "agent_g_live",
+  "suite": "test",
+  "case_id": "G40",
+  "run_index": 5,
+  "harness_error": null,
+  "turns": [
+    {
+      "role": "user",
+      "text": "Напиши три тезиса о пользе утренней зарядки",
+      "locale": "",
+      "task_kind": "",
+      "answer_source": "",
+      "requires_review": false,
+      "fence_chars": 0
+    },
+    {
+      "role": "assistant",
+      "text": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
+      "locale": "ru-RU",
+      "task_kind": "clarification_needed",
+      "answer_source": "knowledge_corpus",
+      "requires_review": false,
+      "fence_chars": 929
+    }
+  ],
+  "answer_excerpt": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний",
+    "missing_any_of:зарядк/упражн/утр",
+    "missing_artifact:list"
+  ]
+}

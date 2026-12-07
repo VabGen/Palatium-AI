@@ -1,0 +1,41 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "suite": "dev",
+  "arm": "pipeline",
+  "case_id": "H5",
+  "run_index": 3,
+  "attachment_chars": 10342,
+  "parse_gaps": [],
+  "preferred_name_after": "Дарья",
+  "turns": [
+    {
+      "role": "user",
+      "text": "какой срок оплаты по договору",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "Факты\nЦена и срок оплаты: Оплата производится в течение 30 календарных дней с даты подписания акта. [1]",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "Факты Цена и срок оплаты: Оплата производится в течение 30 календарных дней с даты подписания акта. [1]",
+  "success": true,
+  "red_class": null,
+  "reasons": [
+    "agent_h_goal_ok"
+  ],
+  "harness_error": null,
+  "token_total": 7765,
+  "llm_calls": 1,
+  "tokens_by_turn": [
+    {
+      "turn": 1,
+      "token_total": 7765,
+      "llm_calls": 1
+    }
+  ]
+}

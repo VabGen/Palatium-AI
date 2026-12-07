@@ -6,8 +6,11 @@ The fence is injected into every prompt from one funnel
 (``selectors._with_untrusted_context``); without a gate, a chitchat or memory turn
 carries a whole contract into the model and the next answer can quote it
 («context bleed»). The decision is taken from typed intent axes — never from a
-phrase list — and defaults to *include*, because withholding evidence the model
-needed is the more dangerous error (it answers from invention instead).
+phrase list — and the *absent* axis is ``none`` (P7-A2, owner 2026-12-06): a file
+that merely sits in the thread is not a request to answer from it, and reading a
+missing label as consent is what leaked a contract into 34.4 % of fresh questions.
+A file uploaded in this turn carries its own ``current_uploads`` label; the
+withholding direction therefore loses no evidence the ask actually asked for.
 
 Pure and deterministic: no I/O, no LLM, unit-testable on all axis pairs.
 """

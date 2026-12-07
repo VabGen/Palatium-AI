@@ -84,29 +84,39 @@
   --side-console-width: 70%;
   --side-console-width-list: 20rem;
 
-  /* Type scale (Inter body / display hierarchy) */
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-base: 0.9375rem;
-  --text-md: 0.96875rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.375rem;
+  /*
+   * Type scale (denser product chrome):
+   *   2xs 9 · xs 11 · sm 12 · base 13 (UI) · md 14 · lg 15 (reading) · xl 16 · 2xl 20
+   * Root rem = 16px. Compact remaps denser. Editable fields in compact use
+   * `--text-input-min` (16px) so iOS does not zoom the composer.
+   */
+  --text-2xs: 0.5625rem; /* 9 — badges / counters */
+  --text-xs: 0.6875rem; /* 11 */
+  --text-sm: 0.75rem; /* 12 */
+  --text-base: 0.8125rem; /* 13 — sidebar, controls, pills */
+  --text-md: 0.875rem; /* 14 */
+  --text-lg: 0.9375rem; /* 15 — chat body / composer */
+  --text-xl: 1rem; /* 16 */
+  --text-2xl: 1.25rem; /* 20 */
+  --text-wordmark: 2rem; /* home brand mark (CSS box; SVG glyph is viewBox-local) */
+  --text-input-min: 16px; /* iOS zoom floor — px on purpose, not rem */
   --leading-tight: 1.25;
-  --leading-body: 1.6;
-  --leading-prose: 1.65;
+  --leading-body: 1.45;
+  --leading-prose: 1.55;
   --tracking-tight: -0.011em;
   --tracking-display: -0.035em;
 
   /*
    * Compact density (SED ~400px right rail) — remapped on `.shell.is-compact`.
-   * Typography & Layout: same Brand Book scale, one step denser.
+   * Typography & Layout: same scale, one step denser.
    */
-  --text-xs-compact: 0.6875rem; /* 11 */
-  --text-sm-compact: 0.8125rem; /* 13 */
-  --text-base-compact: 0.875rem; /* 14 */
-  --text-md-compact: 0.875rem;
-  --text-lg-compact: 1rem;
-  --text-xl-compact: 1.125rem;
+  --text-2xs-compact: 0.5rem; /* 8 */
+  --text-xs-compact: 0.625rem; /* 10 */
+  --text-sm-compact: 0.6875rem; /* 11 */
+  --text-base-compact: 0.75rem; /* 12 */
+  --text-md-compact: 0.75rem;
+  --text-lg-compact: 0.8125rem; /* 13 */
+  --text-xl-compact: 0.875rem; /* 14 */
   --zone-top-height-compact: 44px;
   --shell-pad-x-compact: var(--space-2); /* 8 */
   --shell-scroll-gutter-compact: 8px;
@@ -195,6 +205,13 @@
   --kimi-mask-heavy: #00000080;
   /* kimi.ai `--Colors-KMBlue` — trailing check / KM blue accent. */
   --kimi-blue-km: #1783ff;
+  /*
+   * Code syntax accents (entity/string green, keyword red). Shiki paints these
+   * through `--sh-*` aliases; the base hues live here so `styles.css` stays free
+   * of raw hex (K1 gate) and dark theme can re-derive them like any other token.
+   */
+  --kimi-code-green: #0a8f6a;
+  --kimi-code-red: #c23b3b;
   --kimi-editor-border: #0000000f;
   --kimi-editor-border-hover: #00000017;
   /* kimi.ai `.kimi-menu`: inset hairline + 0 4px 16px. */
@@ -202,7 +219,10 @@
     inset 0 0 0 0.5px var(--kimi-separator-s1), 0 4px 16px 0 var(--kimi-mask-light);
   /* kimi.ai `.chat-editor-content` resting card (both layers are always on). */
   --kimi-shadow-editor: 0 4px 12px #00000008, 0 5px 16px -4px #00000012;
-  --kimi-shadow-editor-focus: 0 4px 12px #00000008, 0 5px 16px -4px #00000012;
+  /* Focused card sits 2px higher (`.composer-capsule`) — the shadow deepens to
+     read as elevation instead of a smear, and a longer throw replaces the
+     resting 16px one. */
+  --kimi-shadow-editor-focus: 0 6px 16px #0000000a, 0 14px 32px -10px #0000001a;
   /* kimi.ai `.inspiration-detail` sheet. */
   --kimi-shadow-detail: 0 8px 32px #0000001f;
   --kimi-radius-menu: 16px;
@@ -234,12 +254,21 @@
   --accent-contrast: var(--kimi-white);
   --danger: color-mix(in srgb, var(--kimi-blush) 35%, var(--kimi-danger-deep) 65%);
   --warning: var(--kimi-amber);
+  /* Small warning TEXT (risk chip) needs 4.5:1 on the light ground. */
+  --warning-strong: #b45309;
   /* kimi.ai recommendation card: warm cream wash from amber (Color System). */
   --recommend-bg: color-mix(in srgb, var(--kimi-amber) 9%, var(--kimi-pure-white));
   --recommend-border: color-mix(in srgb, var(--kimi-amber) 42%, var(--kimi-pure-white));
   --recommend-fg: var(--kimi-amber);
   --success: color-mix(in srgb, var(--kimi-lime) 40%, var(--kimi-success-deep) 60%);
   --info: var(--kimi-brand-navy);
+  /* Skill area glyphs: one hue per area, used only on the card tile (9% wash + mark). */
+  --skill-area-analysis: #0f9b5a;
+  --skill-area-planning: #b57d12;
+  --skill-area-engineering: #7a5af8;
+  --skill-area-marketing: #d84a63;
+  --skill-area-localization: #0f8f9b;
+  --skill-area-other: #6b7280;
   --user-bg: var(--kimi-gray-f5);
   --msg-assistant-bg: transparent;
   --msg-user-bg: var(--user-bg);
@@ -304,6 +333,15 @@
   --kimi-bg-secondary-90: color-mix(in srgb, var(--kimi-bg-secondary) 90%, transparent);
   --kimi-bg-tertiary: var(--bg-elevated);
   --kimi-bg-tertiary-90: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
+  /*
+   * Primary surface (`--Bg-Primary`): the sticky `#chat-box`, the settings panel
+   * and the showcase cards paint with it. Leaving the light `#fff` here was the
+   * "half the text stayed black / invisible" bug: dark labels on a white slab.
+   */
+  --kimi-bg-primary: var(--bg-elevated);
+  /* Frosted action pills (`--Always-WhiteSecondary`) + GP-secondary gradients. */
+  --kimi-white-secondary: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
+  --kimi-bg-gp-secondary-90: color-mix(in srgb, var(--bg-elevated) 90%, transparent);
   --kimi-labels-primary: color-mix(in srgb, var(--kimi-pure-white) 92%, transparent);
   --kimi-labels-primary-hover: var(--kimi-pure-white);
   --kimi-labels-secondary: color-mix(in srgb, var(--kimi-pure-white) 62%, transparent);
@@ -330,6 +368,16 @@
   --kimi-fill-f4: color-mix(in srgb, var(--kimi-pure-white) 24%, transparent);
   --kimi-mask-light: rgb(0 0 0 / 45%);
   --kimi-mask-heavy: rgb(0 0 0 / 60%);
+  --kimi-editor-border: color-mix(in srgb, var(--kimi-pure-white) 10%, transparent);
+  --kimi-editor-border-hover: color-mix(in srgb, var(--kimi-pure-white) 17%, transparent);
+  /* Shadows need real darkness on the obsidian canvas — black-on-black vanishes. */
+  --kimi-shadow-menu: inset 0 0 0 0.5px var(--kimi-separator-s1), 0 4px 16px 0 rgb(0 0 0 / 48%);
+  --kimi-shadow-editor: 0 4px 12px rgb(0 0 0 / 32%), 0 5px 16px -4px rgb(0 0 0 / 42%);
+  --kimi-shadow-editor-focus: 0 6px 16px rgb(0 0 0 / 36%), 0 14px 32px -10px rgb(0 0 0 / 52%);
+  --kimi-shadow-detail: 0 8px 32px rgb(0 0 0 / 55%);
+  /* Code syntax accents stay legible on the dark code surface. */
+  --kimi-code-green: #4ec9a0;
+  --kimi-code-red: #f0736e;
   --text: var(--kimi-pure-white);
   --text-muted: color-mix(in srgb, var(--kimi-pure-white) 58%, var(--kimi-gray-70) 42%);
   --accent: var(--kimi-brand-blue);
@@ -337,11 +385,18 @@
   --accent-contrast: var(--kimi-white);
   --danger: var(--kimi-blush);
   --warning: var(--kimi-amber);
+  --warning-strong: var(--kimi-amber);
   --recommend-bg: color-mix(in srgb, var(--kimi-amber) 14%, var(--kimi-obsidian));
   --recommend-border: color-mix(in srgb, var(--kimi-amber) 45%, var(--kimi-obsidian));
   --recommend-fg: color-mix(in srgb, var(--kimi-amber) 85%, var(--kimi-pure-white));
   --success: var(--kimi-lime);
   --info: var(--kimi-brand-blue-bright);
+  --skill-area-analysis: #3ecf8e;
+  --skill-area-planning: #ddaa3d;
+  --skill-area-engineering: #9d86ff;
+  --skill-area-marketing: #f0728a;
+  --skill-area-localization: #3fbfc9;
+  --skill-area-other: #99a1ab;
   --user-bg: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated));
   --msg-assistant-bg: transparent;
   --msg-user-bg: var(--user-bg);

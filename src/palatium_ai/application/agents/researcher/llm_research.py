@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
@@ -33,7 +34,7 @@ from palatium_ai.application.agents.researcher.prompts import (
     RESEARCHER_UNGROUNDED_SYSTEM_NOTE,
 )
 from palatium_ai.application.agents.researcher.schema import ResearcherSynthesisWire
-from palatium_ai.application.agents.skill_hydrate import hydrate_skill_references
+from palatium_ai.application.agents.skill_hydrate import as_low_trust_tool_content, hydrate_skill_references
 from palatium_ai.application.services.evidence_measure import (
     mint_absent_gap_finding,
     worker_result_from_sources,
@@ -48,6 +49,7 @@ from palatium_ai.domain.content.page_markers import strip_page_markers
 from palatium_ai.domain.dialog.history import history_messages, limit_history_messages
 from palatium_ai.domain.llm.models import ChatMessage, DocumentPart, ImagePart
 from palatium_ai.domain.memory.tool_output import wrap_untrusted_tool_output
+from palatium_ai.domain.policies.answer_source import information_need_for
 from palatium_ai.domain.policies.expand_answer import ExpandAnswerPolicy
 from palatium_ai.domain.policies.file_reference import FileReferencePolicy
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
@@ -55,7 +57,8 @@ from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, Pro
 from palatium_ai.domain.policies.researcher_observation import ResearcherObservationPolicy
 from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 from palatium_ai.domain.policies.value_grounding import (
-    DEFAULT_REQUISITE_FIELDS,
+    FIELD_LABELS_RU,
+    AskGroundingClass,
     ValueGroundingPolicy,
 )
 
@@ -66,6 +69,10 @@ if TYPE_CHECKING:
     from palatium_ai.domain.ports.mcp import MCPRegistryPort, McpToolCallRecorderPort
 
 logger = get_logger(__name__)
+
+
+#: One expand-repair synthesis call (extra revision hint → new output).
+SynthesizeCall = Callable[[str], Awaitable[ResearcherOutput]]
 
 
 def _expand_ask(task_input: ResearcherInput) -> str:
@@ -160,7 +167,7 @@ async def run_llm_research(
     project_agents_md: str = "",
 ) -> AgentOutput:
     # P4: factual / absent asks over a this-turn fence → measure before LLM dump.
-    grounded = _try_value_ground_fence(
+    grounded = value_grounded_fence_output(
         task_input,
         task_id=task_id,
         confidence_threshold=config.confidence_threshold,
@@ -205,14 +212,17 @@ async def run_llm_research(
     user_content = json.dumps(
         _researcher_user_payload(
             task_input,
-            skill_references=skill_references,
             grounding_degraded=grounding_degraded,
             fence_body=fence_body,
         ),
         ensure_ascii=False,
     )
-    # I4: attachment bodies are tool results (fenced), never the user turn.
-    tool_contents = _attached_files_tool_contents(task_input.context_packet.untrusted_context)
+    # I4: attachment bodies are tool results (fenced), never the user turn. Skill bodies
+    # travel the same way: they are MCP data, and the user did not type them.
+    tool_contents = (
+        *_attached_files_tool_contents(task_input.context_packet.untrusted_context),
+        *_skill_tool_content(skill_references),
+    )
     # CMD2 tiers: memory + skill index in context; ask in volatile user turn.
     assembled = PromptAssemblyPolicy.assemble(
         PromptAssemblyParts(
@@ -220,7 +230,7 @@ async def run_llm_research(
                 grounding_degraded=grounding_degraded,
                 wants_expand=wants_expand,
                 fence_body=fence_body,
-                answer_source=str(task_input.context_packet.answer_source or ""),
+                answer_source=str(task_input.context_packet.answer_source),
             ),
             project_agents_md=project_agents_md,
             skill_catalog=skill_catalog,
@@ -288,7 +298,6 @@ async def run_llm_research(
 def _researcher_user_payload(
     task_input: ResearcherInput,
     *,
-    skill_references: object,
     grounding_degraded: bool,
     fence_body: str,
 ) -> dict[str, object]:
@@ -304,9 +313,8 @@ def _researcher_user_payload(
             "Template: keep the fragment's own words, then ≤1 short meaning/calc clause "
             "built only from fragment tokens + allowed glue "
             "(означает/начисляется/ограничена/лимит/потолок/расчёт/размер/пеня/штраф). "
-            "Do NOT add process/legal invents: заключен/может/подлежат/рассмотрению/"
-            "определяется/истекает/участвуют/выступают/перечень/города/двумя/лицами/"
-            "обязательств/момента подписания. No new quantities, courts, cities, SKUs, "
+            "Do NOT add process/legal invents, new parties, or outcomes the fragment "
+            "does not state. No new quantities, courts, cities, SKUs, "
             "roles absent from fragments, hedges, passport/type frames. "
             "Locale: answer in the thread language of the brief/prior (RU→RU, UK→UK) even "
             "if the expand ask has English words (tell me more). Cite fragment numbers."
@@ -328,7 +336,6 @@ def _researcher_user_payload(
             # attached_files live as role=tool (I4) — never in this user JSON.
             "previous_answer": task_input.prior_context,
             "revision_feedback": task_input.revision_feedback,
-            "skill_references": skill_references,
             "retrieval_empty": grounding_degraded,
         }
     )
@@ -343,12 +350,18 @@ def _attached_files_tool_contents(untrusted_context: str | None) -> tuple[str, .
     return (wrap_untrusted_tool_output(raw, source="attached_files"),)
 
 
+def _skill_tool_content(references: str) -> tuple[str, ...]:
+    """Fence hydrated skill bodies for ``role=tool``; empty when nothing was hydrated."""
+    fenced = as_low_trust_tool_content(references)
+    return (fenced,) if fenced else ()
+
+
 async def maybe_apply_expand_gate(
     *,
     output: ResearcherOutput,
     task_input: ResearcherInput,
     fence_body: str,
-    synthesize: object | None,
+    synthesize: SynthesizeCall | None,
     task_id: UUID,
 ) -> ResearcherOutput:
     """One expand repair or degraded quotes when capability=expand and a fence exists.
@@ -364,7 +377,7 @@ async def maybe_apply_expand_gate(
     # gate — that path replaced live answers with «Углубление недоступно». Sticky
     # analysis/compare follow-ups keep their response_shape and still expand (S5).
     prior = (task_input.prior_context or "").strip()
-    shape = (task_input.context_packet.response_shape or "").strip()
+    shape = task_input.context_packet.response_shape.strip()
     if (
         not wants_expand
         or not fence_body
@@ -384,18 +397,20 @@ async def maybe_apply_expand_gate(
             capabilities=list(task_input.context_packet.candidate_capabilities or ()),
         )
         return output
-    prior_locale = ReplyLocalePolicy.resolve(user_text=task_input.prior_context or "") if task_input.prior_context else None
-    expand_locale = (
-        prior_locale
-        if prior_locale and prior_locale != "und"
-        else ReplyLocalePolicy.resolve(user_text=task_input.context_packet.user_text)
+    # P7-D: expand copy follows the *ask*, never the preceding answer's prose. Resolving
+    # ``prior_context`` used to pin the expand locale to whatever language the previous
+    # assistant turn was written in — an English refusal made the next Russian expand
+    # append English «Calc:». The dialog locale (sticky thread pin) is the only fallback.
+    expand_locale = ReplyLocalePolicy.resolve(
+        user_text=_expand_ask(task_input),
+        prior_locale=task_input.response_locale,
     )
 
     repair_call = None
     if synthesize is not None:
 
         async def _repair(hint: str) -> ResearcherOutput:
-            return await synthesize(hint)  # type: ignore[operator]
+            return await synthesize(hint)
 
         repair_call = _repair
 
@@ -420,7 +435,7 @@ async def gate_expand_agent_output(
     *,
     agent_output: AgentOutput,
     task_input: ResearcherInput,
-    synthesize: object | None,
+    synthesize: SynthesizeCall | None,
     task_id: UUID,
 ) -> AgentOutput:
     """Apply expand gate to a finished Researcher AgentOutput (MCP or sealed path)."""
@@ -465,32 +480,71 @@ def _fence_plain_body(task_input: ResearcherInput) -> str:
     return strip_page_markers(unwrap_read_attachment_text(fence)).strip()
 
 
-def _try_value_ground_fence(
+def _grounding_ask(task_input: ResearcherInput) -> tuple[str, AskGroundingClass]:
+    """The ask a fence answer is measured against (TaskState goal wins over «продолжай»)."""
+    effective_ask = task_input.context_packet.user_text
+    user_ask = effective_ask
+    ask_class = ValueGroundingPolicy.classify_ask(effective_ask)
+    if ask_class == "other":
+        raw_ask = task_input.raw_user_text
+        raw_class = ValueGroundingPolicy.classify_ask(raw_ask)
+        if raw_class != "other":
+            ask_class = raw_class
+            user_ask = raw_ask
+    return user_ask, ask_class
+
+
+def value_grounded_fence_output(
     task_input: ResearcherInput,
     *,
     task_id: UUID,
     confidence_threshold: float,
 ) -> AgentOutput | None:
-    """P4: factual / absent asks → measured findings from the this-turn fence (no LLM dump)."""
+    """P4: factual / absent asks → measured findings from the this-turn fence (no LLM dump).
+
+    Public because the agent calls it before the MCP gate: a continuation («продолжай»)
+    can be routed as ``retrieve_then_reason``, and a fence that already carries the
+    document must answer it without a tool round-trip (N4).
+    """
     body = _fence_plain_body(task_input)
     attachment_id = _fence_attachment_id(task_input)
-    user_ask = task_input.raw_user_text or task_input.context_packet.user_text
-    ask_class = ValueGroundingPolicy.classify_ask(user_ask)
+    user_ask, ask_class = _grounding_ask(task_input)
     if not body:
         return None
     if attachment_id is None:
         return None
+    # P7-A4: the fast path reads the turn's resolved source, not the ask's vocabulary. The
+    # owner's rule engages grounding for any *source* (attachment / knowledge / edms) and
+    # only stops when the turn needs none — a field-worded question over memory or dialog
+    # text must not mint value findings out of a body nothing selected (the P7 leak class).
+    # The decision is the one orchestration supplied (``ResearcherInput.answer_source``);
+    # ``ContextPacket.answer_source`` keeps its wire default here, and an empty value means
+    # a replay/fixture where the fence itself is the only evidence there is.
+    source = task_input.answer_source
+    if source and information_need_for(source) == "none":
+        return None
     if ask_class == "factual_fields":
+        expected = ValueGroundingPolicy.expected_fields_for_ask(user_ask)
         measured = worker_result_from_sources(
             answer=user_ask,
             attachment_id=attachment_id,
             source_text=body,
             user_text=user_ask,
-            expected_fields=DEFAULT_REQUISITE_FIELDS,
+            expected_fields=expected,
             chunks_inspected=1,
+            # ``_fence_plain_body`` already rejected marker bodies, so this text is the
+            # whole attachment body we were given (not a slice of it).
+            read_complete=True,
         )
         if not measured.findings:
-            return None
+            return _absent_identifier_fence_output(
+                task_id=task_id,
+                attachment_id=attachment_id,
+                body=body,
+                user_ask=user_ask,
+                expected=expected,
+                confidence_threshold=confidence_threshold,
+            )
         summary = "\n".join(finding.claim for finding in measured.findings)
         confidence = max(confidence_threshold, 0.85)
         output = ResearcherOutput(
@@ -515,11 +569,17 @@ def _try_value_ground_fence(
             confidence=confidence,
             output=output,
         )
-    folded = user_ask.casefold()
-    if ask_class == "other" and (
-        "киберстрах" in folded or "cyber" in folded or folded.startswith("есть ли")
-    ):
-        gap = mint_absent_gap_finding(attachment_id=attachment_id, source_text=body, user_text=user_ask)
+    if ask_class == "other":
+        topic = ValueGroundingPolicy.absent_topic(user_ask)
+        if topic is None or ValueGroundingPolicy.topic_present_in_source(topic, body):
+            return None
+        gap = mint_absent_gap_finding(
+            attachment_id=attachment_id,
+            source_text=body,
+            user_text=user_ask,
+            topic=topic,
+            read_complete=True,
+        )
         if gap is None:
             return None
         measured = worker_result_from_sources(
@@ -529,6 +589,7 @@ def _try_value_ground_fence(
             verified=(gap,),
             user_text=user_ask,
             chunks_inspected=1,
+            read_complete=True,
         )
         if not measured.findings:
             return None
@@ -544,6 +605,72 @@ def _try_value_ground_fence(
         agent_metrics.record_grounding_satisfied()
         return AgentOutput(task_id=task_id, status="success", confidence=output.confidence, output=output)
     return None
+
+
+def _absent_identifier_fence_output(
+    *,
+    task_id: UUID,
+    attachment_id: UUID,
+    body: str,
+    user_ask: str,
+    expected: tuple[str, ...],
+    confidence_threshold: float,
+) -> AgentOutput | None:
+    """«Поля нет в документе» for an identifier whose label never occurs in the fence.
+
+    A sealed body that carries none of the values the ask names is not an answer. For an
+    identifier the extractor anchors on a label («ИНН»), a missing label *is* evidence of
+    absence and the honest answer is «не указано» (H17); anything else means we did not
+    understand the line, so the LLM path stays in charge and this returns ``None``.
+    """
+    claimable = ValueGroundingPolicy.absent_identifier_fields(
+        expected=expected,
+        findings=(),
+        source_text=body,
+    )
+    if not claimable:
+        return None
+    gap = mint_absent_gap_finding(
+        attachment_id=attachment_id,
+        source_text=body,
+        user_text=user_ask,
+        topic=FIELD_LABELS_RU.get(claimable[0], claimable[0]),
+        read_complete=True,
+    )
+    if gap is None:
+        return None
+    measured = worker_result_from_sources(
+        answer=gap.claim,
+        attachment_id=attachment_id,
+        source_text=body,
+        verified=(gap,),
+        user_text=user_ask,
+        expected_fields=expected,
+        chunks_inspected=1,
+        read_complete=True,
+    )
+    output = ResearcherOutput(
+        summary=gap.claim,
+        confidence=max(confidence_threshold, 0.8),
+        sources_used=("attachment:fence", "absent_gap"),
+        grounding_satisfied=True,
+        evidence_excerpt=body[:SUMMARY_MAX_CHARS],
+        evidence_attachment_id=attachment_id,
+        measured=measured,
+    )
+    agent_metrics.record_grounding_satisfied()
+    logger.info(
+        "researcher.absent_identifier_fence",
+        task_id=str(task_id),
+        fields=len(claimable),
+        scope=measured.missing_scope,
+    )
+    return AgentOutput(
+        task_id=task_id,
+        status="partial" if measured.status == "partial" else "success",
+        confidence=output.confidence,
+        output=output,
+    )
 
 
 def _try_seal_attachment_fence(

@@ -1,0 +1,416 @@
+[
+  {
+    "name": "ad-creative.zip",
+    "bytes": 17480,
+    "sha256": "26443167a302abe7c757042920492f119a6d1adc21f763006be984b3b00215a8",
+    "mtime": 1796469143410512400
+  },
+  {
+    "name": "adhd-assistant.zip",
+    "bytes": 6310,
+    "sha256": "c6889eba187aa8795cf11139a06926a5860c360479da78ea82b7a80e05369b46",
+    "mtime": 1796469463728306900
+  },
+  {
+    "name": "anki-card-maker.zip",
+    "bytes": 6642,
+    "sha256": "183401ea2a51083904d671dc263a7ea2aabd4f0aa156a806c561ef4d980e21b5",
+    "mtime": 1796469453899330900
+  },
+  {
+    "name": "api-shape-explorer.zip",
+    "bytes": 2433,
+    "sha256": "47555f3241a994820e292c8a2cb7b133d9538fbf20054984316f6b3353c5835f",
+    "mtime": 1796469584279255300
+  },
+  {
+    "name": "campaign-plan.zip",
+    "bytes": 9775,
+    "sha256": "d19bf7683d8c4f37ad43736e75c10d4c40a7bb78d08ac07e06467d5ec32216b3",
+    "mtime": 1796469489386157200
+  },
+  {
+    "name": "chart-image.zip",
+    "bytes": 22390,
+    "sha256": "8a537af3281321a4a22d6fb81dfae269ac65eca50aa90e714e0746b39092a235",
+    "mtime": 1796469010226304900
+  },
+  {
+    "name": "churn-prevention.zip",
+    "bytes": 24975,
+    "sha256": "65c640dac458add284b4597cee45f61e234e819a4dd9a2a18c8e78e3c4949bea",
+    "mtime": 1796469483007283400
+  },
+  {
+    "name": "cite-style-converter.zip",
+    "bytes": 9724,
+    "sha256": "5d4cd66a70539848646a7c7555dd63de893d2aaa978b4ffb5bb251ed5b632d82",
+    "mtime": 1796469445746942900
+  },
+  {
+    "name": "code-mentor.zip",
+    "bytes": 55865,
+    "sha256": "e63bfb2bc778b00116cd3cfeff5086480e0483309087ccb9ea6c3c9620580348",
+    "mtime": 1796468410346775300
+  },
+  {
+    "name": "code-to-diagram.zip",
+    "bytes": 7157,
+    "sha256": "92a5ca4c5163235cebc4443f315adbd97617be0f5207be44d99ade90ea50ee33",
+    "mtime": 1796469017917791000
+  },
+  {
+    "name": "competitor-analysis.zip",
+    "bytes": 18290,
+    "sha256": "0ce212049dbd3e5680990e989fcd49ab2ca677afd90cea1a997002594b3520f1",
+    "mtime": 1796469523706844200
+  },
+  {
+    "name": "content-research-writer.zip",
+    "bytes": 9834,
+    "sha256": "1cde8a21f23e4962be42ec7fbe9070c1800b0af03520294dec8d9c3e0b40eaac",
+    "mtime": 1796469137453074800
+  },
+  {
+    "name": "copy-editing.zip",
+    "bytes": 9479,
+    "sha256": "0ebdc2f2901409547afef7ae04aef8efa22f492115726cb92d0c0feb1a2b3e4e",
+    "mtime": 1796469476446783500
+  },
+  {
+    "name": "copywriting.zip",
+    "bytes": 10333,
+    "sha256": "b06f64540eb7ea3038bf480074e8f51b87d39e9162f43ac277b3d9e2bc487573",
+    "mtime": 1796469131158717600
+  },
+  {
+    "name": "cross-examine.zip",
+    "bytes": 1250,
+    "sha256": "0378415d3b188c4469550a53a6f1c127664f36cec1f1fa3ad773e441c1138f52",
+    "mtime": 1796469578886891600
+  },
+  {
+    "name": "cross-platform-adapter.zip",
+    "bytes": 6102,
+    "sha256": "278f73f1d748762f88ca25a746c4c8cf7fc77312066c8af77c60eed9f0482cb9",
+    "mtime": 1796469030177726000
+  },
+  {
+    "name": "cv-tailor.zip",
+    "bytes": 6164,
+    "sha256": "1f6095a4dcae7c4040866084473af7c0872b7e8195037efb7b2bddf9ab816373",
+    "mtime": 1796469441065321700
+  },
+  {
+    "name": "deep-module-refactor.zip",
+    "bytes": 4285,
+    "sha256": "0dcc3192de5d53a1198304f55d5dd45439c9fa7bec500526288361ad028e3256",
+    "mtime": 1796469573614379300
+  },
+  {
+    "name": "dev-guide-generator.zip",
+    "bytes": 6293,
+    "sha256": "88dfc0d388683bf945593403cfc25b70b0b670d834adecc2d7dc546fea59eefe",
+    "mtime": 1796469431223406300
+  },
+  {
+    "name": "domain-glossary.zip",
+    "bytes": 2955,
+    "sha256": "dfbf3d990a24edd3665ac0a704757409de38bd278ecfe222c7915556540a39fc",
+    "mtime": 1796469568204145100
+  },
+  {
+    "name": "ecom-listing-copywriter.zip",
+    "bytes": 9112,
+    "sha256": "6b95e4463a22bff413e3c8564ec3e660e817a215170f9a1ad53395b8fe699de6",
+    "mtime": 1796469529071259800
+  },
+  {
+    "name": "edge-tts.zip",
+    "bytes": 13766,
+    "sha256": "ec3749d02fc3703578cd4690ae25b73f83ec797171391cd273d58b49fad72952",
+    "mtime": 1796469038370281200
+  },
+  {
+    "name": "email-newsletter-builder.zip",
+    "bytes": 9368,
+    "sha256": "6ab5279b593330f722cc3c243842161e2685da72f67a9dfc0040908e7ecec6f4",
+    "mtime": 1796469518322771800
+  },
+  {
+    "name": "equity-research.zip",
+    "bytes": 243556,
+    "sha256": "c065ca4e148d0573fe770dc025f5d1545556f26684314b84c797e190f6d1914b",
+    "mtime": 1796468788610081900
+  },
+  {
+    "name": "financial-statement-analyzer.zip",
+    "bytes": 11499,
+    "sha256": "774abb7d88ea39f8850e05291b086103274b9fe97febee880d35714cb1a1d084",
+    "mtime": 1796469404925531000
+  },
+  {
+    "name": "fund-risk-compare.zip",
+    "bytes": 6698,
+    "sha256": "7afd987f602489b3241edef2a41607da596b10afc9420e8095a3b8f723a5b0c2",
+    "mtime": 1796469399079375600
+  },
+  {
+    "name": "html-mailer-builder.zip",
+    "bytes": 10082,
+    "sha256": "f52861ce849e348a24431b994103de9788f1177a5b692147609ee3f2dc4063c0",
+    "mtime": 1796469512538182000
+  },
+  {
+    "name": "humanizer.zip",
+    "bytes": 9948,
+    "sha256": "7bea540257e34d8a13b1d6e6e5c9aa0f9020a091f5a76a8425c3292191ef5ee8",
+    "mtime": 1796469125074005300
+  },
+  {
+    "name": "investor-pitch-planner.zip",
+    "bytes": 6433,
+    "sha256": "e61c1658e26fcd7e5e2813bf52dc2d2eca11675668a936071c1495843ce788ef",
+    "mtime": 1796469392985988800
+  },
+  {
+    "name": "iso-27001-evidence-collection.zip",
+    "bytes": 11734,
+    "sha256": "df55dda761679c45023cdeb28937c8b294865631960c0a86afc0d1b2783e5614",
+    "mtime": 1796469385825740800
+  },
+  {
+    "name": "keynote-composer.zip",
+    "bytes": 6492,
+    "sha256": "8b5cf69a7a3e1d62b4de0273d2ca42ebf22ac4873e124ec4c8f6c9e724757bc4",
+    "mtime": 1796469045147078600
+  },
+  {
+    "name": "kimi-find-skills.zip",
+    "bytes": 1912,
+    "sha256": "c25e0ff9b1650f64e25c0d994a513422856d73777e537ef7adc564d654b5156e",
+    "mtime": 1796468858107499500
+  },
+  {
+    "name": "landing-page-scaffold.zip",
+    "bytes": 10312,
+    "sha256": "e93867e0e089c356506dbeaf89b6a32eba0fb2b7506077db0286999936bc4197",
+    "mtime": 1796469506851910300
+  },
+  {
+    "name": "legal-risk-assessment.zip",
+    "bytes": 8785,
+    "sha256": "5497d30e27dd52d9ae733c045a946a87423365c736d4e16b655101457b01c3ee",
+    "mtime": 1796469343696377200
+  },
+  {
+    "name": "localization-toolkit.zip",
+    "bytes": 5555,
+    "sha256": "a8ed50b149a7f3ddeea6b30395bed9336899b72577c0cc119ee60467a0240b35",
+    "mtime": 1796469556286341300
+  },
+  {
+    "name": "mock-interview-drill.zip",
+    "bytes": 4581,
+    "sha256": "5f0aa79134fa80d1a4b52b8f335454307a3117de4b07ec0a2e3a5cadb80ffc10",
+    "mtime": 1796469425829589500
+  },
+  {
+    "name": "podcast-episode-writer.zip",
+    "bytes": 6080,
+    "sha256": "48c9c8114edbc239f5d5796fcd323279b300bce74737db7fb5db4f53ab4adbaf",
+    "mtime": 1796469051292205800
+  },
+  {
+    "name": "pricing-strategy.zip",
+    "bytes": 17763,
+    "sha256": "045f4c086271e8f9f6959f81b62982caabf946d28724f48f201e187730e8ffa4",
+    "mtime": 1796469118696807900
+  },
+  {
+    "name": "process-doc.zip",
+    "bytes": 5310,
+    "sha256": "1ac2c2ddea207249c53d4a3ea113d8ef06af30246dc4b14c3f10bbd1ffaac84b",
+    "mtime": 1796469152091550100
+  },
+  {
+    "name": "product-spec-writer.zip",
+    "bytes": 5546,
+    "sha256": "12d7d8d3bd7bcea2f352d9a37df6ca164eab9b5e9c64e77d4261f0deb3880b21",
+    "mtime": 1796469246236300900
+  },
+  {
+    "name": "professional-email-composer.zip",
+    "bytes": 11584,
+    "sha256": "3f884b3363e6ea41f0c593bb0a9317a8a39b9385da2c7cf7eb47cc81ec769891",
+    "mtime": 1796469240568943100
+  },
+  {
+    "name": "project-sizing-guide.zip",
+    "bytes": 9765,
+    "sha256": "769214ab77cd4db307ee4f2389d41945ce5cd74a1f713efb542587eaac394b85",
+    "mtime": 1796469233897878700
+  },
+  {
+    "name": "regulatory-audit-generator.zip",
+    "bytes": 5956,
+    "sha256": "2f49b04994a9bf15fd0ad809a375ffd4c18284bb6f7ad29996558cc25e10b10b",
+    "mtime": 1796469379228087700
+  },
+  {
+    "name": "saas-metrics-coach.zip",
+    "bytes": 13319,
+    "sha256": "ee533d63dca2c2bc77654b6c3b224d07c453c148728bf02124a7fb47dcff4ff8",
+    "mtime": 1796469337887322000
+  },
+  {
+    "name": "scholarly-writing-refiner.zip",
+    "bytes": 9052,
+    "sha256": "496e6a83bf9f8cc6068ea149ddc6b17daa6f5bd37c64ef77b4f2e47cde3e9262",
+    "mtime": 1796469420317705300
+  },
+  {
+    "name": "scientific-problem-selection.zip",
+    "bytes": 47974,
+    "sha256": "15bdab53b06cc51b8bbaac06ce255028fc2e2148ccdd8911eda1f4b3a801a200",
+    "mtime": 1796469112011672200
+  },
+  {
+    "name": "secure-code-review.zip",
+    "bytes": 7598,
+    "sha256": "b99748a53a9fa389c9a2acddac5a57f8fb3ea82bfea97006b51d863b7147e114",
+    "mtime": 1796469595099461600
+  },
+  {
+    "name": "seo-audit.zip",
+    "bytes": 8254,
+    "sha256": "6a8a3435fe58a0cfb53b44d1cdae26470fb894ab31927d4a1ee9b495662dacf3",
+    "mtime": 1796469102705500100
+  },
+  {
+    "name": "seo-content-writer.zip",
+    "bytes": 19508,
+    "sha256": "d8453e70bac3275a75f9d1ba79cec68ab2971a215bcc844a1c48373d6a01ef48",
+    "mtime": 1796469501888671700
+  },
+  {
+    "name": "sprint-plan-builder.zip",
+    "bytes": 5439,
+    "sha256": "b1642f220cc2834f8725395271d040aef92a2d89adfb23a047977c8b8f809c71",
+    "mtime": 1796469228409235500
+  },
+  {
+    "name": "sql-insight.zip",
+    "bytes": 12701,
+    "sha256": "eeeb54916a1be6b9c7031d3a6f77b9b83246be323eba59560de98885ce378c8e",
+    "mtime": 1796469590054369000
+  },
+  {
+    "name": "stock-signal-analyzer.zip",
+    "bytes": 8049,
+    "sha256": "f1919bf7551dfe0694a6847077deecb77354ddb8a1a155ea7597cef002d2f60c",
+    "mtime": 1796469374187620200
+  },
+  {
+    "name": "story-map-builder.zip",
+    "bytes": 8001,
+    "sha256": "a7b7f63e9cc5aa52fa2749e790c1147ca21321a25fd775564313972e9f916279",
+    "mtime": 1796469177980697900
+  },
+  {
+    "name": "structured-minutes.zip",
+    "bytes": 7936,
+    "sha256": "a5c9356f10e108d701075612c5a5df945a12b9f2033dcd0979b4a642c6fbdb8b",
+    "mtime": 1796469212943001000
+  },
+  {
+    "name": "sun-path.zip",
+    "bytes": 15612,
+    "sha256": "795fd687f70541e93b704e2869f87bf31b511c1cd9cd6f39f0733f1393168105",
+    "mtime": 1796469058419259000
+  },
+  {
+    "name": "support-response-writer.zip",
+    "bytes": 5488,
+    "sha256": "805b0927cd9d6c72f28147df9388d6e61f5f9d99d64f4ec07e2a13fdd22671fe",
+    "mtime": 1796469494740382100
+  },
+  {
+    "name": "terraform-deploy-pitfalls.zip",
+    "bytes": 12137,
+    "sha256": "541365cb6d1e5b719010e879df6d655c44801d90d9c5119a4c088fc1a72e1ceb",
+    "mtime": 1796469550522368800
+  },
+  {
+    "name": "test-driven-dev.zip",
+    "bytes": 6056,
+    "sha256": "8019eec9581d069d8b28e35c4623165cc5e3275988d32c96aadf652272e830ec",
+    "mtime": 1796469561788426500
+  },
+  {
+    "name": "test-suite-architect.zip",
+    "bytes": 35697,
+    "sha256": "2125ef09395a0af3b7434f75c99813099ced17791dd5bed324c6450373e8bde8",
+    "mtime": 1796469544915020000
+  },
+  {
+    "name": "theme-factory.zip",
+    "bytes": 123716,
+    "sha256": "6e2a12a7643e0b3574f3cd1399557dd1fceca8159f531b332b65e86e7e95fe83",
+    "mtime": 1796469096250666800
+  },
+  {
+    "name": "timeline-builder.zip",
+    "bytes": 7114,
+    "sha256": "09f2ad6d3e355e0936f031ae9e5c3367060ef5b409f8d5428e537e22902ee12d",
+    "mtime": 1796469064227400200
+  },
+  {
+    "name": "tos-clause-scanner.zip",
+    "bytes": 6221,
+    "sha256": "487e739f00f079a78f6838e459d798610b8dff8509b0062a1da7a9fbeca46eef",
+    "mtime": 1796469355073287900
+  },
+  {
+    "name": "translation-craft.zip",
+    "bytes": 8858,
+    "sha256": "cb98128cc3d7b8889d82a584bea71f4c4df267faec7bb3878891ab364ab02310",
+    "mtime": 1796469414607626400
+  },
+  {
+    "name": "value-investing-scorecard.zip",
+    "bytes": 6951,
+    "sha256": "50f605f06a1b01ea5a551d3c8652880483c9861b07cb5f60b879d4d0367ba47b",
+    "mtime": 1796469350091049200
+  },
+  {
+    "name": "video-quality-diff.zip",
+    "bytes": 29988,
+    "sha256": "8c1e790125430aeaf0f865edca24cb0e8e2f8b7f02173ae0c257489ea9167822",
+    "mtime": 1796469080821867100
+  },
+  {
+    "name": "weighted-scorer.zip",
+    "bytes": 10852,
+    "sha256": "80f58da32d22cad945ac2e90f9edc444055a19dec46d954063ec21c709c14788",
+    "mtime": 1796469187371881900
+  },
+  {
+    "name": "whatsapp-integration.zip",
+    "bytes": 2910,
+    "sha256": "cdba2ac0aead800384dbac1a90594b2cc46d8e1cfd1c040b30ecddb063d3c2ee",
+    "mtime": 1796469164990542200
+  },
+  {
+    "name": "work-recap-writer.zip",
+    "bytes": 3872,
+    "sha256": "1d5024c75e6fa3818f6442a602fde29f2be5494c7cb9395062efd593fd8e0c14",
+    "mtime": 1796469158199638500
+  },
+  {
+    "name": "x-thread-crafter.zip",
+    "bytes": 3959,
+    "sha256": "34d5c363c902b372f466ba1129a6c00d7c00952ad8e2e59dd21f285b388489cd",
+    "mtime": 1796469071457448300
+  }
+]

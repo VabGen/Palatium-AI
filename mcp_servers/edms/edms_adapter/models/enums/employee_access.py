@@ -1,0 +1,160 @@
+"""EDMS domain enums — Employee & Access Enums."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class RoleObjectType(StrEnum):  # Type14
+    DOCUMENT = "DOCUMENT"
+    TASK = "TASK"
+    TASK_PROJECT = "TASK_PROJECT"
+    NOMENCLATURE_DEPARTMENT = "NOMENCLATURE_DEPARTMENT"
+    SUMMARY_NOMENCLATURE_DEPARTMENT = "SUMMARY_NOMENCLATURE_DEPARTMENT"
+    DESTRUCTION_ACT = "DESTRUCTION_ACT"
+    NOMENCLATURE_AFFAIR = "NOMENCLATURE_AFFAIR"
+    MINI_DOCUMENT = "MINI_DOCUMENT"
+    SYSTEM = "SYSTEM"
+    ACCEPTANCE_INVENTORY = "ACCEPTANCE_INVENTORY"
+    CUSTOM = "CUSTOM"
+    ADDITIONAL_DOCUMENT = "ADDITIONAL_DOCUMENT"
+    CONTRACT = "CONTRACT"
+
+
+class RoleType(StrEnum):
+    """JavaEdms ``Role.Type`` (employee role DTO), not RoleObjectType aliases."""
+
+    DOCUMENT = "DOCUMENT"
+    TASK = "TASK"
+    TASK_PROJECT = "TASK_PROJECT"
+    NOMENCLATURE_DEPARTMENT = "NOMENCLATURE_DEPARTMENT"
+    SUMMARY_NOMENCLATURE_DEPARTMENT = "SUMMARY_NOMENCLATURE_DEPARTMENT"
+    DESTRUCTION_ACT = "DESTRUCTION_ACT"
+    NOMENCLATURE_AFFAIR = "NOMENCLATURE_AFFAIR"
+    MINI_DOCUMENT = "MINI_DOCUMENT"
+    SYSTEM = "SYSTEM"
+    ACCEPTANCE_INVENTORY = "ACCEPTANCE_INVENTORY"
+    CUSTOM = "CUSTOM"
+    ADDITIONAL_DOCUMENT = "ADDITIONAL_DOCUMENT"
+    CONTRACT = "CONTRACT"
+
+
+class Merge(StrEnum):
+    ALL = "ALL"
+    SELF = "SELF"
+    SELF_AND_IO = "SELF_AND_IO"
+    SUBORDINATES_AND_SELF = "SUBORDINATES_AND_SELF"
+    SUBORDINATES_AND_SELF_AND_IO = "SUBORDINATES_AND_SELF_AND_IO"
+
+
+class ResolvePolicy(StrEnum):
+    ANY = "ANY"
+    MERGE = "MERGE"
+
+
+class PermissionType(StrEnum):
+    SYSTEM = "SYSTEM"
+    DIRECTORY = "DIRECTORY"
+
+
+class ActionTypeQueue(StrEnum):
+    ANY = "ANY"
+    ORDERED = "ORDERED"
+
+
+class GroupType(StrEnum):  # Type7
+    ACCESS = "ACCESS"
+    DISTRIBUTION = "DISTRIBUTION"
+
+
+class DocumentProfileAccessLinkType(StrEnum):
+    EMPLOYEE = "EMPLOYEE"
+    DEPARTMENT = "DEPARTMENT"
+    ROLE = "ROLE"
+    GROUP = "GROUP"
+
+
+class BlockedField(StrEnum):
+    FIRST_NAME = "FIRST_NAME"
+    LAST_NAME = "LAST_NAME"
+    MIDDLE_NAME = "MIDDLE_NAME"
+    POST = "POST"
+    PHONE = "PHONE"
+    EMAIL = "EMAIL"
+    PHOTO = "PHOTO"
+    DEPARTMENT = "DEPARTMENT"
+
+
+class EmployeeIoType(StrEnum):
+    SECRETARY = "SECRETARY"
+    IO = "IO"
+    IO_DISMISSAL = "IO_DISMISSAL"
+
+
+class EmployeeCreateType(StrEnum):
+    MANUAL = "MANUAL"
+    LDAP = "LDAP"
+    SYSTEM = "SYSTEM"
+
+
+class UserActionType(StrEnum):
+    """Available user action types."""
+
+    LOGIN = "LOGIN"
+    LOGOUT = "LOGOUT"
+    SEARCH = "SEARCH"
+    DOCUMENT_VIEW = "DOCUMENT_VIEW"
+    # Add more as needed, common types used in dashboard
+
+
+class CorrespondentType(StrEnum):  # Type2
+    NORMAL = "NORMAL"
+    AISMV = "AISMV"
+    DIRECTUM = "DIRECTUM"
+    GTB_ORG = "GTB_ORG"
+
+
+class DeclarantType(StrEnum):
+    INDIVIDUAL = "INDIVIDUAL"
+    ENTITY = "ENTITY"
+
+
+class AppealType(StrEnum):
+    REPEAT = "REPEAT"
+    IDENTICAL = "IDENTICAL"
+
+
+class SubmissionFormAppeal(StrEnum):
+    WRITTEN = "WRITTEN"
+    ELECTRONIC = "ELECTRONIC"
+    VERBAL = "VERBAL"
+
+
+class FormMeetingType(StrEnum):
+    INTRAMURAL = "INTRAMURAL"
+    POLLING_METHOD = "POLLING_METHOD"
+
+
+class WorkDaysRoundPolicy(StrEnum):
+    UP = "UP"
+    WORK = "WORK"
+    DOWN = "DOWN"
+
+
+class DocumentLinkType(StrEnum):
+    RECEIVED_IN_RESPONSE_TO = "RECEIVED_IN_RESPONSE_TO"
+    CREATE_IN_RESPONSE_TO = "CREATE_IN_RESPONSE_TO"
+    LINK_DOC = "LINK_DOC"
+    TASK_DOC_LINK = "TASK_DOC_LINK"
+    CHILD_LINK_DOC = "CHILD_LINK_DOC"
+    CHILD_DOCUMENT = "CHILD_DOCUMENT"
+    PROTOCOL = "PROTOCOL"
+    CHILD_PROTOCOL = "CHILD_PROTOCOL"
+    REPLY_TO_APPLICANT = "REPLY_TO_APPLICANT"
+    PROTOCOL_MEETING_QUESTION = "PROTOCOL_MEETING_QUESTION"
+    QUESTION_DOCUMENTS = "QUESTION_DOCUMENTS"
+
+
+class ContractControlPointStatus(StrEnum):
+    EXECUTION = "EXECUTION"
+    EXECUTED = "EXECUTED"

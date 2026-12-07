@@ -645,6 +645,50 @@ docker build -t palatium-ai:local .
 
 Проверка: `docker images palatium-ai`.
 
+### Зависимости образа: что ставится без extras (ADR-0039)
+
+`Dockerfile` ставит `uv sync --frozen --no-default-groups` — только `[project.dependencies]`.
+Поэтому контракт такой: **любой module-level импорт в `src/` обязан быть core-зависимостью**,
+и это проверяет гейт, а не внимательность ревьюера:
+
+```powershell
+uv run python scripts/check_declared_deps.py   # шаг 7b в scripts/ci_quality.py
+```
+
+Гейт ловит три разных класса ошибок: (1) module-level импорт дистрибутива, объявленного
+только в extra/группе (`python-docx` в `attachments` ронял старт `bootstrap`), (2) ленивый
+импорт, не объявленный нигде (`deepeval`), и (3) **фичу без объявленного спутника**:
+`File/Form/UploadFile` → `python-multipart`, `EmailStr` → `email-validator`,
+`fastapi.templating` → `jinja2`, `JWTVerifier` → `pyjwt`. Импорт в этих случаях резолвится,
+а падает фича — поэтому гейт знает про них отдельной таблицей.
+
+Транзитивные импорты допустимы, но провайдер обязан быть core-зависимостью:
+`lxml` ← `python-docx` (поэтому `lxml` больше **не** дублируется в `attachments`),
+`pydantic-core` ← `pydantic`. `cryptography` наоборот — пин без импорта: версии-пол
+для authlib, он записан в `_PIN_ONLY`, и «чистка неиспользуемых зависимостей» его не снесёт.
+
+`mcp_servers/` — второй образ со своим `mcp_servers/Dockerfile`: объявление истины там
+`pip install`, а не `pyproject.toml`. Тот же гейт проверяет, что каждый module-level импорт
+запинен, каждый пин либо импортируется, либо записан как runtime-only (`uvicorn`), а ленивые
+деградации (`attachment_text.py`) остаются ленивыми. Плюс платформа копируется в MCP-образ
+выборочно: каждый импорт `palatium_ai.*` обязан иметь свой `COPY` (иначе — `ModuleNotFoundError`
+на старте, который `pyproject`-гейт не видит по определению).
+
+Сборка дополнительно проверяет
+`import palatium_ai.application.bootstrap` — не только пустой `import palatium_ai`, иначе
+образ «собирается», а контейнер падает на первом старте. `import palatium_ai.main` проверять
+нельзя: он вызывает `get_settings()` на импорте, а на сборке окружения нет.
+
+| Аргумент сборки | Что добавляет | Что остаётся недоступным |
+|---|---|---|
+| (по умолчанию) | core: DOCX/PDF **экспорт**, YAML-политика, upload-роуты | парсинг PDF/DOCX/XLSX и OCR — ленивый `DocumentParseError` с текстом «install attachments extras» |
+| `WITH_ATTACHMENTS=1` | lxml, pypdf, pymupdf, pytesseract, openpyxl + `tesseract-ocr` | — |
+| `WITH_GRAPHITI=1` | graphiti-core (MEMORY_BACKEND=graphiti) | — |
+
+- `deepeval` (prompt-eval judge) намеренно **не** входит ни в lock, ни в образ: его `click<8.4` /
+  `rich<15` даунгрейдят общие транзитивы. Пин живёт в `env.DEEPEVAL_VERSION`
+  (`.github/workflows/prompt-evals.yml`), установка — только в eval-джобе.
+
 ### Hardening runtime-образа (025)
 
 | Свойство | Как обеспечено |

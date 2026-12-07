@@ -1,0 +1,71 @@
+{
+  "_synthetic": true,
+  "source": "agent_g_live",
+  "suite": "test",
+  "case_id": "G44",
+  "run_index": 2,
+  "harness_error": null,
+  "turns": [
+    {
+      "role": "user",
+      "text": "Какая сумма арендной платы в договоре?",
+      "locale": "",
+      "task_kind": "",
+      "answer_source": "",
+      "requires_review": false,
+      "fence_chars": 0
+    },
+    {
+      "role": "assistant",
+      "text": "Факты\nЦена и срок оплаты: 5 000,00 BYN [1]\nЦена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]",
+      "locale": "ru-RU",
+      "task_kind": "knowledge_request",
+      "answer_source": "thread_attachments",
+      "requires_review": false,
+      "fence_chars": 929
+    },
+    {
+      "role": "user",
+      "text": "это не относится к договору",
+      "locale": "",
+      "task_kind": "",
+      "answer_source": "",
+      "requires_review": false,
+      "fence_chars": 0
+    },
+    {
+      "role": "assistant",
+      "text": "По вашему вопросу в файле\n• Договор аренды № АР-66/2026 [1]\n• Пункт 1.  [1]Предмет договора [1]",
+      "locale": "ru-RU",
+      "task_kind": "knowledge_request",
+      "answer_source": "knowledge_corpus",
+      "requires_review": true,
+      "fence_chars": 929
+    },
+    {
+      "role": "user",
+      "text": "Сделай интерактивный пример с ползунком «размер шрифта»",
+      "locale": "",
+      "task_kind": "",
+      "answer_source": "",
+      "requires_review": false,
+      "fence_chars": 0
+    },
+    {
+      "role": "assistant",
+      "text": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
+      "locale": "ru-RU",
+      "task_kind": "clarification_needed",
+      "answer_source": "knowledge_corpus",
+      "requires_review": false,
+      "fence_chars": 0
+    }
+  ],
+  "answer_excerpt": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний",
+    "missing_artifact:widget"
+  ]
+}

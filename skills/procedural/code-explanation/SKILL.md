@@ -1,9 +1,12 @@
 ---
 name: code-explanation
-version: 1.0.0
+version: 1.0.1
+category: engineering
 description: >-
   Explain or review code. Триггеры: код, функция, баг, ошибка, ревью,
-  рефакторинг, тест, стектрейс, лог, почему падает, как работает.
+  рефакторинг, тест, стектрейс, лог, почему падает, как работает,
+  рекурсия, алгоритм, упражнение, задача, собеседование, декоратор, бинарный поиск.
+  Explain code, python decorators, binary search, algorithm, recursion, exercise, practice.
 ---
 
 # Code explanation

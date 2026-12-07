@@ -197,7 +197,19 @@ export function IconFileText({ size = 16, ...rest }: KimiIconProps) {
   return (
     <svg {...base(size)} {...rest}>
       <path d="M14 3H7.5A1.5 1.5 0 0 0 6 4.5v15A1.5 1.5 0 0 0 7.5 21h9a1.5 1.5 0 0 0 1.5-1.5V8.5L14 3Z" />
-      <path d="M14 3v5.5H21M9 13h6M9 17h4" />
+      {/* The fold must land on the sheet's right edge (x=18). `H21` drew a 3px tail
+          hanging outside the outline — the "broken" document glyph. */}
+      <path d="M14 3v5.5h4M9 13h6M9 17h4" />
+    </svg>
+  );
+}
+
+/** Книга Excel: лист документа с сеткой — формат `.xlsx` в меню выгрузки. */
+export function IconFileSpreadsheet({ size = 16, ...rest }: KimiIconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M14 3H7.5A1.5 1.5 0 0 0 6 4.5v15A1.5 1.5 0 0 0 7.5 21h9a1.5 1.5 0 0 0 1.5-1.5V8.5L14 3Z" />
+      <path d="M14 3v5.5h4M9.5 12.5h5v5h-5v-5ZM9.5 15h5M12 12.5v5" />
     </svg>
   );
 }

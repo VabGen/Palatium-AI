@@ -14,6 +14,7 @@ pipeline and persistence. Two invariants hold across every path:
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 from dataclasses import dataclass
@@ -50,6 +51,8 @@ from palatium_ai.domain.attachments import (
     AttachmentModeMismatchError,
     AttachmentNotFoundError,
     AttachmentNotUsableError,
+    AttachmentPreviewFailedError,
+    AttachmentPreviewUnsupportedError,
     AttachmentRestoreNotAllowedError,
     AttachmentRestorePayload,
     AttachmentRetentionPolicy,
@@ -57,6 +60,8 @@ from palatium_ai.domain.attachments import (
     AttachmentTurnContext,
     AttachmentUploadTooLargeError,
     IntakeDecision,
+    PreviewDocument,
+    PreviewProjectionError,
     ReclaimReason,
     extraction_source_to_extract_status,
 )
@@ -65,6 +70,7 @@ from palatium_ai.domain.content.citations import CitationAnchor, CitationLocator
 from palatium_ai.domain.hitl.cards import required_pending_ttl
 from palatium_ai.domain.mcp.tool_policy import risk_score_for_tier
 from palatium_ai.domain.memory.tool_output import wrap_untrusted_tool_output
+from palatium_ai.domain.policies.researcher_observation import EXTRACTION_NOTICE_MARK
 from palatium_ai.domain.policies.types import UntrustedContentAction
 from palatium_ai.domain.policies.untrusted_content import (
     FENCED_ATTACHMENT_UNTRUSTED_CONTENT_THRESHOLDS,
@@ -85,6 +91,7 @@ if TYPE_CHECKING:
     from palatium_ai.domain.ports.attachment_connector import AttachmentConnectorPort
     from palatium_ai.domain.ports.attachments import AttachmentRepositoryPort
     from palatium_ai.domain.ports.blob_store import BlobStorePort
+    from palatium_ai.domain.ports.document_preview import DocumentPreviewPort
     from palatium_ai.domain.ports.mcp import MCPRegistryPort, McpToolCallRecorderPort
 
 logger = get_logger(__name__)
@@ -198,6 +205,7 @@ class AttachmentService:
         document_ingest_service: DocumentIngestService | None = None,
         analysis: AttachmentAnalysisPort | None = None,
         connector: AttachmentConnectorPort | None = None,
+        preview: DocumentPreviewPort | None = None,
         limits: AttachmentLimits = DEFAULT_ATTACHMENT_LIMITS,
         thresholds: UntrustedContentThresholds = FENCED_ATTACHMENT_UNTRUSTED_CONTENT_THRESHOLDS,
     ) -> None:
@@ -211,6 +219,7 @@ class AttachmentService:
         self._document_ingest = document_ingest_service
         self._analysis = analysis
         self._connector = connector
+        self._preview = preview
         self._limits = limits
         self._thresholds = thresholds
         self._index_pending: dict[str, AttachmentIndexPayload] = {}
@@ -470,6 +479,135 @@ class AttachmentService:
             attachment = await self._repository.save(attachment.model_copy(update={"status": "scanning"}))
         return await self._run_pipeline_and_persist(attachment, audit_event="attachment_completed")
 
+    @traceable(name="attachment.register_generated")
+    async def register_generated(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        filename: str,
+        mime_type: str,
+        data: bytes,
+        source_task_id: str | None = None,
+    ) -> Attachment:
+        """Persist a server-rendered export as a ready thread attachment (ADR-0040).
+
+        The row is the whole point: a downloaded answer file used to exist only in
+        the browser's download folder, so the rail could not list it and a reload
+        forgot it. Here it becomes the same kind of row an upload produces, with
+        ``origin="generated"`` recording who made the bytes.
+
+        Two deliberate differences from :meth:`init_upload`:
+
+        * no presigned PUT — the server already holds the bytes, so it writes them
+          straight to the store under the standard key;
+        * no scan/parse pipeline — those gates exist to distrust *foreign* bytes.
+          These came out of our own renderer from an already-admitted document, and
+          parsing them would only re-read what we just wrote. Shape is still checked
+          by the same :class:`AttachmentIntakePolicy`, so size/MIME/extension/name
+          rules cannot drift into a second, weaker set.
+
+        Consequently ``derived_text_key`` stays ``None``: citing *into* a generated
+        file fails with a typed 409 instead of returning an empty body.
+
+        Raises:
+            AttachmentThreadRequiredError: no thread, so the row could never be listed.
+            AttachmentIntakeRejectedError: the policy refused the shape.
+        """
+        scoped_thread = thread_id.strip()
+        if not scoped_thread:
+            raise AttachmentThreadRequiredError()
+
+        decision = AttachmentIntakePolicy.validate(
+            filename=filename,
+            mime_type=mime_type,
+            size_bytes=len(data),
+            limits=self._limits,
+        )
+        if decision.refused:
+            self._raise_intake_refusal(decision)
+
+        scoped_task = (source_task_id or "").strip() or None
+        digest = hashlib.sha256(data).hexdigest()
+        existing = await self._find_generated(
+            thread_id=scoped_thread,
+            user_id=user_id,
+            content_sha256=digest,
+            mime_type=mime_type,
+            source_task_id=scoped_task,
+        )
+        if existing is not None:
+            # Re-download of the same answer: the file is already in the thread.
+            logger.info("attachment.generated_deduplicated", attachment_id=str(existing.id))
+            return existing
+
+        now = datetime.now(UTC)
+        attachment_id = uuid4()
+        attachment = Attachment(
+            id=attachment_id,
+            user_id=user_id,
+            thread_id=scoped_thread,
+            filename=decision.filename,
+            mime_type=mime_type,
+            size_bytes=len(data),
+            blob_key=AttachmentIntakePolicy.blob_key(attachment_id),
+            mode="attach",
+            origin="generated",
+            source_task_id=scoped_task,
+            status="ready",
+            content_sha256=digest,
+            created_at=now,
+            expires_at=AttachmentIntakePolicy.expiry_for("attach", now=now, limits=self._limits),
+        )
+        # Bytes before the row: every read path treats ``ready`` as "the original
+        # object exists", so the opposite order would publish a dangling attachment.
+        await self._blob_store.write_bytes(attachment.blob_key, data, content_type=mime_type)
+        created = await self._repository.create(attachment)
+        await self._audit(
+            event="attachment_generated",
+            thread_id=scoped_thread,
+            payload={
+                "attachment_id": str(created.id),
+                "mime_type": created.mime_type,
+                "size_bytes": str(created.size_bytes),
+                "source_task_id": scoped_task or "",
+            },
+        )
+        logger.info(
+            "attachment.register_generated",
+            attachment_id=str(created.id),
+            mime_type=created.mime_type,
+            size_bytes=created.size_bytes,
+        )
+        return created
+
+    async def _find_generated(
+        self,
+        *,
+        thread_id: str,
+        user_id: str,
+        content_sha256: str,
+        mime_type: str,
+        source_task_id: str | None,
+    ) -> Attachment | None:
+        """Return the already-registered identical export, if any.
+
+        Read-through instead of a unique index: the lookup is thread-scoped and
+        bounded by that thread's row count, and a duplicate two-click race merely
+        yields two valid rows rather than a violated constraint we would have to
+        translate back into a domain answer.
+        """
+        rows = await self._repository.list_for_thread(thread_id, user_id=user_id)
+        for row in rows:
+            if (
+                row.origin == "generated"
+                and row.content_sha256 == content_sha256
+                and row.mime_type == mime_type
+                and row.source_task_id == source_task_id
+            ):
+                return row
+        return None
+
     @traceable(name="attachment.reingest")
     async def reingest(self, *, attachment_id: UUID, user_id: str) -> Attachment:
         """Re-run AV/parse/OCR on an existing owner blob (on-demand; never bulk)."""
@@ -593,6 +731,43 @@ class AttachmentService:
     async def get(self, *, attachment_id: UUID, user_id: str) -> Attachment:
         """Fetch one attachment or raise the typed not-found error."""
         return await self._require(attachment_id, user_id=user_id)
+
+    @traceable(name="attachment.preview")
+    async def preview_document(self, *, attachment_id: UUID, user_id: str) -> PreviewDocument:
+        """Project the original blob into preview blocks for the authenticated owner.
+
+        Same gates as :meth:`issue_download` (owner, usable, not expired) plus one
+        more: the media type must have a wired projector. PDF/images are rendered
+        by the client from the download bytes, so they answer 415 here instead of
+        returning an empty projection that would look like a blank file.
+        """
+        attachment = await self._require(attachment_id, user_id=user_id)
+        if attachment.status not in _USABLE_FOR_TURN:
+            raise AttachmentNotUsableError(attachment_id, state=attachment.status)
+        if attachment.is_expired:
+            raise AttachmentNotUsableError(attachment_id, state="expired")
+        projector = self._preview
+        if projector is None or not projector.supports(attachment.mime_type):
+            raise AttachmentPreviewUnsupportedError(mime_type=attachment.mime_type)
+        try:
+            raw = await self._blob_store.read_bytes(attachment.blob_key)
+        except BlobNotFoundError as exc:
+            raise AttachmentContentMissingError(attachment.id) from exc
+        try:
+            document = await projector.preview(
+                raw,
+                mime_type=attachment.mime_type,
+                filename=attachment.filename,
+            )
+        except PreviewProjectionError as exc:
+            # Typed boundary: a driver exception type never reaches presentation.
+            raise AttachmentPreviewFailedError(attachment.id) from exc
+        await self._audit(
+            event="attachment_preview_opened",
+            thread_id=attachment.thread_id or "",
+            payload={"attachment_id": str(attachment.id)},
+        )
+        return document
 
     @traceable(name="attachment.locate_citation")
     async def locate_citation(
@@ -1309,6 +1484,7 @@ class AttachmentService:
         notice = fence(
             "attachment",
             "> [!CAUTION]\n"
+            f"{EXTRACTION_NOTICE_MARK}\n"
             "Текст не извлечён. Файл доступен для чтения по требованию.\n"
             f"attachment_id: {aid}\n"
             f'Вызови platform.read_attachment(attachment_id="{aid}") — '

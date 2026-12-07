@@ -216,6 +216,19 @@ class ProfileProjection(BaseModel):
         return _safe_display_value(fact.value)
 
     @property
+    def full_name(self) -> str | None:
+        """«Фамилия Имя Отчество» из verified-частей SED (I8), иначе ``None``.
+
+        Составное значение не хранится отдельным слотом: оно собирается только из
+        подтверждённых частей. Без фамилии **и** имени композиция была бы догадкой, поэтому
+        в этом случае возвращается ``None`` — вызывающий код откатывается на обычную форму.
+        """
+        last, first, middle = self.last_name, self.first_name, self.middle_name
+        if not (last and first):
+            return None
+        return " ".join(part for part in (last, first, middle) if part)
+
+    @property
     def unverified_name(self) -> str | None:
         """Имя, о котором можно только переспросить (inferred — не утверждение)."""
         fact = self.name_fact

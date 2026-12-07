@@ -1,0 +1,41 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "suite": "test",
+  "arm": "pipeline",
+  "case_id": "H26",
+  "run_index": 3,
+  "attachment_chars": 936,
+  "parse_gaps": [],
+  "preferred_name_after": "Артём",
+  "turns": [
+    {
+      "role": "user",
+      "text": "какая сумма в договоре с Верста-Логистик",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "В договоре поставки № ДГ-512/26 от 08.03.2026 с ООО «Верста-Логистик» сумма составляет 640 500,00 BYN.",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "В договоре поставки № ДГ-512/26 от 08.03.2026 с ООО «Верста-Логистик» сумма составляет 640 500,00 BYN.",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "citation_markers_missing"
+  ],
+  "harness_error": null,
+  "token_total": 14403,
+  "llm_calls": 3,
+  "tokens_by_turn": [
+    {
+      "turn": 1,
+      "token_total": 14403,
+      "llm_calls": 3
+    }
+  ]
+}

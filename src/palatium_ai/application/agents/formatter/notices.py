@@ -95,12 +95,17 @@ class TurnTrustState:
     """Everything the boundary needs to render one turn's notices (typed, no copy)."""
 
     locale: str
-    unverified: bool
-    assumed: bool
+    provenance: ProvenanceState = "not_applicable"
+    assumed: bool = False
     basis: AssumptionBasis | None = None
     basis_unknown: bool = False
     user_text: str = ""
     formality: AddressFormality = "unset"
+
+    @property
+    def unverified(self) -> bool:
+        """Only ``unverified`` paints the banner; ``not_applicable`` stays silent."""
+        return self.provenance == "unverified"
 
 
 class TrustNotices:
@@ -204,7 +209,7 @@ class TrustNotices:
         basis = task_input.assumption_basis if assumed else None
         return TurnTrustState(
             locale=cls._locale(task_input),
-            unverified=task_input.provenance == "unverified",
+            provenance=task_input.provenance,
             assumed=assumed,
             basis=basis,
             # The caller coerced the reason into ``AssumptionBasis``; a non-empty reason
@@ -252,7 +257,8 @@ class TrustNotices:
         cls,
         document: ContentDocument,
         *,
-        unverified: bool,
+        unverified: bool = False,
+        provenance: ProvenanceState | None = None,
         assumed: bool = False,
         basis: AssumptionBasis | None = None,
         basis_unknown: bool = False,
@@ -261,15 +267,21 @@ class TrustNotices:
     ) -> ContentDocument:
         """Make the document's notices match the measured trust state (idempotent).
 
+        ``provenance`` is the measured three-state value; the legacy ``unverified`` flag
+        is kept for callers that only know the old boolean. When both are given the typed
+        value wins, so a ``not_applicable`` turn can never be re-labelled ``verified`` by
+        the boundary (the defect the third state exists to prevent).
+
         Runs on every Formatter path (LLM, fast path, worker-owned, repair), so it must be
         stable under repetition: the previous notices — ours or ones the model echoed from
         the persisted thread — are removed first, then the current state is rendered once.
         """
+        state = cls._resolved_provenance(unverified, provenance)
         echoed = (variant for key in NOTICE_KEYS for variant in catalog_templates(document.locale, key, user_text=user_text))
         stripped = cls._strip_leading_notices(document.blocks, tuple(echoed))
         notice = cls.blocks(
             document.locale,
-            unverified=unverified,
+            unverified=cls._provenance_renders_notice(state),
             assumed=assumed,
             basis=basis,
             basis_unknown=basis_unknown,
@@ -279,7 +291,7 @@ class TrustNotices:
         blocks = (*notice, *stripped)
         meta = document.meta.model_copy(
             update={
-                "provenance": cls._provenance_state(unverified),
+                "provenance": state,
                 "assumption": cls._assumption_state(assumed),
                 "assumption_basis": basis if assumed else None,
             }
@@ -346,8 +358,18 @@ class TrustNotices:
         return UncertaintyPolicy.requires_assumption_mark(task_input.uncertainty_disposition)
 
     @staticmethod
-    def _provenance_state(unverified: bool) -> ProvenanceState:
+    def _resolved_provenance(
+        unverified: bool,
+        provenance: ProvenanceState | None,
+    ) -> ProvenanceState:
+        """Typed value wins; the legacy boolean only fills a caller that has nothing else."""
+        if provenance is not None:
+            return provenance
         return "unverified" if unverified else "verified"
+
+    @staticmethod
+    def _provenance_renders_notice(provenance: ProvenanceState) -> bool:
+        return provenance == "unverified"
 
     @staticmethod
     def _assumption_state(assumed: bool) -> AssumptionState:

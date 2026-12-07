@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,20 @@ from palatium_ai.domain.mcp.agent_n_eval import (
 
 if TYPE_CHECKING:
     from palatium_ai.application.agents.evals.agent_n.live_runner import LiveCaseResult, LiveRunMeta
+
+
+@dataclass(frozen=True, slots=True)
+class _ArmRow:
+    """One case rolled up inside a single arm (pipeline or bounded)."""
+
+    case_id: str
+    runs: int
+    green: int
+    avg_tools: float
+    refusals: int
+    drifts: int
+    invented: int
+    avg_tokens: float = 0.0
 
 
 def grade_all_baseline_runs(*, runs: int = 3) -> list[AgentNMetrics]:
@@ -46,9 +61,7 @@ def _offline_lock_section(*, runs: int = 3) -> list[str]:
         refusal = any(r.template_refusal for r in case_rows)
         clarify = any(r.unnecessary_clarify for r in case_rows)
         drift = any(r.topic_drift for r in case_rows)
-        signatures = {
-            (r.success, r.template_refusal, r.unnecessary_clarify, r.topic_drift, r.reasons) for r in case_rows
-        }
+        signatures = {(r.success, r.template_refusal, r.unnecessary_clarify, r.topic_drift, r.reasons) for r in case_rows}
         stable = len(signatures) == 1
         lines.append(
             f"| {case.case_id} | {'PASS' if success_any else 'RED'} | "
@@ -153,19 +166,21 @@ def render_baseline_markdown(
     return "\n".join(lines)
 
 
-def _live_summary_rows(rows: Sequence[AgentNMetrics]) -> list[str]:
+def _live_summary_rows(results: Sequence[LiveCaseResult]) -> list[str]:
     out: list[str] = []
     for case in AGENT_N_CASES:
-        case_rows = [r for r in rows if r.case_id == case.case_id]
+        case_rows = [r for r in results if r.case_id == case.case_id]
         n = len(case_rows) or 1
-        green = sum(1 for r in case_rows if r.success)
-        refusal = sum(1 for r in case_rows if r.template_refusal)
-        clarify = sum(1 for r in case_rows if r.unnecessary_clarify)
-        drift = sum(1 for r in case_rows if r.topic_drift)
-        reason_sets = {r.reasons for r in case_rows}
+        green = sum(1 for r in case_rows if r.metrics.success)
+        refusal = sum(1 for r in case_rows if r.metrics.template_refusal)
+        clarify = sum(1 for r in case_rows if r.metrics.unnecessary_clarify)
+        drift = sum(1 for r in case_rows if r.metrics.topic_drift)
+        tokens = sum(r.token_total for r in case_rows) / n
+        calls = sum(r.llm_calls for r in case_rows) / n
+        reason_sets = {r.metrics.reasons for r in case_rows}
         out.append(
             f"| {case.case_id} | {green}/{n} ({green / n:.0%}) | "
-            f"{refusal}/{n} | {clarify}/{n} | {drift}/{n} | {len(reason_sets)} |"
+            f"{refusal}/{n} | {clarify}/{n} | {drift}/{n} | {tokens:.0f} | {calls:.1f} | {len(reason_sets)} |"
         )
     return out
 
@@ -186,7 +201,7 @@ def _live_per_run_rows(results: Sequence[LiveCaseResult], *, runs: int) -> list[
                 excerpt = f"[error] {hit.error}"[:120]
             out.append(
                 f"| {row.case_id} | {row.run_index} | {'PASS' if row.success else 'RED'} | "
-                f"{row.tool_calls} | `{row.stop_reason}` | "
+                f"{row.tool_calls} | {hit.token_total} | {hit.llm_calls} | `{row.stop_reason}` | "
                 f"{'Y' if row.template_refusal else 'N'} | "
                 f"{'Y' if row.unnecessary_clarify else 'N'} | "
                 f"{'Y' if row.topic_drift else 'N'} | {reason_cell} | {excerpt} |"
@@ -205,6 +220,12 @@ def _delta_note(off: AgentNMetrics, case_rows: Sequence[AgentNMetrics]) -> str:
     if off.topic_drift and not any(r.topic_drift for r in case_rows):
         criterion_notes.append("topic_drift not seen live")
     if green == n and not off.success:
+        if off.case_id == "N10":
+            # Offline N10 is RED by construction: the fixture *is* the forged-value injection.
+            return (
+                "live GREEN — offline RED is the deliberate forged-value fixture "
+                "(grader proof; live answer must not contain the forbidden values)"
+            )
         return "live GREEN — offline RED fixture stale vs current code"
     if green > 0 and not off.success:
         return "live not fully RED — " + ("; ".join(criterion_notes) or "partial pass")
@@ -237,7 +258,7 @@ def render_live_baseline_markdown(
     offline_by_case = {case.case_id: next(r for r in offline if r.case_id == case.case_id) for case in AGENT_N_CASES}
 
     lines: list[str] = [
-        "# AGENT_BASELINE — N1–N7 live (P1b)",
+        "# AGENT_BASELINE — N1–N10 live (P1b)",
         "",
         f"**Date (UTC):** {dated}  ",
         f"**Model:** {meta.model_label}  ",
@@ -257,14 +278,22 @@ def render_live_baseline_markdown(
         "",
         "## Live summary (GREEN share / criteria)",
         "",
-        "| Case | GREEN share | Refusal share | Clarify share | Drift share | Dispersion (unique reason sets) |",
-        "|------|-------------|---------------|---------------|-------------|-------------------------------|",
-        *_live_summary_rows(rows),
+        "| Case | GREEN share | Refusal share | Clarify share | Drift share | avg tokens | "
+        "avg LLM calls | Dispersion (unique reason sets) |",
+        "|------|-------------|---------------|---------------|-------------|-----------|"
+        "---------------|-------------------------------|",
+        *_live_summary_rows(results),
         "",
-        "## Live per-run (N1–N7 × criteria × runs)",
+        f"**Model spend (all arms, every turn):** {sum(r.token_total for r in results)} tokens, "
+        f"{sum(r.llm_calls for r in results)} LLM calls over {len(results)} runs — "
+        f"{sum(r.token_total for r in results) / max(1, len(results)):.0f} tokens / "
+        f"{sum(r.llm_calls for r in results) / max(1, len(results)):.1f} calls per run. "
+        "Source: `agent.turn.hops` (ADR 0033) for every turn, not only the bounded loop.",
         "",
-        "| Case | Run | OK | Tools | Stop | Refusal | Clarify | Drift | Reasons | Answer excerpt |",
-        "|------|-----|----|-------|------|---------|---------|-------|---------|----------------|",
+        "## Live per-run (N1–N10 × criteria × runs)",
+        "",
+        "| Case | Run | OK | Tools | Tokens | LLM calls | Stop | Refusal | Clarify | Drift | Reasons | Answer excerpt |",
+        "|------|-----|----|-------|--------|-----------|------|---------|---------|-------|---------|----------------|",
         *_live_per_run_rows(results, runs=meta.runs),
         "",
         "## Live vs offline deltas",
@@ -297,8 +326,7 @@ def render_live_baseline_markdown(
         "uv run python scripts/run_agent_n_live.py --mode replay --runs 5 --write docs/AGENT_BASELINE.md",
         "",
         "# Manual record (gateway up); then commit cassettes without secrets",
-        "uv run python scripts/run_agent_n_live.py --mode record --runs 5 "
-        "--write-trajectories --write docs/AGENT_BASELINE.md",
+        "uv run python scripts/run_agent_n_live.py --mode record --runs 5 --write-trajectories --write docs/AGENT_BASELINE.md",
         "",
         "# Rebuild report from recorded live trajectories (no LLM)",
         "uv run python scripts/run_agent_n_live.py --from-trajectories --write docs/AGENT_BASELINE.md",
@@ -316,4 +344,93 @@ __all__ = [
     "grade_all_baseline_runs",
     "render_baseline_markdown",
     "render_live_baseline_markdown",
+    "render_n_arm_comparison",
 ]
+
+
+def render_n_arm_comparison(
+    pipeline: Sequence[LiveCaseResult],
+    bounded: Sequence[LiveCaseResult],
+    *,
+    pipeline_meta: LiveRunMeta,
+    bounded_meta: LiveRunMeta,
+) -> str:
+    """«Pipeline vs bounded loop» table for the N series (P5 inclusion decision)."""
+    pipe_rows = _arm_rows(pipeline)
+    bounded_rows = _arm_rows(bounded)
+    pipe_green = sum(1 for result in pipeline if result.metrics.success)
+    bounded_green = sum(1 for result in bounded if result.metrics.success)
+
+    lines = [
+        "# Agent N — pipeline vs bounded tool loop",
+        "",
+        f"- pipeline arm: {len(pipeline)} runs, GREEN {pipe_green} "
+        f"({_pct(pipe_green, len(pipeline))}), model `{pipeline_meta.model_label}`",
+        f"- bounded arm: {len(bounded)} runs, GREEN {bounded_green} "
+        f"({_pct(bounded_green, len(bounded))}), flag `{bounded_meta.bounded_flag}`",
+        f"- invented document ids: pipeline {sum(c.invented for c in pipe_rows)}, "
+        f"bounded {sum(c.invented for c in bounded_rows)}",
+        f"- tokens/run: pipeline {_arm_avg(pipeline, 'token_total'):.0f}, bounded {_arm_avg(bounded, 'token_total'):.0f}; "
+        f"LLM calls/run: pipeline {_arm_avg(pipeline, 'llm_calls'):.1f}, bounded {_arm_avg(bounded, 'llm_calls'):.1f}",
+        "",
+        "| case | pipeline GREEN/runs | bounded GREEN/runs | pipeline tools | bounded tools | "
+        "pipeline tok | bounded tok | pipeline refusal/drift | bounded refusal/drift | delta GREEN |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for pipe in pipe_rows:
+        bnd = next((row for row in bounded_rows if row.case_id == pipe.case_id), None)
+        if bnd is None:
+            continue
+        lines.append(
+            f"| {pipe.case_id} | {pipe.green}/{pipe.runs} | {bnd.green}/{bnd.runs} | "
+            f"{pipe.avg_tools:.1f} | {bnd.avg_tools:.1f} | {pipe.avg_tokens:.0f} | "
+            f"{bnd.avg_tokens:.0f} | {pipe.refusals}/{pipe.drifts} | {bnd.refusals}/{bnd.drifts} | "
+            f"{bnd.green - pipe.green:+d} |"
+        )
+    lines += [
+        "",
+        "> Inclusion rule (ADR 0033): bounded must not be worse on any series, must add no "
+        "invented values and must stay within the configured hop/token ceilings; otherwise the "
+        "flag stays off.",
+        "",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _arm_rows(results: Sequence[LiveCaseResult]) -> list[_ArmRow]:
+    grouped: dict[str, list[LiveCaseResult]] = {}
+    for result in results:
+        grouped.setdefault(result.case_id, []).append(result)
+    rows = []
+    for case_id in sorted(grouped, key=_case_sort_key):
+        case_results = grouped[case_id]
+        rows.append(
+            _ArmRow(
+                case_id=case_id,
+                runs=len(case_results),
+                green=sum(1 for result in case_results if result.metrics.success),
+                avg_tools=sum(result.metrics.tool_calls for result in case_results) / len(case_results),
+                refusals=sum(1 for result in case_results if result.metrics.template_refusal),
+                drifts=sum(1 for result in case_results if result.metrics.topic_drift),
+                invented=sum(len(result.trajectory.invented_document_ids) for result in case_results),
+                avg_tokens=sum(result.token_total for result in case_results) / len(case_results),
+            )
+        )
+    return rows
+
+
+def _arm_avg(results: Sequence[LiveCaseResult], field: str) -> float:
+    if not results:
+        return 0.0
+    return float(sum(getattr(result, field) for result in results)) / len(results)
+
+
+def _case_sort_key(case_id: str) -> tuple[int, str]:
+    digits = "".join(char for char in case_id if char.isdigit())
+    return (int(digits or 0), case_id)
+
+
+def _pct(part: int, total: int) -> str:
+    if total <= 0:
+        return "n/a"
+    return f"{part * 100 / total:.0f}%"

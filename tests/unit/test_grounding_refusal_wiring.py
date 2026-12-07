@@ -44,6 +44,8 @@ def _measured(*, findings: bool) -> WorkerResult:
         return WorkerResult(
             status="no_evidence",
             missing=("evidence_quotes_not_verbatim",),
+            # 3 of 4 pages is a partial read; the coverage line is only lawful there.
+            read_complete=False,
             coverage=_coverage(findings=0),
         )
     finding = Finding(
@@ -51,7 +53,12 @@ def _measured(*, findings: bool) -> WorkerResult:
         kind="gap",
         evidence=(Evidence(attachment_id=uuid4(), quote="Срок хранения в договоре не указан."),),
     )
-    return WorkerResult(status="success", findings=(finding,), coverage=_coverage(findings=1))
+    return WorkerResult(
+        status="success",
+        findings=(finding,),
+        read_complete=False,
+        coverage=_coverage(findings=1),
+    )
 
 
 def _intent(*, grounding: str) -> EffectiveRoutingIntent:
@@ -159,7 +166,11 @@ async def test_refusal_is_rendered_without_a_model_call() -> None:
     assert result is not None
     assert result.output is not None
     text = result.output.plain_text()
-    assert "нет дословного подтверждения" in text
+    # P4 Step 4: the refusal names the search that ran and a next step, and does not
+    # claim the data is absent — only that this source did not confirm it.
+    assert "После поиска по запрошенным полям" in text
+    assert "уточните поле или приложите другой файл" in text
+    assert "не найдено" in text
     assert "Прочитано: 3 из 4 страниц." in text, "the numbers are the reader's, not a model's"
     assert "Пунктов с дословным подтверждением" not in text, "no findings means no evidence axis, not '0 из 0'"
     assert result.error == GROUNDING_REQUIRED_NO_EVIDENCE
@@ -187,8 +198,62 @@ async def test_refusal_without_measurement_omits_the_coverage_line() -> None:
 
     document = update["formatted"].output
     assert document is not None
-    assert "нет дословного подтверждения" in document.plain_text()
+    assert "После поиска по запрошенным полям" in document.plain_text()
+    assert "уточните поле или приложите другой файл" in document.plain_text()
     assert "Прочитано" not in document.plain_text()
+
+
+@pytest.mark.asyncio()
+async def test_refusal_paints_no_searched_fields_bookkeeping() -> None:
+    """P7-1E: the measured refusal names the field in a sentence, never as a metric row.
+
+    «Искал поля: Стороны. Просмотрено фрагментов: all_read.» plus
+    «Пунктов с дословным подтверждением: 0 из 2.» used to follow the refusal. The person
+    now reads the scoped sentence («искомые поля не указаны — Стороны») and nothing else.
+    """
+    harness = MagicMock()
+    harness.execute_with_guardrails = AsyncMock()
+    agent = MagicMock()
+    agent.config.role = "formatter"
+    measured = _measured(findings=False).model_copy(
+        update={
+            "missing": ("fields=Стороны", "evidence_quotes_not_verbatim"),
+            "missing_scope": "partial_read",
+        }
+    )
+    state = _router_state(
+        refusal_reason=GROUNDING_REQUIRED_NO_EVIDENCE,
+        execution=ResearcherTaskResult(
+            task_id="task-1",
+            agent_role="researcher",
+            status="success",
+            confidence=0.9,
+            worker_result=measured,
+        ),
+    )
+
+    with (
+        patch.object(nodes, "OrchestrationSnapshot") as snapshot,
+        patch(
+            "palatium_ai.application.orchestration.node_inputs.build_formatter_input",
+            return_value=_formatter_input(),
+        ),
+    ):
+        snapshot.from_state.return_value = MagicMock()
+        update = await nodes.formatter_node(state, agent, harness)
+
+    text = update["formatted"].output.plain_text()
+    for token in (
+        "all_read",
+        "chunks=",
+        "Искал поля",
+        "Searched fields",
+        "Просмотрено фрагментов",
+        "Пунктов с дословным подтверждением",
+        "0 из ",
+    ):
+        assert token not in text, f"service bookkeeping reached the answer: {token!r} in {text!r}"
+    assert "Стороны" in text, "the field the person asked about is still named, in prose"
 
 
 def _formatter_input() -> MagicMock:

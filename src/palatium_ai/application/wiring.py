@@ -27,6 +27,7 @@ from palatium_ai.application.agents.supervisor import SUPERVISOR_CONFIG, Supervi
 from palatium_ai.application.agents.text_ingestor import TEXT_INGESTOR_CONFIG, TextIngestorAgent
 from palatium_ai.application.orchestration.agent_registry import GraphAgents
 from palatium_ai.application.orchestration.graph import build_agent_graph
+from palatium_ai.application.services.answer_export_service import AnswerExportService
 from palatium_ai.application.services.attachment_pipeline import AttachmentPipeline
 from palatium_ai.application.services.attachment_prepare import (
     AttachmentPrepareService,
@@ -38,6 +39,7 @@ from palatium_ai.application.services.attachment_service import AttachmentServic
 from palatium_ai.application.services.context_builder import ContextBuilder
 from palatium_ai.application.services.cost_budget import CostBudgetService
 from palatium_ai.application.services.dialog_compact_summarizer import LlmDialogSummarizer
+from palatium_ai.application.services.document_export_service import DocumentExportService
 from palatium_ai.application.services.document_ingest_service import DocumentIngestService
 from palatium_ai.application.services.hitl_service import HitlService
 from palatium_ai.application.services.input_screen import InputScreen
@@ -55,6 +57,7 @@ from palatium_ai.application.services.response_cache_service import ResponseCach
 from palatium_ai.application.services.retention import retention_windows_from_settings
 from palatium_ai.application.services.session_scratchpad import SessionScratchpadService
 from palatium_ai.application.services.session_service import SessionService
+from palatium_ai.application.services.skill_ranking import configure_skill_ranker, ranker_name
 from palatium_ai.application.services.vision_images import VisionImageService
 from palatium_ai.core.logging import logger
 from palatium_ai.core.prompting.fences import fence
@@ -102,6 +105,8 @@ if TYPE_CHECKING:
     from palatium_ai.domain.ports.mcp import McpToolCallRecorderPort
     from palatium_ai.domain.ports.scanner import MalwareScannerPort
     from palatium_ai.domain.ports.vision import VisionImageSourcePort
+    from palatium_ai.domain.skills.user_skill import UserSkillStorePort
+    from palatium_ai.domain.skills.workspace import SkillWorkspacePort
     from palatium_ai.infrastructure.mcp.registry import MCPRegistry
 
 
@@ -313,6 +318,22 @@ def _build_attachment_summarizer(harness: Harness) -> AttachmentSummarizer:
     return _summarize
 
 
+def _build_answer_exporter(
+    *,
+    settings: Settings,
+    attachment_service: AttachmentService | None,
+    document_export_service: DocumentExportService | None,
+) -> AnswerExportService | None:
+    """ADR-0043 A2: нет вложений или экспортёра — нет и файла по просьбе (fail-closed)."""
+    if attachment_service is None or document_export_service is None:
+        return None
+    return AnswerExportService(
+        export_service=document_export_service,
+        attachment_service=attachment_service,
+        max_bytes=settings.attachments.max_size_bytes,
+    )
+
+
 def build_intent_service(
     settings: Settings,
     mcp_registry: MCPRegistry,
@@ -333,6 +354,9 @@ def build_intent_service(
     vision_image_source: VisionImageSourcePort | None = None,
     vision_images: VisionImageService | None = None,
     memory_op_queue: MemoryOpQueuePort | None = None,
+    skill_workspace: SkillWorkspacePort | None = None,
+    user_skill_store: UserSkillStorePort | None = None,
+    document_export_service: DocumentExportService | None = None,
 ) -> tuple[
     IntentService,
     MemoryExtractService | None,
@@ -407,6 +431,9 @@ def build_intent_service(
         reference_max_chars=settings.skills.reference_max_chars,
         product_lock_path=settings.skills.product_lock_path,
     )
+    # Deployment binding of the in-turn selector (dark launch): the flag lives in settings,
+    # the agents never see it as a parameter, and the default stays lexical.
+    configure_skill_ranker(ranker_name(settings.skills.hybrid_ranker))
     project_context = FilesystemAgentsMdLoader(
         relative_path=settings.project_context.agents_md_path,
         max_chars=settings.project_context.agents_md_max_chars,
@@ -419,6 +446,8 @@ def build_intent_service(
         summarizer=compact_summarizer,
         skill_catalog=skill_catalog,
         skill_catalog_max_chars=settings.skills.catalog_max_chars,
+        skill_workspace=skill_workspace,
+        user_skill_store=user_skill_store,
         project_context=project_context,
     )
     harness = Harness(
@@ -456,6 +485,7 @@ def build_intent_service(
         mcp_tool_call_repository=mcp_tool_call_repository,
         capability_index=capability_index,
         file_reference_resolver=file_reference_resolver,
+        bounded_tool_selection=settings.orchestration.bounded_tool_selection,
     )
     memory_save_service = MemorySaveService(
         hitl_service=hitl_service,
@@ -586,6 +616,12 @@ def build_intent_service(
             ttl_seconds=settings.observability.response_cache_ttl_seconds,
         )
 
+    answer_exporter = _build_answer_exporter(
+        settings=settings,
+        attachment_service=attachment_service,
+        document_export_service=document_export_service,
+    )
+
     intent_service = IntentService(
         graph,
         session_service=session_service,
@@ -612,6 +648,7 @@ def build_intent_service(
         formatter_rollout_pct=settings.formatter.formatter_rollout_pct,
         origin_ceiling=settings.memory.origin_ceiling,
         link_prose_mode=settings.formatter.formatter_link_prose_mode,
+        answer_exporter=answer_exporter,
     )
     return (
         intent_service,
@@ -750,6 +787,7 @@ def build_attachment_service(
         LocalDataframeAttachmentAnalysis,
     )
     from palatium_ai.infrastructure.connectors import DisabledAttachmentConnector
+    from palatium_ai.infrastructure.preview import DocumentPreviewProjector
 
     analysis = (
         LocalDataframeAttachmentAnalysis() if settings.attachments.analysis_backend == "local" else DisabledAttachmentAnalysis()
@@ -773,6 +811,7 @@ def build_attachment_service(
         document_ingest_service=document_ingest_service,
         analysis=analysis,
         connector=DisabledAttachmentConnector(),
+        preview=DocumentPreviewProjector(),
         limits=limits,
     )
 

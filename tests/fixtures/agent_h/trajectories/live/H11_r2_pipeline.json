@@ -1,0 +1,41 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "suite": "dev",
+  "arm": "pipeline",
+  "case_id": "H11",
+  "run_index": 2,
+  "attachment_chars": 968,
+  "parse_gaps": [],
+  "preferred_name_after": "Дарья",
+  "turns": [
+    {
+      "role": "user",
+      "text": "какая сумма в договоре с Ромашка-Логистика",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "В договоре поставки № ДГ-302/26 от 06.02.2026 с ООО «Ромашка-Логистика» сумма составляет 980 400,00 BYN.",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "В договоре поставки № ДГ-302/26 от 06.02.2026 с ООО «Ромашка-Логистика» сумма составляет 980 400,00 BYN.",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "citation_markers_missing"
+  ],
+  "harness_error": null,
+  "token_total": 14364,
+  "llm_calls": 3,
+  "tokens_by_turn": [
+    {
+      "turn": 1,
+      "token_total": 14364,
+      "llm_calls": 3
+    }
+  ]
+}

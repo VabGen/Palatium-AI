@@ -96,7 +96,11 @@ async def test_a_name_stated_once_is_answered_twenty_turns_later() -> None:
     profile = await load_profile(port, user_id=_USER)
     answer = render_identity_reply(profile, locale="ru-RU")
 
-    assert answer == "Тебя зовут Геннадий."
+    # Prompt Suite tone decision: default addressing is formal («Вас зовут …»), see
+    # locales/ru.ftl `*[formal]` — the informal «Тебя зовут …» is only used after the user
+    # invites it. The old expectation predates that decision; the seam under test is the
+    # D4 keyed read/write, not the pronoun.
+    assert answer == "Вас зовут Геннадий."
     assert "Как к тебе обращаться?" not in answer
     assert "Palatium" not in answer
 

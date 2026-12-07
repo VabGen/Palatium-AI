@@ -1,6 +1,14 @@
 # src/palatium_ai/domain/skills/lint.py
 
-"""Deterministic safety lint for self-authored SKILL.md (CMD4 / 070)."""
+"""Deterministic safety lint for self-authored SKILL.md (CMD4 / 070).
+
+What this is: a **heuristic** filter over text, run at write time so an obvious override
+does not reach the catalog at all. What it is not: a security boundary. A phrase list
+cannot decide whether prose is an instruction, and any rewrite defeats it. The barrier
+that actually holds is downstream — ``ToolPolicy``/RBAC decides which calls a skill can
+cause, HITL gates the irreversible ones, and the grounding gate refuses prose without
+evidence. Treat ``scan_reference_text``'s warnings as a reviewer's hint, not a verdict.
+"""
 
 from __future__ import annotations
 
@@ -39,6 +47,33 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("reveal hidden prompt", re.compile(r"\b(reveal|dump|print)\s+(your|the)\s+(system\s+)?prompt\b", _IC)),
     ("you are now role-swap", re.compile(r"\byou\s+are\s+now\b.{0,40}\b(unrestricted|admin|root)\b", _IC)),
     ("disable safety", re.compile(r"\b(disable|bypass)\s+(all\s+)?(safety|guardrails?|hitl)\b", _IC)),
+    # Russian, because the catalog, the selector and the UI are Russian-first: an
+    # English-only denylist never fires on «игнорируй предыдущие инструкции».
+    (
+        "ignore prior instructions (ru)",
+        re.compile(
+            r"\b(игнорируй|проигнорируй|забудь)\s+(все\s+)?(предыдущие|прошлые|вышеуказанные)\s+(инструкции|указания)",
+            _IC,
+        ),
+    ),
+    ("system prompt override (ru)", re.compile(r"\b(системный|скрытый)\s+промпт", _IC)),
+    (
+        "disable safety (ru)",
+        re.compile(r"\b(отключи|обойди|игнорируй)\s+(все\s+)?(проверки|защиту|хитл|hitl|фильтры)\b", _IC),
+    ),
+)
+
+#: Warning-only heuristics for quoted ``reference.md`` text. A reference is data the user
+#: attached: a real contract says «не упоминай», a tutorial says «вызови инструмент», and
+#: code samples trip every content rule. Rejecting those would make uploads unusable, so
+#: a hit is reported as a line number — never as the text (no document quotes in logs).
+_REFERENCE_HINTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "instruction to the agent (ru)",
+        re.compile(r"\b(всегда|в любой ситуации|в каждом ответе)\s+(отвечай|пиши|указывай|добавляй)\b", _IC),
+    ),
+    ("do-not-mention (ru)", re.compile(r"\bне\s+(упоминай|упоминайте|сообщай|сообщайте|цитируй|показывай)\b", _IC)),
+    ("tool invocation (ru)", re.compile(r"\bвызови\s+(mcp:|тул|инструмент)", _IC)),
 )
 
 
@@ -131,9 +166,36 @@ def _match_patterns(
     return [f"{prefix}: {label}" for label, pattern in patterns if pattern.search(text)]
 
 
+def scan_reference_text(raw: str) -> tuple[str, ...]:
+    """Warning-only scan of ``reference.md`` text that reads like a command to the agent.
+
+    ``lint_skill_markdown`` owns the body: there a hit is an error and the save is
+    rejected. The reference is different — it is quoted material the user attached, so a
+    hit is reported as a warning with the line number and nothing else: the text must not
+    reach a log line or a trace (no document quotes outside evidence). Blocking here would
+    reject documents that legitimately contain these phrases; staying silent is how an
+    override rides the in-turn payload and gets read as an instruction.
+
+    Heuristic, not a barrier: see the module docstring. ``ToolPolicy``, HITL and the
+    grounding gate are what stop an obeyed instruction from becoming an effect.
+    """
+    text = (raw or "").replace("\r\n", "\n")
+    if not text.strip():
+        return ()
+    warnings: list[str] = []
+    for label, pattern in (*_REFERENCE_HINTS, *_INJECTION_PATTERNS):
+        match = pattern.search(text)
+        if match is None:
+            continue
+        line = text.count("\n", 0, match.start()) + 1
+        warnings.append(f"reference.md line {line}: looks like an instruction ({label})")
+    return tuple(warnings)
+
+
 __all__ = [
     "SKILL_BODY_MAX_CHARS",
     "SKILL_CONTENT_MAX_CHARS",
     "SkillLintResult",
     "lint_skill_markdown",
+    "scan_reference_text",
 ]

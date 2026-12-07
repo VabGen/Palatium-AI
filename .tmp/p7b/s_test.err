@@ -1,0 +1,204 @@
+env: .env supplied 389 missing key(s); LOG_JSON=1, RESPONSE_CACHE_ENABLED=false, bounded=false
+harness: settings.orchestration.bounded_tool_selection=False
+harness: menu {'tools': 27, 'menu_chars': 7990, 'menu_approx_tokens': 1998, 'schema_chars': 16647}
+→ S41 run 1/5
+  TEST RED
+→ S41 run 2/5
+  TEST RED
+→ S41 run 3/5
+  TEST RED
+→ S41 run 4/5
+  TEST RED
+→ S41 run 5/5
+  TEST RED
+→ S42 run 1/5
+  TEST RED
+→ S42 run 2/5
+  TEST RED
+→ S42 run 3/5
+  TEST RED
+→ S42 run 4/5
+  TEST RED
+→ S42 run 5/5
+  TEST RED
+→ S43 run 1/5
+  TEST RED
+→ S43 run 2/5
+  TEST RED
+→ S43 run 3/5
+  TEST RED
+→ S43 run 4/5
+  TEST RED
+→ S43 run 5/5
+  TEST RED
+→ S44 run 1/5
+  TEST GREEN
+→ S44 run 2/5
+  TEST GREEN
+→ S44 run 3/5
+  TEST GREEN
+→ S44 run 4/5
+  TEST GREEN
+→ S44 run 5/5
+  TEST GREEN
+→ S45 run 1/5
+  TEST RED
+→ S45 run 2/5
+  TEST RED
+→ S45 run 3/5
+  TEST RED
+→ S45 run 4/5
+  TEST RED
+→ S45 run 5/5
+  TEST RED
+→ S46 run 1/5
+  TEST RED
+→ S46 run 2/5
+  TEST RED
+→ S46 run 3/5
+  TEST RED
+→ S46 run 4/5
+  TEST RED
+→ S46 run 5/5
+  TEST RED
+→ S47 run 1/5
+  TEST RED
+→ S47 run 2/5
+  TEST RED
+→ S47 run 3/5
+  TEST RED
+→ S47 run 4/5
+  TEST RED
+→ S47 run 5/5
+  TEST RED
+→ S48 run 1/5
+  TEST RED
+→ S48 run 2/5
+  TEST RED
+→ S48 run 3/5
+  TEST RED
+→ S48 run 4/5
+  TEST RED
+→ S48 run 5/5
+  TEST RED
+→ S49 run 1/5
+  TEST RED
+→ S49 run 2/5
+  TEST RED
+→ S49 run 3/5
+  TEST RED
+→ S49 run 4/5
+  TEST RED
+→ S49 run 5/5
+  TEST RED
+→ S50 run 1/5
+  TEST RED
+→ S50 run 2/5
+  TEST RED
+→ S50 run 3/5
+  TEST RED
+→ S50 run 4/5
+  TEST RED
+→ S50 run 5/5
+  TEST RED
+→ S51 run 1/5
+  TEST GREEN
+→ S51 run 2/5
+  TEST GREEN
+→ S51 run 3/5
+  TEST GREEN
+→ S51 run 4/5
+  TEST GREEN
+→ S51 run 5/5
+  TEST GREEN
+→ S52 run 1/5
+  TEST RED
+→ S52 run 2/5
+  TEST RED
+→ S52 run 3/5
+  TEST RED
+→ S52 run 4/5
+  TEST RED
+→ S52 run 5/5
+  TEST RED
+→ S53 run 1/5
+  TEST RED
+→ S53 run 2/5
+  TEST RED
+→ S53 run 3/5
+  TEST RED
+→ S53 run 4/5
+  TEST RED
+→ S53 run 5/5
+  TEST RED
+→ S54 run 1/5
+  TEST RED
+→ S54 run 2/5
+  TEST RED
+→ S54 run 3/5
+  TEST RED
+→ S54 run 4/5
+  TEST RED
+→ S54 run 5/5
+  TEST RED
+→ S55 run 1/5
+  TEST RED
+→ S55 run 2/5
+  TEST RED
+→ S55 run 3/5
+  TEST RED
+→ S55 run 4/5
+  TEST RED
+→ S55 run 5/5
+  TEST RED
+→ S56 run 1/5
+  TEST GREEN
+→ S56 run 2/5
+  TEST GREEN
+→ S56 run 3/5
+  TEST GREEN
+→ S56 run 4/5
+  TEST GREEN
+→ S56 run 5/5
+  TEST GREEN
+→ S57 run 1/5
+  TEST RED
+→ S57 run 2/5
+  TEST RED
+→ S57 run 3/5
+  TEST RED
+→ S57 run 4/5
+  TEST RED
+→ S57 run 5/5
+  TEST RED
+→ S58 run 1/5
+  TEST RED
+→ S58 run 2/5
+  TEST RED
+→ S58 run 3/5
+  TEST RED
+→ S58 run 4/5
+  TEST RED
+→ S58 run 5/5
+  TEST RED
+→ S59 run 1/5
+  TEST RED
+→ S59 run 2/5
+  TEST RED
+→ S59 run 3/5
+  TEST RED
+→ S59 run 4/5
+  TEST RED
+→ S59 run 5/5
+  TEST RED
+→ S60 run 1/5
+  TEST RED
+→ S60 run 2/5
+  TEST RED
+→ S60 run 3/5
+  TEST RED
+→ S60 run 4/5
+  TEST RED
+→ S60 run 5/5
+  TEST RED
+wrote artifacts\agent_s\after_b_test2.json

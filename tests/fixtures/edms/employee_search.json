@@ -1,0 +1,23 @@
+{
+  "_synthetic": true,
+  "_comment": "Hand-built SliceDto<EmployeeDto> from EmployeeController.java:170 + EmployeeDto — not recorded",
+  "number": 0,
+  "size": 5,
+  "numberOfElements": 1,
+  "hasNext": false,
+  "content": [
+    {
+      "id": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+      "lastName": "Петров",
+      "firstName": "Пётр",
+      "middleName": "Петрович",
+      "fullPostName": "Петров Пётр Петрович",
+      "department": {
+        "id": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+        "name": "Отдел кадров"
+      },
+      "fired": false,
+      "extraIgnoredField": 1
+    }
+  ]
+}

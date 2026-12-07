@@ -380,6 +380,11 @@ class HitlService:
         """Return True when this deployment requires step-up for the card."""
         return self._step_up_required and HitlStepUpPolicy.required_for(card)
 
+    @property
+    def step_up_mandatory(self) -> bool:
+        """True when high-risk approve is a step-up (MFA) ceremony in this deployment."""
+        return self._step_up_required
+
     async def issue_step_up_challenge(
         self,
         card_id: str,

@@ -17,11 +17,13 @@
   align-self: stretch;
   overflow: hidden;
   font-family: var(--font-sans);
-  font-size: 16px;
-  line-height: 1.6;
+  /* Same UI base as `body` in the SPA — denser chrome token. */
+  font-size: var(--text-base);
+  font-weight: 400;
+  line-height: var(--leading-body);
   text-align: start;
   color: var(--text);
-  letter-spacing: -0.011em;
+  letter-spacing: var(--tracking-tight);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;

@@ -55,8 +55,17 @@ _TRUNCATION_MARKERS: Final[tuple[str, ...]] = (
     "[worker truncated",
 )
 
-#: NOTICE bodies that tell the model to call read_attachment (empty OCR path).
+#: Machine marker our own attachment services put on a body they synthesised because no
+#: text could be extracted. A whole line equal to this marker is the *only* lawful
+#: definition of a notice: a document that merely contains the phrase inside a sentence
+#: is the user's text, not our notice.
+EXTRACTION_NOTICE_MARK: Final[str] = "[attachment: no text extracted]"
+
+#: NOTICE bodies that tell the model to call read_attachment (empty OCR path). Kept for
+#: the re-read heuristic only: it answers "does this fence look incomplete", not "is this
+#: our notice" — the latter is :meth:`ResearcherObservationPolicy.is_extraction_notice`.
 _EMPTY_NOTICE_MARKERS: Final[tuple[str, ...]] = (
+    EXTRACTION_NOTICE_MARK.casefold(),
     "текст не извлечён",
     "вызови platform.read_attachment",
     "call platform.read_attachment",
@@ -75,6 +84,28 @@ class ResearcherObservationPolicy:
         if max_tool_hops is None or max_tool_hops < 1:
             return cls.max_tool_hops
         return max_tool_hops
+
+    @classmethod
+    def is_extraction_notice(cls, text: str | None) -> bool:
+        """True only when our own service notice is the body, not user text quoting it.
+
+        The test is structural: the machine marker must occupy a **whole line** within the
+        first three non-empty lines (our fence writers put it at the top, under at most a
+        ``> [!CAUTION]`` banner). A substring match would classify a document that says
+        «the marker is [attachment: no text extracted]» as a notice and silently discard
+        the user's own document — the false positive this rule exists to prevent.
+        """
+        seen = 0
+        for raw in (text or "").splitlines():
+            line = raw.strip().lstrip(">").strip()
+            if not line:
+                continue
+            if line == EXTRACTION_NOTICE_MARK:
+                return True
+            seen += 1
+            if seen >= 3:
+                break
+        return False
 
     @classmethod
     def evidence_incomplete(cls, text: str | None) -> bool:
@@ -122,6 +153,7 @@ class ResearcherObservationPolicy:
         measured_status: str,
         has_source_body: bool,
         completed_synthesis_passes: int,
+        body_fully_mapped: bool = False,
     ) -> bool:
         """True when one quote-acquiring synthesis repair is still allowed.
 
@@ -130,12 +162,18 @@ class ResearcherObservationPolicy:
         without new evidence is forbidden (SPEC-001 §6); this gate only allows another
         pass that reads the same body again for extractive anchors.
 
+        ``body_fully_mapped`` closes the "new evidence" hole: when the first map already
+        read every planned slice and minted nothing, a second forced map of the same
+        slices is a duplicate call with no new evidence — skip it (budget + SPEC-001 §6).
+
         Critic quality loops intentionally do *not* recover grounding refusals —
         repair stays on Researcher + this observation gate (P2 / SPEC-001 §6).
         """
         if completed_synthesis_passes >= MAX_EVIDENCE_SYNTHESIS_PASSES:
             return False
         if (measured_status or "").strip() != "no_evidence":
+            return False
+        if body_fully_mapped:
             return False
         return bool(has_source_body)
 
@@ -196,7 +234,7 @@ class ResearcherObservationPolicy:
         completed_hops: int,
         max_tool_hops: int | None = None,
         user_text: str | None = None,
-    ) -> tuple[str, dict[str, str]] | None:
+    ) -> tuple[str, dict[str, object]] | None:
         """When a search returned exactly one id, return ``(next_tool, args)`` to hydrate.
 
         Playbook: search_employees → get_employee; search_documents → get_document.
@@ -299,4 +337,9 @@ class ResearcherObservationPolicy:
         return token or None
 
 
-__all__ = ["MAX_EVIDENCE_SYNTHESIS_PASSES", "MAX_TOOL_HOPS", "ResearcherObservationPolicy"]
+__all__ = [
+    "EXTRACTION_NOTICE_MARK",
+    "MAX_EVIDENCE_SYNTHESIS_PASSES",
+    "MAX_TOOL_HOPS",
+    "ResearcherObservationPolicy",
+]

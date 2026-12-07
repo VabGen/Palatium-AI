@@ -2,11 +2,19 @@ import { memo, useMemo } from 'react';
 import type { Components } from 'react-markdown';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { normalizeInlineMarkdown } from '../lib/markdown';
+
+export type CiteClickHandler = (n: number, label: string) => void;
 
 type Props = {
   text: string;
   /** Filenames for ``[n]`` chips; index 0 = cite ``[1]``. Absent → markers stay plain. */
   sourceRefs?: readonly string[];
+  /**
+   * Kimi-style: open the source (file preview / citation panel). Never hash-scroll —
+   * ``href="#source-ref-n"`` jumped the chat and broke layout (live 2026-12-01).
+   */
+  onCiteClick?: CiteClickHandler;
 };
 
 /**
@@ -15,7 +23,8 @@ type Props = {
  * Block constructs (tables, lists, headings) are disallowed — structure already
  * lives in typed blocks; cells stay inline-only.
  *
- * Resolvable ``[n]`` become cite chips (Big Tech grounding) when ``sourceRefs`` is set.
+ * Resolvable ``[n]`` become cite chips (grounding) when ``sourceRefs`` is set.
+ * Click opens the source rail — same job as the footer source chip (Kimi dual-pane).
  */
 const inlineComponents: Components = {
   p: ({ children }) => <>{children}</>,
@@ -62,6 +71,9 @@ function splitCites(text: string, sourceRefs: readonly string[]): Segment[] {
 
 const MarkdownBit = memo(function MarkdownBit({ text }: { text: string }) {
   if (!text) return null;
+  // Table/kv cells from the model often arrive as ``**Скан 1`` / ``** text`` —
+  // illegal CommonMark that would paint the markers. Normalize before parse.
+  const prepared = normalizeInlineMarkdown(text);
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
@@ -69,7 +81,7 @@ const MarkdownBit = memo(function MarkdownBit({ text }: { text: string }) {
       unwrapDisallowed
       components={inlineComponents}
     >
-      {text}
+      {prepared}
     </ReactMarkdown>
   );
 });
@@ -87,7 +99,17 @@ export function stripResolvableCites(text: string, sourceRefs: readonly string[]
     .join('');
 }
 
-export const InlineMarkdown = memo(function InlineMarkdown({ text, sourceRefs = [] }: Props) {
+/** Short label for a11y — basename without underscore noise from storage names. */
+function citeAriaLabel(n: number, label: string): string {
+  const clean = label.replace(/_/g, ' ').trim() || String(n);
+  return `${n}: ${clean}`;
+}
+
+export const InlineMarkdown = memo(function InlineMarkdown({
+  text,
+  sourceRefs = [],
+  onCiteClick,
+}: Props) {
   const segments = useMemo(() => splitCites(text, sourceRefs), [text, sourceRefs]);
   if (!text) return null;
   if (sourceRefs.length === 0) {
@@ -100,15 +122,15 @@ export const InlineMarkdown = memo(function InlineMarkdown({ text, sourceRefs = 
           return <MarkdownBit key={`t-${segment.start}`} text={segment.value} />;
         }
         return (
-          <a
+          <button
             key={`c-${segment.start}-${segment.n}`}
+            type="button"
             className="cite-marker"
-            href={`#source-ref-${segment.n}`}
-            title={segment.label}
-            aria-label={`${segment.n}: ${segment.label}`}
+            aria-label={citeAriaLabel(segment.n, segment.label)}
+            onClick={() => onCiteClick?.(segment.n, segment.label)}
           >
             {segment.n}
-          </a>
+          </button>
         );
       })}
     </>

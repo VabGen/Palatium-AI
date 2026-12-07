@@ -121,8 +121,10 @@ def render_identity_reply(
     """Answer an identity ask from the profile; never from the assistant's persona.
 
     The ask axis comes from Intent's closed ``identity_ask_axis`` (via
-    ``IdentityAskPolicy``). ``user_text`` is unused for axis selection — language
-    understanding is Intent's job (ADR 0020 / 055).
+    ``IdentityAskPolicy``). ``user_text`` never selects the axis — language
+    understanding is Intent's job (ADR 0020 / 055). It is read only for one general
+    wording decision: an explicit full-name ask states the verified SED name parts
+    («Кузнецова Дарья Олеговна») instead of the addressing form.
 
     ``session_org_id`` is the authenticated СЭД tenant: it closes ``user.org`` so the
     card never re-asks «В какой организации…?» when the session already answers.
@@ -134,7 +136,6 @@ def render_identity_reply(
     ``""`` means the catalog has no statement for this locale at all (an unmappable script):
     the caller drops the block instead of asserting a fact in a language nobody asked for.
     """
-    del user_text  # axis is Intent-owned; keep param for call-site compatibility.
     lang = _language(locale)
     if ask_axis is None:
         # Legacy call sites that omit the kwarg default to the name slot card.
@@ -150,6 +151,7 @@ def render_identity_reply(
             locale=locale,
             lang=lang,
             formality=formality,
+            user_text=user_text,
             session_org_id=session_org_id,
         )
         for slot in slots
@@ -164,10 +166,17 @@ def _render_slot_line(
     locale: str,
     lang: str,
     formality: AddressFormality,
+    user_text: str | None = None,
     session_org_id: str | None = None,
 ) -> str:
     if slot == _NAME_SLOT:
-        return _render_name_reply(profile, locale=locale, lang=lang, formality=formality)
+        return _render_name_reply(
+            profile,
+            locale=locale,
+            lang=lang,
+            formality=formality,
+            user_text=user_text,
+        )
     if slot == _LOCATION_SLOT:
         return _render_location_reply(profile, locale=locale, lang=lang, formality=formality)
     return _render_generic_slot_reply(
@@ -185,10 +194,17 @@ def _render_name_reply(
     locale: str,
     lang: str,
     formality: AddressFormality,
+    user_text: str | None = None,
 ) -> str:
     # Empty name ask → one shipped question (SPEC-005 §7), not a missing-fact essay.
     if profile is None:
         return _slot_question(_NAME_SLOT, lang)
+    # An explicit full-name ask states the verified SED parts; a plain name ask keeps
+    # the addressing form. Both are the same statement template — only the value differs.
+    full_name = profile.full_name
+    if full_name is not None and IdentityAskPolicy.asks_full_name(user_text or ""):
+        template = localized_message(locale, _NAME_STATED_KEY, formality=formality)
+        return template.format(name=_display_name(full_name)) if template else ""
     name = profile.usable_name
     if name is not None:
         template = localized_message(locale, _NAME_STATED_KEY, formality=formality)

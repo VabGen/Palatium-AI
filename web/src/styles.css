@@ -22,10 +22,12 @@ body,
 
 body {
   font-family: var(--font-sans);
+  font-size: var(--text-base); /* 14px UI — kimi.ai --base-ui-font-size */
+  font-weight: 400;
   background: var(--bg);
   color: var(--text);
-  line-height: 1.6;
-  letter-spacing: -0.011em;
+  line-height: var(--leading-body);
+  letter-spacing: var(--tracking-tight);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -34,6 +36,45 @@ button,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+/*
+ * Scrollbars — overlay look, not OS chrome (screenshot: a 17px Windows bar under
+ * the settings tabs read as unfinished). `:where()` keeps specificity 0, so
+ * every scoped `::-webkit-scrollbar` rule and `scrollbar-width: none` still wins.
+ * Thumb is painted on hover/focus only, like kimi's chat surface.
+ */
+@supports not selector(::-webkit-scrollbar) {
+  :where(*) {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--kimi-neutral) 22%, transparent) transparent;
+  }
+}
+
+:where(*)::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+:where(*)::-webkit-scrollbar-track,
+:where(*)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+:where(*)::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  background-clip: content-box;
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+
+:where(*):hover::-webkit-scrollbar-thumb,
+:where(*):focus-within::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--kimi-neutral) 22%, transparent);
+}
+
+:where(*):hover::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--kimi-neutral) 34%, transparent);
 }
 
 .shell {
@@ -68,6 +109,7 @@ textarea {
   --zone-top-height: var(--zone-top-height-compact);
   --space-transcript: var(--space-transcript-compact);
   --radius-composer: var(--radius-composer-compact);
+  --text-2xs: var(--text-2xs-compact);
   --text-xs: var(--text-xs-compact);
   --text-sm: var(--text-sm-compact);
   --text-base: var(--text-base-compact);
@@ -157,8 +199,7 @@ textarea {
   font-size: var(--text-sm);
 }
 
-.shell.is-compact .answer-file-card,
-.shell.is-compact .artifact-anchor {
+.shell.is-compact .answer-file-card {
   padding: 8px 10px;
   font-size: var(--text-sm);
 }
@@ -170,13 +211,6 @@ textarea {
 .shell.is-compact .composer {
   border-radius: var(--radius-composer);
   padding: 8px 10px;
-}
-
-/* Keep ≥16px on the editable field — iOS zooms inputs below 16px. */
-.shell.is-compact .composer textarea {
-  font-size: 16px;
-  min-height: 40px;
-  line-height: 1.4;
 }
 
 .shell.is-compact .composer-toolbar,
@@ -216,6 +250,151 @@ textarea {
 
 .shell.is-compact .dialogue-nav {
   display: none;
+}
+
+/* —— Compact home / composer: no overlap, scale type, tame wordmark —— */
+.shell.is-compact .composer-dock:has(.composer-stack--product.is-home) {
+  gap: 20px;
+  padding-bottom: 72px;
+  padding-inline: 0;
+  justify-content: flex-start;
+  padding-top: 12px;
+}
+
+.shell.is-compact .composer-hero {
+  margin-block: 4px 0;
+  width: min(100%, 280px);
+}
+
+.shell.is-compact .empty-wordmark,
+.shell.is-compact .composer-home-wordmark {
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+}
+
+.shell.is-compact .brand-doodle__svg {
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+}
+
+.shell.is-compact .composer-capsule__form {
+  padding: 10px 12px 6px;
+  gap: 6px;
+}
+
+/* One iOS floor for every compact editable field (legacy `.composer` + capsule). */
+.shell.is-compact .composer textarea,
+.shell.is-compact .composer-capsule .composer-textarea,
+.shell.is-compact .composer-capsule--landing .composer-capsule__form .composer-textarea {
+  /*
+   * Narrow panel → the compositor text follows the compact type step (13px)
+   * instead of the 16px iOS floor. The floor made the input *grow* as the shell
+   * got narrower (base is 15px), so a 400px SED rail read larger than the wide
+   * panel. `--text-lg` is already remapped by `.shell.is-compact`.
+   */
+  font-size: var(--text-lg);
+  line-height: 20px;
+  min-height: 40px;
+}
+
+/*
+ * Touch keeps the 16px floor: below it Safari (and several Android webviews)
+ * zoom the whole page when the field takes focus, which inside an embedded
+ * widget jumps the host layout. A mouse/trackpad rail has no such constraint,
+ * so it takes the compact step above.
+ */
+@media (pointer: coarse) {
+  .shell.is-compact .composer textarea,
+  .shell.is-compact .composer-capsule .composer-textarea,
+  .shell.is-compact .composer-capsule--landing .composer-capsule__form .composer-textarea {
+    font-size: var(--text-input-min);
+    line-height: 22px;
+  }
+}
+
+.shell.is-compact .composer-capsule__toolbar {
+  height: auto;
+  min-height: 36px;
+  margin-inline: -4px;
+  gap: 4px;
+}
+
+.shell.is-compact .composer-capsule__trailing {
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.shell.is-compact .composer-capsule__leading {
+  flex: 0 0 auto;
+}
+
+.shell.is-compact .model-lane {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.shell.is-compact .model-lane__trigger {
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: var(--text-base);
+}
+
+.shell.is-compact .model-lane__name {
+  display: none;
+}
+
+.shell.is-compact .model-lane__effort {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell.is-compact .composer-capsule--landing .composer-capsule__bar.composer-capsule__bar--tray {
+  /* Same 20px inset as the full-size tray (kimi.ai `.input-options-tray`). */
+  width: calc(100% - 40px);
+  height: 72px;
+  margin-top: -28px;
+  padding: 28px 4px 0;
+}
+
+.shell.is-compact .composer-capsule--landing .composer-capsule__bar--tray .composer-bar__btn,
+.shell.is-compact
+  .composer-capsule--landing
+  .composer-capsule__bar--tray
+  .project-menu
+  .composer-bar__btn {
+  font-size: var(--text-base);
+  padding: 6px 8px;
+  min-height: 32px;
+  height: 32px;
+}
+
+.shell.is-compact .composer-stack--product .product-chips {
+  width: 100%;
+}
+
+.shell.is-compact .product-chip {
+  font-size: var(--text-base);
+  min-height: 32px;
+  padding: 0 10px 0 8px;
+}
+
+.shell.is-compact .history-sidebar__rail-item,
+.shell.is-compact .history-sidebar__item,
+.shell.is-compact .history-sidebar__new,
+.shell.is-compact .history-sidebar__user {
+  font-size: var(--text-base);
+}
+
+.shell.is-compact .scroll-bottom-fab {
+  right: 8px;
+  width: 32px;
+  height: 32px;
 }
 
 .shell-stage {
@@ -457,8 +636,8 @@ textarea {
   height: 28px;
   border-radius: 999px;
   background: var(--bg-elevated);
-  border: 1px solid color-mix(in srgb, var(--kimi-ink, var(--text)) 13%, transparent);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--kimi-ink, var(--text)) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--kimi-neutral, var(--text)) 13%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--kimi-neutral, var(--text)) 8%, transparent);
   opacity: 0.72;
   transform: scaleY(1);
   transition:
@@ -471,8 +650,8 @@ textarea {
 .side-console-resizer.is-active .side-console-resizer__grip,
 .side-console-resizer__hit:focus-visible .side-console-resizer__grip {
   opacity: 1;
-  border-color: color-mix(in srgb, var(--kimi-ink, var(--text)) 22%, transparent);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--kimi-ink, var(--text)) 12%, transparent);
+  border-color: color-mix(in srgb, var(--kimi-neutral, var(--text)) 22%, transparent);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--kimi-neutral, var(--text)) 12%, transparent);
 }
 
 body.is-side-console-resizing {
@@ -554,7 +733,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 400;
   line-height: 24px;
   color: var(--text);
@@ -563,7 +742,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .file-preview-pane__page {
   flex-shrink: 0;
   margin-left: var(--space-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
@@ -585,7 +764,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: color-mix(in srgb, var(--kimi-ink) 60%, transparent);
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
   display: inline-grid;
   place-items: center;
   cursor: pointer;
@@ -681,7 +860,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .pdf-console__thumb-label {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -714,7 +893,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   padding: var(--space-5);
   text-align: center;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -755,6 +934,12 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   gap: 2px;
 }
 
+.file-preview-pane__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .file-preview-pane__item {
   display: flex;
   align-items: center;
@@ -768,6 +953,32 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.file-preview-pane__index {
+  align-self: flex-start;
+  margin: 0 12px 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--kimi-stroke-light, rgba(0, 0, 0, 0.08));
+  border-radius: var(--kimi-radius-menu-item, 8px);
+  background: transparent;
+  color: var(--kimi-labels-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.file-preview-pane__index:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .file-preview-pane__index:hover:not(:disabled) {
+    background: var(--kimi-fill-f1);
+    color: var(--kimi-labels-primary);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -799,7 +1010,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 500;
 }
@@ -808,7 +1019,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   color: var(--kimi-labels-quaternary);
 }
@@ -838,6 +1049,44 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   padding: var(--space-4);
 }
 
+/*
+ * Projected DOCX/XLSX/CSV/Markdown: the answer block renderer on a page surface.
+ * Kept separate from `.pdf-console__stage` — that desk centers a fixed-size canvas,
+ * while a projection reflows to the rail width and must never crop horizontally
+ * (a wide table scrolls inside its own `.block-table-wrap`).
+ */
+.file-preview-pane__viewport--document {
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--bg-soft);
+}
+
+.file-preview-pane__document {
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-5) var(--space-6);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--kimi-ink) 8%, transparent);
+}
+
+.file-preview-pane__notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 46rem;
+  width: 100%;
+  margin: 0 auto;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.file-preview-pane__notes p {
+  margin: 0;
+}
+
 .file-preview-pane__state {
   display: flex;
   flex-direction: column;
@@ -848,7 +1097,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   padding: var(--space-5);
   text-align: center;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .file-preview-pane__name {
@@ -867,7 +1116,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   color: var(--accent);
   padding: 8px 16px;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   cursor: pointer;
 }
 
@@ -883,7 +1132,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .artifact-pane-kicker {
   margin: 0 0 4px;
-  font-size: 0.6875rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -892,7 +1141,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .artifact-pane-title {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.25;
@@ -939,67 +1188,6 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   display: none;
   width: 0;
   height: 0;
-}
-
-.artifact-pane-footer {
-  flex-shrink: 0;
-  padding: 12px var(--shell-pad-x) 16px;
-  border-top: 1px solid var(--stroke);
-}
-
-.artifact-anchor {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  border: 1px solid var(--stroke);
-  background: color-mix(in srgb, var(--bg-elevated) 72%, transparent);
-  border-radius: 14px;
-  padding: 12px 14px;
-  text-align: left;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    background var(--duration-fast) var(--ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .artifact-anchor:hover {
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--stroke));
-    background: var(--bg-elevated);
-  }
-}
-
-.artifact-anchor:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.artifact-anchor.is-active {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--stroke));
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elevated));
-}
-
-.artifact-anchor-title {
-  font-size: 0.875rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.3;
-}
-
-.artifact-anchor-preview {
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-  line-height: 1.45;
-}
-
-.artifact-anchor-open {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--accent);
 }
 
 /* kimi.ai under-answer file pills: full reading lane, icon + title/meta + Preview. */
@@ -1078,7 +1266,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   color: var(--kimi-labels-primary);
@@ -1088,7 +1276,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   color: var(--kimi-labels-quaternary);
 }
@@ -1099,7 +1287,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: 10px;
   border: 0;
   background: var(--kimi-fill-f1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 18px;
   color: var(--kimi-labels-primary);
@@ -1229,7 +1417,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: color-mix(in srgb, var(--kimi-brand-blue) 10%, transparent);
   color: var(--kimi-brand-blue);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
@@ -1263,6 +1451,19 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   visibility: hidden;
 }
 
+/*
+ * …with one exception: the drawer toggle.
+ *
+ * Full pages (history / scheduled / create-project) blank the header for kimi
+ * parity, but in a narrow panel the header toggle is the ONLY way back to the
+ * sidebar — blanking it stranded the user with no navigation at all. Keep that
+ * one glyph (kimi shows its floating trigger over the stage there instead).
+ */
+.top-bar--bare-nav .top-bar__nav {
+  visibility: visible;
+  pointer-events: auto;
+}
+
 .top-bar__leading {
   display: flex;
   align-items: center;
@@ -1273,8 +1474,8 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .top-bar__title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: var(--text-sm);
-  font-weight: 600;
+  font-size: var(--text-base);
+  font-weight: 500;
   letter-spacing: var(--tracking-display);
   line-height: var(--leading-tight);
   color: var(--text);
@@ -1289,7 +1490,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   margin: 0 0 0 38px;
   color: color-mix(in srgb, var(--kimi-neutral) 90%, transparent);
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 400;
   line-height: 24px;
 }
@@ -1316,7 +1517,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: transparent;
   color: color-mix(in srgb, var(--kimi-neutral) 90%, transparent);
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 400;
   line-height: 24px;
   cursor: pointer;
@@ -1385,8 +1586,9 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 600;
+  font-size: var(--text-base);
+  font-weight: 500;
+  line-height: 20px;
 }
 
 .top-bar__badge {
@@ -1399,7 +1601,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: var(--radius-pill);
   background: var(--kimi-inverse-surface);
   color: var(--kimi-inverse-label);
-  font-size: 9px;
+  font-size: var(--text-2xs);
   font-weight: 700;
   line-height: 14px;
   text-align: center;
@@ -1415,7 +1617,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: 6px;
   background: var(--kimi-ink);
   color: var(--kimi-white);
-  font-size: 8px;
+  font-size: var(--text-2xs);
   font-weight: 500;
   line-height: 12px;
 }
@@ -1529,7 +1731,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -1537,7 +1739,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   color: var(--kimi-labels-quaternary);
 }
@@ -1572,7 +1774,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .brand h1 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 0.9375rem;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.035em;
   line-height: 1.1;
@@ -1580,7 +1782,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .thread-pill {
-  font-size: 0.6875rem;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   border: 1px solid var(--stroke);
   border-radius: var(--radius-pill);
@@ -1650,6 +1852,79 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .shell.is-artifact-open .transcript-with-nav.has-dialogue-nav > .transcript {
   padding-left: 4px;
   padding-right: 4px;
+}
+
+/*
+ * Ownership gate refused this chat (403). The barrier sits above the lenta, in the
+ * same 800px reading lane as `.msg`, so the person never reads it as a stray toast
+ * and never mistakes the empty lenta for a brand-new chat.
+ */
+.thread-access {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 800px;
+  margin: var(--space-3) auto 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--stroke-strong);
+  border-radius: var(--kimi-radius-menu);
+  background: var(--bg-elevated);
+  box-shadow: var(--kimi-shadow-menu);
+  color: var(--text);
+}
+
+.thread-access__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--warning-strong);
+}
+
+.thread-access__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.thread-access__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.thread-access__hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-base);
+  line-height: 18px;
+}
+
+.thread-access__action {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.thread-access__action:hover {
+  background: color-mix(in srgb, var(--kimi-neutral) 10%, transparent);
+}
+
+.thread-access__action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .transcript {
@@ -1748,7 +2023,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   height: 1.5px;
   margin: 0;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--kimi-ink, var(--text)) 15%, transparent);
+  background: color-mix(in srgb, var(--kimi-neutral, var(--text)) 15%, transparent);
   transform-origin: 0 center;
   transition:
     width var(--duration-press) var(--ease-out),
@@ -1758,7 +2033,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .dialogue-nav__tick.is-active {
   width: 10px;
-  background: color-mix(in srgb, var(--kimi-ink, var(--text)) 60%, transparent);
+  background: color-mix(in srgb, var(--kimi-neutral, var(--text)) 60%, transparent);
 }
 
 .dialogue-nav__panel {
@@ -1779,8 +2054,8 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: 16px;
   background: var(--bg-elevated);
   box-shadow:
-    0 0 0 0.5px color-mix(in srgb, var(--kimi-ink, var(--text)) 13%, transparent) inset,
-    0 4px 8px color-mix(in srgb, var(--kimi-ink, var(--text)) 10%, transparent);
+    0 0 0 0.5px color-mix(in srgb, var(--kimi-neutral, var(--text)) 13%, transparent) inset,
+    0 4px 8px color-mix(in srgb, var(--kimi-neutral, var(--text)) 10%, transparent);
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
@@ -1810,7 +2085,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--kimi-ink, var(--text)) 18%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--kimi-neutral, var(--text)) 18%, transparent) transparent;
 }
 
 .dialogue-nav__list::-webkit-scrollbar {
@@ -1819,7 +2094,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .dialogue-nav__list::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--kimi-ink, var(--text)) 18%, transparent);
+  background: color-mix(in srgb, var(--kimi-neutral, var(--text)) 18%, transparent);
 }
 
 .dialogue-nav__row {
@@ -1870,7 +2145,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: transparent;
   color: var(--kimi-labels-tertiary, var(--text-muted));
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   text-align: left;
@@ -1996,10 +2271,10 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .empty h2 {
   font-family: var(--font-display);
-  font-weight: 600;
-  font-size: clamp(1.7rem, 3.2vw, 2.05rem);
-  letter-spacing: -0.04em;
-  line-height: 1.15;
+  font-weight: 500;
+  font-size: clamp(var(--text-xl), 2.4vw, var(--text-2xl));
+  letter-spacing: var(--tracking-display);
+  line-height: 1.25;
   margin: 0;
   color: var(--text);
 }
@@ -2008,9 +2283,9 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .empty p {
   color: var(--text-muted);
   margin: 0;
-  line-height: 1.5;
-  font-size: 0.9375rem;
-  letter-spacing: -0.012em;
+  line-height: var(--leading-body);
+  font-size: var(--text-base);
+  letter-spacing: var(--tracking-tight);
   max-width: 26rem;
 }
 
@@ -2018,7 +2293,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .empty p.empty-greeting {
   color: var(--text-muted);
   font-weight: 500;
-  font-size: 0.8125rem;
+  font-size: var(--text-base);
   letter-spacing: -0.01em;
   margin: 0;
 }
@@ -2040,7 +2315,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: 999px;
   padding: 8px 14px;
   cursor: pointer;
-  font-size: 0.8125rem;
+  font-size: var(--text-base);
   font-weight: 500;
   letter-spacing: -0.015em;
   color: var(--text);
@@ -2119,8 +2394,8 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: var(--radius-msg);
   background: transparent;
   border: 0;
-  line-height: 1.6;
-  font-size: 0.9375rem;
+  line-height: var(--leading-prose);
+  font-size: var(--text-lg);
 }
 
 .msg.user .bubble,
@@ -2138,9 +2413,9 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: 0;
   padding: 2px 0;
   max-width: 100%;
-  /* kimi.ai `.markdown .paragraph`: 16px / 26px answer body. */
-  font-size: 16px;
-  line-height: 26px;
+  /* Answer body — denser reading step. */
+  font-size: var(--text-lg);
+  line-height: 22px;
   letter-spacing: normal;
 }
 
@@ -2221,7 +2496,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .dev-badge {
-  font-size: 0.625rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2234,7 +2509,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .dev-meta {
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   margin-left: auto;
 }
@@ -2321,7 +2596,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .msg.pending .stream-preview--md table {
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   width: 100%;
   hyphens: none;
@@ -2346,7 +2621,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: var(--kimi-fill-f1);
   color: var(--kimi-labels-tertiary);
   font-weight: 500;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-transform: none;
   letter-spacing: 0;
 }
@@ -2391,16 +2666,41 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .thinking-indicator__orb {
+  position: relative;
   flex-shrink: 0;
   width: 64px;
   height: 64px;
+}
+
+/*
+ * Слои орба стопкой: активный проявляется, прежний гаснет. Интерполяцию ведёт
+ * CSS (`opacity` на GPU), JS только рисует кадр своего режима — такой переход
+ * не роняет кадры, когда main thread занят стримингом ответа.
+ * `@starting-style` — проявление первого слоя без JS-состояния «смонтировался».
+ */
+.thinking-indicator__orb-layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.thinking-indicator__orb-layer--active {
+  opacity: 1;
+}
+
+@starting-style {
+  .thinking-indicator__orb-layer--active {
+    opacity: 0;
+  }
 }
 
 /* Смена фазы: короткий fade подписи (GPU-only; key на элементе в TSX). */
 .thinking-indicator__label {
   color: var(--text-muted);
   font-family: var(--font-body);
-  font-size: 0.9rem;
+  font-size: var(--text-md);
   line-height: 1.3;
   white-space: nowrap;
   animation: thinking-label-in var(--duration-fast) var(--ease-out);
@@ -2451,7 +2751,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: transparent;
   border-radius: var(--radius-pill);
   padding: 7px 12px;
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--text-muted);
@@ -2509,7 +2809,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--text-md);
   padding: 10px 12px;
   text-align: left;
   cursor: pointer;
@@ -2585,12 +2885,8 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: color-mix(in srgb, var(--bg-elevated) 80%, transparent);
   border-radius: 999px;
   padding: 5px 10px;
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
-}
-
-.composer-context .memory-actions {
-  flex: 1 1 100%;
 }
 
 .attachment-project {
@@ -2598,7 +2894,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   align-items: center;
   gap: 8px;
   max-width: 100%;
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
   border: 1px solid var(--stroke);
@@ -2626,7 +2922,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   color: var(--text);
   border-radius: var(--radius-pill);
   padding: 4px 10px 4px 0;
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   min-width: 7rem;
   max-width: 14rem;
 }
@@ -2656,7 +2952,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 
@@ -2689,155 +2985,8 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .attachment-connector-state {
   color: var(--text-muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-xs);
   text-transform: lowercase;
-}
-
-.memory-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.memory-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  border: 1px solid var(--stroke);
-  background: transparent;
-  border-radius: 999px;
-  padding: 5px 10px;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition:
-    color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
-    background var(--duration-fast) var(--ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .memory-toggle:hover:not(:disabled) {
-    color: var(--text);
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-}
-
-.memory-toggle:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.memory-actions.is-open .memory-chevron {
-  transform: rotate(180deg);
-}
-
-.memory-chevron {
-  transition: transform var(--duration-base) var(--ease-in-out);
-}
-
-.memory-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--stroke);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(10px);
-}
-
-.memory-modes {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.memory-mode {
-  border: 1px solid var(--stroke);
-  background: var(--bg-soft);
-  color: var(--text-muted);
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.memory-mode.is-active {
-  color: var(--text);
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.memory-mode--danger.is-active {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--stroke));
-  background: color-mix(in srgb, var(--danger) 10%, var(--bg-soft));
-  color: var(--danger);
-}
-
-.memory-input,
-.memory-textarea {
-  width: 100%;
-  border: 1px solid var(--stroke);
-  border-radius: 10px;
-  background: var(--bg);
-  padding: 8px 10px;
-  outline: none;
-  font-size: 0.9rem;
-}
-
-.memory-textarea {
-  resize: vertical;
-  min-height: 56px;
-  line-height: 1.4;
-}
-
-.memory-input:focus,
-.memory-textarea:focus {
-  border-color: var(--accent);
-}
-
-.memory-hint {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.memory-submit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  align-self: flex-start;
-  border: 0;
-  border-radius: 10px;
-  padding: 7px 12px;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.memory-submit:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.memory-submit--danger {
-  background: var(--danger);
-  color: var(--accent-contrast);
-}
-
-.memory-submit--danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 82%, var(--kimi-ink));
-}
-
-.memory-hint--danger {
-  color: color-mix(in srgb, var(--danger) 70%, var(--text));
 }
 
 .settings-button--danger {
@@ -2859,7 +3008,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   min-height: 44px;
   max-height: 200px;
   line-height: 1.45;
-  font-size: 0.96875rem;
+  font-size: var(--text-lg);
   letter-spacing: -0.012em;
   width: 100%;
   field-sizing: content;
@@ -2884,14 +3033,14 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .send-btn.icon-btn--solid {
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-bg-gp-secondary-90);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
 }
 
 .send-btn.icon-btn--soft,
 .send-btn:disabled {
-  background: var(--kimi-gray-e1);
-  color: var(--kimi-white);
+  background: var(--kimi-fill-f3);
+  color: var(--kimi-labels-tertiary);
   opacity: 1;
   cursor: default;
   box-shadow: none;
@@ -2899,7 +3048,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 @media (hover: hover) and (pointer: fine) {
   .send-btn.icon-btn--solid:hover:not(:disabled) {
-    background: var(--kimi-labels-primary-hover);
+    background: var(--kimi-inverse-surface-hover);
   }
 }
 
@@ -2975,7 +3124,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: 12px;
   background: var(--kimi-fill-f1);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   letter-spacing: normal;
@@ -3070,7 +3219,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: var(--bg-elevated);
   border-radius: 8px;
   padding: 5px 10px 5px 5px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--kimi-labels-secondary);
   overflow: hidden;
@@ -3095,7 +3244,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   height: 18px;
 }
 
-/* Inline ``[n]`` next to the claim — links to ``#source-ref-n`` in the footer. */
+/* Inline ``[n]`` — Kimi dual-pane: opens file preview / citation panel (no hash jump). */
 .cite-marker {
   display: inline-flex;
   align-items: center;
@@ -3104,14 +3253,16 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   height: 1.05rem;
   margin: 0 0.15em;
   padding: 0 0.2em;
+  border: none;
   border-radius: 4px;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
+  font: inherit;
   font-size: 0.7em;
   font-weight: 700;
   line-height: 1;
-  text-decoration: none;
   vertical-align: super;
+  cursor: pointer;
 }
 
 .cite-marker:hover,
@@ -3146,10 +3297,15 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   font-weight: 600;
 }
 
+/* Chip without expand: no page/chars → name only, no locate panel. */
+.source-ref-button.is-static {
+  cursor: default;
+}
+
 .source-ref-count {
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
@@ -3180,14 +3336,14 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .citation-meta {
   margin: 2px 0 0;
   padding-left: 10px;
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
 .citation-link {
   display: inline-block;
   margin-top: 8px;
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -3199,7 +3355,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border: none;
   background: none;
   font: inherit;
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   color: var(--accent);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
@@ -3234,7 +3390,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .source-panel-file {
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3248,7 +3404,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border: none;
   background: none;
   font: inherit;
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -3257,7 +3413,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .source-panel-note {
   margin: 6px 0 0;
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
@@ -3269,7 +3425,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .source-panel-text {
   margin: 8px 0 0;
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
   /* Текст источника показывается как есть: переносы строк значимы. */
   white-space: pre-wrap;
@@ -3290,7 +3446,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .attachment-badge {
   flex-shrink: 0;
-  font-size: 0.65rem;
+  font-size: var(--text-xs);
   letter-spacing: 0.02em;
   color: var(--text-muted);
   text-transform: lowercase;
@@ -3321,7 +3477,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 18px;
   color: var(--kimi-labels-quaternary);
   font-variant-numeric: tabular-nums;
@@ -3335,7 +3491,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .attachment-chip.is-uploading .attachment-size,
 .attachment-chip.is-scanning .attachment-size,
 .attachment-chip.is-failed .attachment-size {
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 14px;
   text-transform: none;
   letter-spacing: 0;
@@ -3361,7 +3517,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: transparent;
   color: var(--accent);
   padding: 2px 4px;
-  font-size: 0.65rem;
+  font-size: var(--text-xs);
   cursor: pointer;
   border-radius: 999px;
   white-space: nowrap;
@@ -3428,7 +3584,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
     border-radius: 6px;
     background: var(--kimi-mask-toast);
     color: var(--kimi-pure-white);
-    font-size: 14px;
+    font-size: var(--text-base);
     font-weight: 400;
     line-height: 20px;
     white-space: nowrap;
@@ -3469,7 +3625,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border: 1px solid var(--stroke);
   border-radius: 999px;
   padding: 3px 9px;
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 
@@ -3480,7 +3636,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .empty-hint {
-  font-size: 0.82rem;
+  font-size: var(--text-base);
   color: var(--text-muted);
 }
 
@@ -3525,7 +3681,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   flex-wrap: wrap;
   gap: 8px;
   margin: 0 0 10px;
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -3554,10 +3710,10 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .block-heading.level-1 {
-  font-size: 1.4rem;
+  font-size: var(--text-2xl);
 }
 .block-heading.level-2 {
-  font-size: 1.15rem;
+  font-size: var(--text-xl);
   margin-top: 2px;
 }
 .block-heading.level-2 > .token-icon {
@@ -3566,7 +3722,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   height: 18px;
 }
 .block-heading.level-3 {
-  font-size: 1.02rem;
+  font-size: var(--text-lg);
   letter-spacing: -0.02em;
 }
 
@@ -3669,7 +3825,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .block-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   hyphens: none;
   /* Pin against bubble / parent inheritance — mid-glyph wraps look broken. */
@@ -3691,7 +3847,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: var(--kimi-fill-f1);
   color: var(--kimi-labels-tertiary);
   font-weight: 500;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   letter-spacing: 0;
   text-transform: none;
@@ -3766,7 +3922,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
     flex: 0 0 40%;
     max-width: 40%;
     color: var(--kimi-labels-tertiary);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 20px;
   }
   /* A header that was empty on desktop stays empty here — no dangling label column. */
@@ -3828,7 +3984,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 
 .block-recommendations__title {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -3845,7 +4001,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 
 .block-recommendations__text {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.55;
   color: var(--text);
 }
@@ -3875,14 +4031,14 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
  * Code always reads LTR (dir on pre).
  */
 .block-code {
-  --sh-class: var(--kimi-blue-km, #1783ff);
+  --sh-class: var(--kimi-blue-km);
   --sh-identifier: var(--text);
   --sh-sign: var(--kimi-labels-tertiary);
   --sh-property: color-mix(in srgb, var(--accent) 80%, var(--text));
-  --sh-entity: color-mix(in srgb, #0a8f6a 70%, var(--accent));
+  --sh-entity: color-mix(in srgb, var(--kimi-code-green) 70%, var(--accent));
   --sh-jsxliterals: var(--accent);
-  --sh-string: color-mix(in srgb, #0a8f6a 78%, var(--text));
-  --sh-keyword: color-mix(in srgb, #c23b3b 72%, var(--text));
+  --sh-string: color-mix(in srgb, var(--kimi-code-green) 78%, var(--text));
+  --sh-keyword: color-mix(in srgb, var(--kimi-code-red) 72%, var(--text));
   --sh-comment: var(--kimi-labels-tertiary);
   margin: 0;
   display: flex;
@@ -3893,6 +4049,11 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border: 1px solid var(--stroke);
   overflow: hidden;
   color: var(--text);
+}
+
+/* Kimi "full display": a running demo owns the card height, not a 32rem scroll box. */
+.block-code--preview {
+  max-height: none;
 }
 
 .block-code__tabs {
@@ -3913,7 +4074,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: transparent;
   color: var(--kimi-labels-tertiary);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 500;
   cursor: pointer;
@@ -3950,7 +4111,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 500;
   letter-spacing: 0;
@@ -3964,7 +4125,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .block-code__lang-sub {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 14px;
   text-transform: lowercase;
   color: var(--kimi-labels-tertiary);
@@ -3989,7 +4150,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: transparent;
   color: var(--kimi-labels-tertiary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 16px;
   cursor: pointer;
@@ -4020,7 +4181,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   min-height: 12rem;
   width: 100%;
   border: 0;
-  background: var(--kimi-white, #fff);
+  background: var(--kimi-white);
 }
 
 .block-code__pre {
@@ -4030,7 +4191,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   flex: 1 1 auto;
   min-height: 0;
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: var(--text-base);
   line-height: 1.55;
   letter-spacing: 0;
   white-space: pre-wrap;
@@ -4064,7 +4225,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: var(--kimi-fill-f1);
   color: var(--accent);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 1.4;
   text-align: start;
@@ -4117,8 +4278,9 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   align-items: flex-start;
   gap: 8px;
   min-width: 0;
-  color: var(--kimi-labels-tertiary, var(--text-muted));
-  font-size: 14px;
+  /* Small body text needs 4.5:1: tertiary is too faint on the light ground. */
+  color: var(--kimi-labels-secondary, var(--text-muted));
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 400;
   margin: 0;
@@ -4146,7 +4308,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .kv-row dd {
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   /* Block, not flex: multi-line values wrap as prose (spaces first; URLs last). */
   display: block;
@@ -4192,7 +4354,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 /* Порядковый номер вместо статуса: тот же размер и цвет, что у иконки, чтобы
    строки не прыгали при появлении реального статуса. */
 .step-marker > span {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -4228,7 +4390,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: var(--bg-soft);
 }
 .block-chart figcaption {
-  font-size: 0.85rem;
+  font-size: var(--text-base);
   color: var(--text-muted);
   margin-bottom: 6px;
 }
@@ -4240,7 +4402,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   display: flex;
   justify-content: space-between;
   gap: 4px;
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   margin-top: 4px;
 }
@@ -4285,7 +4447,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 .widget-kind {
   margin: 0;
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
@@ -4296,7 +4458,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 .widget-ref {
   margin: 4px 0 0;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   word-break: break-all;
 }
@@ -4306,8 +4468,35 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: var(--accent);
   border-radius: 10px;
   padding: 8px 12px;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   font-weight: 600;
+}
+
+/* Right rail: the object itself, not the pointer chip from the answer. */
+.widget-embed--pane {
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  padding: 18px;
+  border-radius: 16px;
+}
+
+.widget-embed--pane .widget-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+}
+
+.widget-embed--pane .widget-body strong {
+  margin-top: 4px;
+  font-size: var(--text-xl);
+  line-height: 1.3;
+}
+
+/* CTA sits on its own row under the object header, not squeezed into the columns. */
+.widget-embed--pane .widget-cta {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 
 .doc-actions {
@@ -4325,7 +4514,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   background: var(--bg-elevated);
   padding: 10px 14px;
   cursor: pointer;
-  font-size: 0.875rem;
+  font-size: var(--text-md);
   font-weight: 500;
   letter-spacing: 0;
   color: var(--kimi-labels-primary);
@@ -4371,7 +4560,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   }
 }
 .composer-counter {
-  font-size: 0.6875rem;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   text-align: right;
   padding: 2px 14px 0;
@@ -4432,7 +4621,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 }
 .hitl-step-up-hint {
   margin: 0.4rem 0 0;
-  font-size: 0.85rem;
+  font-size: var(--text-base);
   color: color-mix(in srgb, var(--warning) 70%, var(--text));
 }
 .hitl-step-up-form {
@@ -4451,10 +4640,40 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   padding: 0.6rem 0.75rem;
   font: inherit;
 }
-/* Optional «what to change» note on a quality-review card — sits above the action strip. */
+/*
+ * Quality-review note: revealed only after «Переработать» (Kimi — no second composer).
+ * Compact strip under the header; never reuse ``.hitl-step-up-input`` (that is IdP paste).
+ */
 .hitl-review-note {
-  display: block;
-  margin: 0 0 var(--space-2);
+  display: grid;
+  gap: var(--space-1);
+  flex: 1 1 100%;
+  order: 2;
+  margin: 0;
+  min-width: 0;
+}
+.hitl-review-note__label {
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--kimi-labels-tertiary, var(--muted));
+}
+.hitl-review-note__input {
+  width: 100%;
+  min-height: 2.75rem;
+  max-height: 7rem;
+  resize: vertical;
+  border-radius: 8px;
+  border: 1px solid var(--stroke);
+  background: var(--bg);
+  color: var(--text);
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+.hitl-review-note__input:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
 }
 .hitl-card.status-resolved {
   border-color: color-mix(in srgb, var(--success) 45%, var(--stroke));
@@ -4473,7 +4692,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .hitl-header h3 {
   margin: 0;
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 500;
   line-height: 22px;
   letter-spacing: 0;
@@ -4483,7 +4702,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   margin: var(--space-1) 0 0;
   color: var(--kimi-labels-secondary);
   line-height: 20px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: pre-wrap;
 }
 /* Quoted payload from known tools (memory text) — consequence body stays above. */
@@ -4493,11 +4712,11 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: 8px;
   background: var(--kimi-fill-f1, var(--bg-soft));
   color: var(--kimi-labels-primary, var(--text));
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 .hitl-risk-chip {
-  color: var(--warning);
+  color: var(--warning-strong, var(--warning));
   font-weight: 500;
 }
 .hitl-mark {
@@ -4514,9 +4733,9 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
   margin: var(--space-2) 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
-  color: var(--kimi-labels-quaternary);
+  color: var(--kimi-labels-secondary);
   font-variant-numeric: tabular-nums;
 }
 .hitl-status {
@@ -4553,7 +4772,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   gap: var(--space-2);
 }
 .hitl-card.hitl-review .hitl-header h3 {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 500;
 }
@@ -4563,40 +4782,41 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
 .hitl-card.hitl-review .hitl-meta {
   flex: 1 1 100%;
   margin: 0;
-  order: 3;
+  order: 4;
 }
 .hitl-card.hitl-review .hitl-options {
   flex: 0 1 auto;
   margin: 0;
   gap: var(--space-1);
+  order: 3;
 }
 .hitl-card.hitl-review .hitl-options .action-card {
   padding: 7px 12px;
   min-height: 34px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   border-radius: 8px;
 }
 .hitl-card.hitl-review .hitl-resolved {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* Widget typography: sentence case always — never ALL CAPS kickers. */
 .hitl-kicker {
   margin: 0 0 2px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   letter-spacing: 0;
   text-transform: none;
-  color: var(--kimi-labels-tertiary);
+  color: var(--kimi-labels-secondary);
   font-weight: 500;
 }
 .hitl-card.hitl-tool .hitl-kicker,
 .hitl-card.hitl-review .hitl-kicker {
-  color: var(--kimi-labels-tertiary);
+  color: var(--kimi-labels-secondary);
 }
 .hitl-choice-hint {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--kimi-labels-quaternary);
 }
@@ -4618,7 +4838,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   gap: var(--space-2);
 }
 .hitl-card.hitl-choice .hitl-header h3 {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 500;
 }
@@ -4694,10 +4914,14 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   transform: scale(0.98);
 }
 .action-card.action-choice.is-busy,
+.action-card.action-choice.is-selected,
 .action-card.action-choice[aria-checked='true'] {
   background: var(--kimi-inverse-surface);
   color: var(--kimi-inverse-label);
   border-color: transparent;
+}
+.hitl-options-confirm {
+  margin-top: 8px;
 }
 .action-card.action-choice:focus-visible {
   outline: 2px solid var(--kimi-labels-primary);
@@ -4718,12 +4942,12 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border: 1px dashed color-mix(in srgb, var(--warning) 55%, var(--stroke));
   background: color-mix(in srgb, var(--warning) 10%, var(--bg-soft));
   color: var(--warning);
-  font-size: 0.82rem;
+  font-size: var(--text-base);
   line-height: 1.4;
 }
 .hitl-resolved {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: var(--text-md);
   color: var(--success);
 }
 
@@ -4782,7 +5006,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: var(--radius-pill);
   padding: 11px 18px;
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--text-md);
   font-weight: 550;
   letter-spacing: -0.01em;
   color: var(--text);
@@ -4910,7 +5134,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   color: var(--text);
   padding: var(--space-2) 10px;
   font-family: var(--font-body);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   line-height: var(--leading-body);
   outline: none;
 }
@@ -5053,10 +5277,10 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   gap: 6px;
   border: 1px solid color-mix(in srgb, var(--kimi-neutral) 13%, transparent);
   border-radius: 12px;
-  background: var(--kimi-pure-white);
+  background: var(--kimi-bg-primary);
   color: var(--kimi-labels-primary);
   font-family: var(--font-body);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   cursor: pointer;
@@ -5158,7 +5382,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   border-radius: var(--radius-control);
   padding: 6px 10px;
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
 }
 
 .history-sidebar__list {
@@ -5182,7 +5406,7 @@ body.is-side-console-resizing .shell.is-artifact-open .shell-workspace > .file-p
   padding: 0 8px;
   color: var(--kimi-labels-primary);
   font-family: var(--font-body);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
 }
@@ -5197,7 +5421,7 @@ button.history-sidebar__project-row {
   border-radius: 12px;
   cursor: pointer;
   font-family: var(--font-body);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   text-align: left;
@@ -5286,7 +5510,7 @@ button.history-sidebar__project-row.is-active {
   text-align: left;
   cursor: pointer;
   font-family: var(--font-body);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
 }
@@ -5318,7 +5542,7 @@ button.history-sidebar__project-row.is-active {
     border-radius: 8px;
     background: var(--kimi-mask-toast);
     color: var(--kimi-pure-white);
-    font-size: 14px;
+    font-size: var(--text-base);
     font-weight: 400;
     line-height: 20px;
     white-space: pre-wrap;
@@ -5407,9 +5631,17 @@ button.history-sidebar__project-row.is-active {
   border-radius: 999px;
   background: var(--kimi-inverse-surface);
   color: var(--kimi-inverse-label);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.history-sidebar__avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .history-sidebar__link.is-muted {
@@ -5467,7 +5699,7 @@ button.history-sidebar__project-row.is-active {
   max-width: 100%;
   color: var(--kimi-labels-primary);
   font-family: var(--font-body);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   white-space: nowrap;
@@ -5489,7 +5721,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: var(--radius-pill);
   padding: 6px 10px;
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   cursor: pointer;
 }
 
@@ -5521,7 +5753,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: 0;
   padding: 0;
   font-family: var(--font-body);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   color: var(--kimi-labels-primary);
@@ -5631,7 +5863,7 @@ button.history-sidebar__project-row.is-active {
   text-align: left;
   cursor: pointer;
   font-family: var(--font-body);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   letter-spacing: -0.01em;
@@ -5674,6 +5906,53 @@ button.history-sidebar__project-row.is-active {
   flex-wrap: wrap;
   gap: 6px;
   padding: 0 4px 8px;
+}
+
+/* Continuity answer_source status (ADR 0032) — read-only, not mode toggles. */
+.answer-source-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 4px 6px;
+}
+
+.answer-source-status-label {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.answer-source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--kimi-border);
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-pill);
+  padding: 5px 11px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  opacity: 0.55;
+  pointer-events: none;
+  user-select: none;
+}
+
+.answer-source-chip.is-active {
+  opacity: 1;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--kimi-border));
+  background: var(--accent-soft);
+}
+
+.answer-source-status.is-clarify .answer-source-chip {
+  opacity: 0.85;
+  border-style: dashed;
+}
+
+.answer-source-status.is-clarify .answer-source-chip.is-active {
+  opacity: 1;
 }
 
 .composer-mode-pill {
@@ -5816,8 +6095,10 @@ button.history-sidebar__project-row.is-active {
     max-width: 92%;
   }
 
-  .composer textarea {
-    font-size: 16px;
+  .composer textarea,
+  .composer-capsule .composer-textarea {
+    /* Viewport-narrow: keep iOS zoom floor; desktop density stays on tokens. */
+    font-size: max(var(--text-lg), var(--text-input-min));
     min-height: 44px;
   }
 
@@ -5906,8 +6187,7 @@ button.history-sidebar__project-row.is-active {
     transition: none;
   }
 
-  .attachment-remove,
-  .memory-chevron {
+  .attachment-remove {
     transition: none;
   }
 
@@ -5950,8 +6230,8 @@ button.history-sidebar__project-row.is-active {
 }
 
 .icon-btn--soft {
-  background: var(--kimi-gray-e1);
-  color: var(--kimi-white);
+  background: var(--kimi-fill-f3);
+  color: var(--kimi-labels-tertiary);
 }
 
 /*
@@ -6043,6 +6323,7 @@ button.history-sidebar__project-row.is-active {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  flex: 0 0 auto;
   min-width: 0;
 }
 
@@ -6057,7 +6338,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-blue-km);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   white-space: nowrap;
   cursor: pointer;
@@ -6083,7 +6364,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-blue-km);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   white-space: nowrap;
@@ -6132,14 +6413,17 @@ button.history-sidebar__project-row.is-active {
   border-color: var(--kimi-editor-border-hover);
 }
 
-.composer-capsule--landing .composer-capsule__form:focus-within {
+/* Every composer card (landing, chat, project) raises its shadow on focus —
+ * the second half of the focus lift; the geometry comes from `.composer-capsule`. */
+.composer-capsule__form:focus-within {
+  border-color: var(--kimi-editor-border-hover);
   box-shadow: var(--kimi-shadow-editor-focus);
 }
 
 /* .chat-editor-content .chat-input: min-height 48, padding 12 16 0, line-height 24. */
 .composer-capsule--landing .composer-capsule__form .composer-textarea {
   min-height: 48px;
-  font-size: 16px;
+  font-size: var(--text-lg);
   line-height: 24px;
 }
 
@@ -6159,7 +6443,7 @@ button.history-sidebar__project-row.is-active {
   align-items: center;
   min-height: 36px;
   margin: 0 0 12px;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
 }
@@ -6206,7 +6490,7 @@ button.history-sidebar__project-row.is-active {
 
 .featured-cases__title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   color: var(--text);
   line-height: 20px;
@@ -6270,10 +6554,12 @@ button.history-sidebar__project-row.is-active {
   cursor: pointer;
 }
 
+/* Mirrored strip, not `rotate(180deg)` — see `.product-chips__arrow--next`. */
 .product-showcase__nav.is-next {
   left: auto;
   right: 0;
-  transform: rotate(180deg);
+  justify-content: flex-end;
+  background: linear-gradient(270deg, var(--kimi-bg-primary) 0%, transparent 70%);
 }
 
 .product-showcase__nav-arrow {
@@ -6290,7 +6576,7 @@ button.history-sidebar__project-row.is-active {
 }
 
 .product-showcase__nav:hover .product-showcase__nav-arrow {
-  background: var(--kimi-gray-f5);
+  background: var(--kimi-fill-f1-hover);
 }
 
 .product-showcase__tab {
@@ -6302,7 +6588,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   cursor: pointer;
@@ -6330,7 +6616,7 @@ button.history-sidebar__project-row.is-active {
 }
 
 .product-showcase__title {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
@@ -6346,7 +6632,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   cursor: pointer;
 }
 
@@ -6470,7 +6756,7 @@ button.history-sidebar__project-row.is-active {
 }
 
 .product-showcase__caption {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   color: var(--text);
@@ -6488,7 +6774,7 @@ button.history-sidebar__project-row.is-active {
   background: var(--kimi-white-secondary);
   backdrop-filter: blur(15px);
   color: var(--kimi-labels-primary);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   white-space: nowrap;
@@ -6593,7 +6879,7 @@ button.history-sidebar__project-row.is-active {
   margin: 0;
   overflow: hidden;
   color: var(--kimi-labels-primary);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 500;
   line-height: 24px;
   text-overflow: ellipsis;
@@ -6646,14 +6932,14 @@ button.history-sidebar__project-row.is-active {
   align-items: center;
   gap: 6px;
   color: var(--kimi-labels-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
 .showcase-detail__copy {
   margin: 0;
   color: var(--kimi-labels-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 22px;
 }
 
@@ -6673,7 +6959,7 @@ button.history-sidebar__project-row.is-active {
   background: var(--kimi-fill-f2);
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 500;
   line-height: 24px;
   cursor: pointer;
@@ -6685,8 +6971,8 @@ button.history-sidebar__project-row.is-active {
 }
 
 .showcase-detail__action.is-primary {
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-bg-primary);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
 }
 
 .showcase-detail__action.is-primary:hover {
@@ -6736,7 +7022,7 @@ button.history-sidebar__project-row.is-active {
   .showcase-detail__action {
     flex: 1;
     height: 40px;
-    font-size: 14px;
+    font-size: var(--text-base);
     line-height: 20px;
   }
 }
@@ -6748,22 +7034,21 @@ button.history-sidebar__project-row.is-active {
   }
 }
 
-/* kimi.ai home-banner: fixed 400×81 centred wordmark, 32px above the capsule. */
+/* kimi.ai home-banner: centred wordmark, ~32px above the capsule. */
 .empty-wordmark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 400px;
+  width: min(280px, 100%);
   max-width: 100%;
-  height: 82px;
+  height: auto;
   margin: 0;
   font-family: var(--font-display);
-  /* kimi.ai home-banner: cap height 44 CSS px (logo glyphs 154×44 in a 400×81 box). */
-  font-size: 3.8125rem;
+  font-size: var(--text-wordmark);
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--kimi-ink);
+  color: var(--text);
   line-height: 1;
   white-space: nowrap;
 }
@@ -6776,16 +7061,17 @@ button.history-sidebar__project-row.is-active {
 
 .brand-doodle__svg {
   display: block;
-  width: 400px;
+  width: min(280px, 100%);
   max-width: 100%;
   height: auto;
   overflow: visible;
 }
 
 .brand-doodle__text {
-  fill: var(--kimi-ink);
+  fill: var(--text);
   font-family: var(--font-display), system-ui, sans-serif;
-  font-size: 44px;
+  /* SVG user units in viewBox 400×82 (not CSS px). */
+  font-size: 30px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -6872,18 +7158,25 @@ button.history-sidebar__project-row.is-active {
   }
 }
 
-@media (max-width: 720px) {
-  .empty-wordmark {
-    width: 100%;
-    height: auto;
-    font-size: clamp(2.5rem, 11vw, 3.25rem);
-  }
-}
+/*
+ * No viewport breakpoint for the wordmark: `.shell.is-compact` above already
+ * sizes the hero, the `<h1>` and the SVG from the *panel* width. Keeping a
+ * `@media (max-width: 720px)` twin meant the SED rail (400px panel of a 1920px
+ * host) and a squeezed browser window rendered the brand at different sizes,
+ * and in the window the SVG could end up narrower than its `<h1>` — the wave
+ * and the wordmark then drifted apart ("the brand above the chat breaks").
+ * One owner, one size.
+ */
 
 .product-chips {
   position: relative;
   width: min(100%, 48rem);
-  overflow: hidden;
+  /*
+   * No `overflow: hidden` here: the arrow's 34px circle sits on the row's top
+   * edge and its shadow is drawn above it, so clipping the wrapper cut that
+   * shadow into a hard horizontal line — the arrow read as a smudged,
+   * half-rendered disc. Sideways overflow is already clipped by the track.
+   */
 }
 
 /* kimi.ai `.publisher-shortcut__line`: 36px row, 12px gutter, no vertical pad. */
@@ -6919,7 +7212,7 @@ button.history-sidebar__project-row.is-active {
   background: var(--bg-elevated);
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   cursor: pointer;
@@ -6952,31 +7245,20 @@ button.history-sidebar__project-row.is-active {
   border-color: color-mix(in srgb, var(--kimi-neutral) 22%, transparent);
 }
 
-/* kimi.ai publisher shortcut: icon enter phase (opacity + scale), chip locked. */
-@media (hover: hover) and (pointer: fine) {
-  .product-chip:hover .product-chip__icon {
-    animation: product-chip-icon-enter 0.45s var(--ease-out) both;
-  }
-}
+/* Publisher chips use KimiAnimatedGlyph enter timelines (live kimi.com extract).
+ * Do not overlay a second scale-enter — it fights path/SMIL morphs. */
 
-@keyframes product-chip-icon-enter {
-  0% {
-    opacity: 0.55;
-    transform: scale(0.86);
-  }
-  45% {
-    opacity: 1;
-    transform: scale(1.08);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+/* Animated rail/chip glyphs: lock slot size; let inner SVG timelines run. */
+[data-animation-icon-wrapper] > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .product-chip:hover .product-chip__icon {
-    animation: none;
+  [data-animation-icon-wrapper][data-animation-phase='enter'] svg * {
+    animation: none !important;
   }
 }
 
@@ -6996,19 +7278,24 @@ button.history-sidebar__project-row.is-active {
   cursor: pointer;
   /* kimi.ai paints `linear-gradient(90deg, #fff, transparent)` edge to edge —
      the fade must reach the strip's last pixel, otherwise the chip stays
-     readable right up to the circle and reads as a hard cut. */
-  background: linear-gradient(90deg, var(--kimi-white) 0%, transparent 100%);
+     readable right up to the circle and reads as a hard cut. Colour comes from
+     the surface token, so the fade still matches the canvas in dark theme. */
+  background: linear-gradient(90deg, var(--bg-elevated) 0%, transparent 100%);
   /* kimi.ai: only the circle is a hit target — the fade strip lets clicks
      through to the chip it visually fades out. */
   pointer-events: none;
 }
 
-/* Kimi flips the same strip for the trailing edge (`rotate(180deg)`), which
-   mirrors both the fade and the chevron instead of duplicating styles. */
+/* Kimi mirrors the same strip for the trailing edge. Mirroring the *strip* is
+ * explicit (`justify-content` + reversed gradient + the right-pointing glyph),
+ * never `transform: rotate(180deg)`: rotating the 34px circle rasterised its
+ * 0.8px hairline and the chevron on half pixels, which is what made the arrows
+ * look blurry next to the crisp pills. */
 .product-chips__arrow--next {
   left: auto;
   right: 0;
-  transform: rotate(180deg);
+  justify-content: flex-end;
+  background: linear-gradient(270deg, var(--bg-elevated) 0%, transparent 100%);
 }
 
 /* kimi.ai `.arrow`: 34px frosted circle (0.8px hairline), blur(5px), and the
@@ -7022,11 +7309,15 @@ button.history-sidebar__project-row.is-active {
   height: 34px;
   border-radius: 50%;
   border: 0.8px solid color-mix(in srgb, var(--kimi-neutral) 13%, transparent);
-  background: rgb(255 255 255 / 70%);
+  /* Frosted fill on the surface token (was a raw `rgb(255 255 255 / 70%)`, which
+     stayed white in dark theme and left a grey halo around the circle). */
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
-  box-shadow: 0 -2px 6px rgb(0 0 0 / 10%);
+  /* Shadow falls *below* the circle, like the hairline: kimi's upward
+     `0 -2px 6px` smeared the row's edge instead of seating the disc on it. */
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--kimi-ink) 8%, transparent);
   transition:
     background-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out),
@@ -7094,6 +7385,37 @@ button.history-sidebar__project-row.is-active {
 .composer-dock:has(.composer-stack--product.is-home)::-webkit-scrollbar {
   display: none;
   width: 0;
+}
+
+/*
+ * Project workspace — the empty project surface also sets `showEmptyChrome`, so
+ * its stack carries `.is-home` and inherited the home-hero geometry: a centred
+ * column, a 72–176px bottom reserve and a 20–48px gap. On a 539×700 panel that
+ * pushed the project page down and the composer out of the clipped
+ * `.shell-workspace`, with nothing to scroll — the chat "fell below" and was
+ * unreachable.
+ *
+ * kimi keeps a chat-like composer here: docked to the bottom of the panel, page
+ * content scrolling above it. `.is-view-project` (set from `shellView`) outranks
+ * both the landing rule and its `.shell.is-compact` twin.
+ */
+.shell.is-view-project .composer-dock--project:has(.composer-stack--product.is-home) {
+  flex: 0 0 auto;
+  height: auto;
+  justify-content: flex-end;
+  gap: 0;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  overflow: visible;
+}
+
+/* 4 classes vs 4 on the landing `.shell-main` rule above — later wins. */
+.shell.is-view-project .shell-chat-column > .shell-main {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .composer-stack--product.is-home {
@@ -7226,7 +7548,7 @@ button.history-sidebar__project-row.is-active {
   height: 36px;
   border-radius: 999px;
   border: 1px solid var(--kimi-border);
-  background: var(--kimi-white);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-soft);
 }
 
@@ -7239,6 +7561,27 @@ button.history-sidebar__project-row.is-active {
   box-shadow: none;
   overflow: visible;
   border-radius: var(--radius-composer);
+  /*
+   * Focus lift: clicking anywhere in the card raises the whole capsule (card +
+   * grey tray + its chips move as one block, so no seam opens between them).
+   * Matches kimi.ai, where the editor card visibly "lifts" once you start
+   * composing. Transform only — no layout shift, so nothing below jumps.
+   */
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.composer-capsule:focus-within {
+  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-capsule {
+    transition: none;
+  }
+
+  .composer-capsule:focus-within {
+    transform: none;
+  }
 }
 
 /*
@@ -7252,7 +7595,7 @@ button.history-sidebar__project-row.is-active {
   gap: var(--space-2);
   /* kimi.ai `.chat-input`: 12px top, 16px sides, action row 8+36+8 → 113.6px. */
   padding: 12px 16px 8px;
-  background: var(--kimi-white);
+  background: var(--bg-elevated);
   border: 0.8px solid var(--kimi-editor-border);
   border-radius: var(--radius-composer);
   box-shadow: var(--kimi-shadow-editor);
@@ -7276,6 +7619,7 @@ button.history-sidebar__project-row.is-active {
   justify-content: space-between;
   gap: var(--space-2);
   height: 36px;
+  min-width: 0;
   /* kimi.ai .chat-editor-action: 8px inner pad instead of the form's 16px. */
   margin-inline: -8px;
 }
@@ -7285,6 +7629,9 @@ button.history-sidebar__project-row.is-active {
   align-items: center;
   gap: 4px;
   margin-left: auto;
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-end;
 }
 
 .composer-capsule__trailing .icon-btn,
@@ -7302,20 +7649,20 @@ button.history-sidebar__project-row.is-active {
 }
 
 .composer-capsule__trailing .send-btn.icon-btn--solid {
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-bg-gp-secondary-90);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
 }
 
 .composer-capsule__trailing .send-btn.icon-btn--soft,
 .composer-capsule__trailing .send-btn:disabled {
-  background: var(--kimi-gray-e1);
-  color: var(--kimi-white);
+  background: var(--kimi-fill-f3);
+  color: var(--kimi-labels-tertiary);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .composer-capsule__trailing .send-btn.icon-btn--solid:hover:not(:disabled) {
-    background: var(--kimi-labels-primary-hover);
-    color: var(--kimi-bg-gp-secondary-90);
+    background: var(--kimi-inverse-surface-hover);
+    color: var(--kimi-inverse-label);
   }
 }
 
@@ -7340,8 +7687,12 @@ button.history-sidebar__project-row.is-active {
   box-shadow: none;
   outline: none;
   color: var(--text);
-  font: inherit;
-  line-height: var(--leading-body);
+  /* Reading step above UI chrome. */
+  font-family: var(--font-body);
+  font-size: var(--text-lg);
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: normal;
   overflow-y: hidden;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--kimi-neutral) 20%, transparent) transparent;
@@ -7361,7 +7712,7 @@ button.history-sidebar__project-row.is-active {
 }
 
 .composer-capsule .composer-textarea::placeholder {
-  color: var(--kimi-gray-c3);
+  color: var(--kimi-labels-quaternary);
 }
 
 .composer-capsule__bar {
@@ -7370,7 +7721,7 @@ button.history-sidebar__project-row.is-active {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4);
-  background: var(--kimi-gray-f5);
+  background: var(--kimi-bg-secondary);
   border: 1px solid var(--kimi-border);
   border-top: 1px solid color-mix(in srgb, var(--kimi-border) 70%, transparent);
   border-radius: 0 0 var(--radius-composer) var(--radius-composer);
@@ -7398,6 +7749,12 @@ button.history-sidebar__project-row.is-active {
 .composer-capsule--landing .composer-capsule__bar.composer-capsule__bar--tray {
   position: relative;
   z-index: 1;
+  /*
+   * kimi.ai `.input-options-tray`: 20px inset on each side, so the grey beard is
+   * narrower than the 768px editor card and stops where the card's lower
+   * corners begin. Full width here (an earlier attempt at the corner-shadow
+   * seam) made the beard read as a second card stacked under the input.
+   */
   width: calc(100% - 40px);
   height: 84px;
   margin: -36px auto 0;
@@ -7439,7 +7796,7 @@ button.history-sidebar__project-row.is-active {
   padding: 8px var(--kimi-chip-pad-end) 8px var(--kimi-chip-pad-start);
   gap: 6px;
   color: var(--kimi-labels-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
 }
@@ -7490,15 +7847,6 @@ button.history-sidebar__project-row.is-active {
   padding: 0;
 }
 
-.composer-stack--product .composer-context .memory-actions > button,
-.composer-stack--product .memory-trigger {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  padding: 4px 6px;
-}
-
 .composer-bar__btn {
   display: inline-flex;
   align-items: center;
@@ -7507,7 +7855,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-pill);
   cursor: pointer;
@@ -7533,7 +7881,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 400;
   padding: 8px 12px 8px 10px;
@@ -7658,12 +8006,14 @@ button.history-sidebar__project-row.is-active {
 }
 
 .send-btn.is-stop {
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-bg-primary);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
 }
 
 .model-lane {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /*
@@ -7678,7 +8028,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-secondary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 400;
   cursor: pointer;
@@ -7686,6 +8036,9 @@ button.history-sidebar__project-row.is-active {
   border-radius: 20px;
   white-space: nowrap;
   min-height: 36px;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .model-lane__name {
@@ -7693,7 +8046,8 @@ button.history-sidebar__project-row.is-active {
 }
 
 .model-lane__effort {
-  color: var(--kimi-labels-tertiary);
+  /* Secondary, not tertiary: the effort label is text a user must read (4.5:1). */
+  color: var(--kimi-labels-secondary);
 }
 
 .model-lane__trigger:hover .model-lane__effort,
@@ -7742,7 +8096,7 @@ button.history-sidebar__project-row.is-active {
 
 .model-lane__menu .kimi-dd__item-desc {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   color: var(--kimi-labels-tertiary);
 }
@@ -7776,7 +8130,7 @@ button.history-sidebar__project-row.is-active {
   /* kimi.ai `.effort-current` / `.more-models-current`: pinned to the row's
      right edge (274 - 8 - 38), not packed next to the label. */
   margin-left: auto;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-tertiary);
 }
@@ -7827,7 +8181,7 @@ button.history-sidebar__project-row.is-active {
 
 .model-lane__option .kimi-dd__item-desc {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   color: var(--kimi-labels-tertiary);
 }
@@ -7923,7 +8277,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -8032,7 +8386,7 @@ button.history-sidebar__project-row.is-active {
   flex: 1;
   margin: 0;
   padding: 8px 8px 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
   line-height: 18px;
   color: var(--kimi-labels-secondary);
@@ -8058,7 +8412,7 @@ button.history-sidebar__project-row.is-active {
   cursor: pointer;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   text-align: left;
@@ -8124,7 +8478,7 @@ button.history-sidebar__project-row.is-active {
   justify-content: center;
   border-radius: 4px;
   color: var(--kimi-white);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
 }
@@ -8152,7 +8506,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   text-align: left;
   cursor: pointer;
@@ -8223,7 +8577,7 @@ button.history-sidebar__project-row.is-active {
   text-align: left;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -8234,7 +8588,7 @@ button.history-sidebar__project-row.is-active {
 .slash-palette__label {
   flex: 0 0 auto;
   font-weight: 400;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   white-space: nowrap;
 }
@@ -8244,8 +8598,8 @@ button.history-sidebar__project-row.is-active {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: color-mix(in srgb, var(--kimi-neutral) 30%, transparent);
-  font-size: 14px;
+  color: var(--kimi-labels-tertiary);
+  font-size: var(--text-base);
   line-height: 20px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -8302,6 +8656,98 @@ button.history-sidebar__project-row.is-active {
   color: var(--accent);
 }
 
+/* Nested skills panel: an empty catalog is a sentence, not a blank region. */
+.slash-palette__empty {
+  padding: 10px 12px;
+  color: var(--kimi-labels-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+/*
+ * Stage 4 pins above the textarea: one 28px pill per attached skill, the same blue as the
+ * product chip so «this turn is shaped by it» reads as one idea, not two.
+ */
+.attached-skill-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attached-skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0 6px 0 8px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--kimi-blue-km) 8%, transparent);
+  color: var(--kimi-blue-km);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.attached-skill-chip__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attached-skill-chip__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.attached-skill-chip__close:hover,
+.attached-skill-chip__close:focus-visible {
+  opacity: 1;
+  background: color-mix(in srgb, var(--kimi-blue-km) 14%, transparent);
+}
+
+/*
+ * Toast with one action ("Попробовать"): the confirmation is a sentence plus a button on
+ * the same baseline. The button is a text action, not a second card, so a 6 s toast does
+ * not read as a modal.
+ */
+.toast-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+}
+
+.toast-action__button {
+  flex: none;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--kimi-blue-km) 12%, transparent);
+  color: var(--kimi-blue-km);
+  font: inherit;
+  font-weight: 600;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.toast-action__button:hover,
+.toast-action__button:focus-visible {
+  background: color-mix(in srgb, var(--kimi-blue-km) 20%, transparent);
+}
+
 .msg.user {
   justify-content: flex-end;
   /* kimi.ai: user column hugs the right wall of the 800px reading lane. */
@@ -8351,7 +8797,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-tertiary, var(--text-muted));
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
   line-height: 20px;
   cursor: pointer;
@@ -8384,7 +8830,7 @@ button.history-sidebar__project-row.is-active {
   border: 0;
   border-radius: 12px;
   padding: 10px 12px;
-  font-size: 16px;
+  font-size: var(--text-lg);
   line-height: 22px;
   letter-spacing: normal;
 }
@@ -8466,7 +8912,7 @@ button.history-sidebar__project-row.is-active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   color: var(--kimi-labels-primary);
@@ -8476,7 +8922,7 @@ button.history-sidebar__project-row.is-active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   text-transform: uppercase;
   color: var(--kimi-labels-quaternary);
@@ -8505,7 +8951,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-tertiary, var(--text-muted));
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: var(--leading-tight);
   cursor: pointer;
   padding: 0;
@@ -8574,11 +9020,22 @@ button.history-sidebar__project-row.is-active {
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
 }
 
-.artifact-pane-footer.msg-actions--product {
-  gap: 8px;
-  margin-top: 0;
-  /* Match kimi segment-container horizontal 16px — not flush to pane split. */
-  padding: 12px var(--shell-pad-x) 16px;
+/* Download menu trigger keeps the 28px action slot; the base `.kimi-dd__trigger`
+   is a 40px bordered pill and would break the row rhythm next to the icon buttons. */
+.msg-actions--product .msg-actions__menu-trigger {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+}
+
+.msg-actions--product .msg-actions__menu-trigger > svg {
+  width: 16px;
+  height: 16px;
 }
 
 .msg-actions--product .icon-btn > svg {
@@ -8728,7 +9185,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: 10px;
   background: var(--kimi-ink);
   color: var(--kimi-pure-white);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
   line-height: 18px;
   white-space: nowrap;
@@ -8767,7 +9224,7 @@ button.history-sidebar__project-row.is-active {
   background: color-mix(in srgb, var(--kimi-pure-white) 14%, transparent);
   color: var(--kimi-pure-white);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 1;
 }
@@ -8810,7 +9267,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-primary);
   font-family: var(--font-body);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   padding: 0 8px;
@@ -8829,7 +9286,7 @@ button.history-sidebar__project-row.is-active {
   min-height: 18px;
   padding: 0 6px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 1;
   color: var(--kimi-brand-blue);
@@ -9022,6 +9479,89 @@ button.history-sidebar__project-row.is-active {
   gap: 4px;
 }
 
+/* Профиль → «Язык»: строка-переход показывает текущий язык и раскрывает выбор
+   в той же панели. `flex: 1` на подписи прижимает trail и шеврон вправо. */
+.kimi-dd__item--drill .kimi-dd__item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kimi-dd__item-trail {
+  flex: none;
+  font-size: var(--text-xs);
+  /* Текущий язык — смысловая подпись, не декор: tertiary на 11px не проходит AA. */
+  color: var(--kimi-labels-secondary);
+}
+
+.kimi-dd__item-chevron {
+  flex: none;
+  color: var(--kimi-labels-tertiary);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.kimi-dd__item--drill:hover .kimi-dd__item-chevron {
+  transform: translateX(1px);
+}
+
+/* Второй слой меню (drilldown): заголовок с «назад» + список языков. */
+.kimi-dd__sheet {
+  display: flex;
+  flex-direction: column;
+  animation: kimi-dd-sheet-in var(--duration-fast) var(--ease-out) both;
+}
+
+.kimi-dd__sheet-head {
+  color: var(--kimi-labels-secondary);
+}
+
+.kimi-dd__sheet-head .kimi-dd__item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kimi-dd__choice-code {
+  flex: none;
+  width: 22px;
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  color: var(--kimi-labels-secondary);
+}
+
+.kimi-dd__choice .kimi-dd__item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kimi-dd__choice.is-active .kimi-dd__item-label {
+  font-weight: 500;
+}
+
+.kimi-dd__choice-check {
+  flex: none;
+  color: var(--kimi-labels-primary);
+}
+
+@keyframes kimi-dd-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kimi-dd__sheet {
+    animation: none;
+  }
+
+  .kimi-dd__item--drill:hover .kimi-dd__item-chevron {
+    transform: none;
+  }
+}
+
 /* Market (Plugins / Skills) — kimi.ai `/plugins` parity:
    panel 800px, page-header padding 56/24, sticky title row,
    32px search capsule, 36px category pills, 392x81.6px cards (r16, 16px pad). */
@@ -9068,15 +9608,15 @@ button.history-sidebar__project-row.is-active {
 .market-page__header h1 {
   margin: 0;
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-weight: 500;
-  line-height: 28px;
+  line-height: 24px;
 }
 
 .market-page__header p {
   margin: 8px 0 0;
   color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -9105,7 +9645,7 @@ button.history-sidebar__project-row.is-active {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   height: 20px;
   padding: 0;
@@ -9152,7 +9692,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   white-space: nowrap;
@@ -9191,7 +9731,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
   transition:
@@ -9255,7 +9795,7 @@ button.history-sidebar__project-row.is-active {
   margin: 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 500;
   line-height: 24px;
   white-space: nowrap;
@@ -9266,10 +9806,28 @@ button.history-sidebar__project-row.is-active {
   margin: 0;
   overflow: hidden;
   color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* «Нужно: GOOGLE_OAUTH_CLIENT_ID» — причина, по которой карточка не установлена. */
+.market-card__note {
+  margin: 0;
+  overflow: hidden;
+  color: var(--kimi-neutral);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-page__status {
+  margin: 24px 0;
+  color: color-mix(in srgb, var(--kimi-neutral) 55%, transparent);
+  font-size: var(--text-base);
 }
 
 .market-card__actions {
@@ -9287,7 +9845,7 @@ button.history-sidebar__project-row.is-active {
   background: color-mix(in srgb, var(--kimi-neutral) 5%, transparent);
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
@@ -9313,7 +9871,7 @@ button.history-sidebar__project-row.is-active {
   margin: 0 0 16px;
   padding: 0 12px;
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
 }
@@ -9328,7 +9886,7 @@ button.history-sidebar__project-row.is-active {
 
 .market-plugin-section .market-card:hover {
   box-shadow: none;
-  background: var(--kimi-white);
+  background: var(--kimi-bg-tertiary);
 }
 
 .market-plugin-overflow {
@@ -9343,7 +9901,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   text-align: left;
   cursor: pointer;
@@ -9380,6 +9938,136 @@ button.history-sidebar__project-row.is-active {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* ── «Подключение коннектора» — требования вместо обещания ─────────────────
+   Диалог «Установить»: список недостающих ключей, права и перепроверка реестра.
+   Строка ключа — моно-имя (его копируют в конфиг) + назначение + метка вида. */
+.plugin-install {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.plugin-install__ready {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--kimi-bg-tertiary);
+  color: var(--kimi-labels-primary);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+
+.plugin-install__note {
+  margin: 0;
+  color: color-mix(in srgb, var(--kimi-neutral) 70%, transparent);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+
+.plugin-install__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plugin-install__heading {
+  margin: 0;
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.plugin-install__list,
+.plugin-install__scopes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plugin-install__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--kimi-border);
+  border-radius: 10px;
+}
+
+.plugin-install__row-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.plugin-install__key {
+  overflow: hidden;
+  color: var(--kimi-labels-primary);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plugin-install__purpose {
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.plugin-install__badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--kimi-bg-tertiary);
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.plugin-install__copy {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  cursor: pointer;
+}
+
+.plugin-install__copied {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.plugin-install__scope {
+  color: color-mix(in srgb, var(--kimi-neutral) 70%, transparent);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+
+.plugin-install__scope code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.plugin-install__hint {
+  margin: 0;
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 /* ── Skills page — kimi.ai `/skills` parity ───────────────────────────────
@@ -9431,10 +10119,10 @@ button.history-sidebar__project-row.is-active {
   padding: 0 10px;
   border: 0;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--kimi-neutral) 90%, transparent);
-  color: var(--kimi-pure-white);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   white-space: nowrap;
@@ -9443,7 +10131,7 @@ button.history-sidebar__project-row.is-active {
 }
 
 .market-primary-action:hover {
-  background: color-mix(in srgb, var(--kimi-neutral) 80%, transparent);
+  background: var(--kimi-inverse-surface-hover);
 }
 
 .market-menu {
@@ -9466,7 +10154,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
   color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 18px;
   vertical-align: 1px;
@@ -9526,14 +10214,14 @@ button.history-sidebar__project-row.is-active {
 
 .market-banner__title {
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 500;
   line-height: 22px;
 }
 
 .market-banner__desc {
   color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -9546,7 +10234,7 @@ button.history-sidebar__project-row.is-active {
   background: var(--bg-elevated);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   cursor: pointer;
@@ -9560,13 +10248,20 @@ button.history-sidebar__project-row.is-active {
 .market-section__title {
   margin: 24px 0 8px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
 }
 
 .market-page--skills .market-banner {
   margin-bottom: 24px;
+}
+
+/* 16px gutters keep the single-column card off the window edge below 832px, while the
+   800px content column (and its 392px cards) stays exactly the Kimi width. */
+.market-page--skills .market-page__inner {
+  width: min(832px, 100%);
+  padding-inline: 16px;
 }
 
 /* kimi.ai `/skills`: the page header sticks, the banner scrolls away, then the
@@ -9580,7 +10275,8 @@ button.history-sidebar__project-row.is-active {
 
 .market-page--skills .market-page__cats--bar {
   position: sticky;
-  top: 128px;
+  /* Measured from the header by SkillsPage; the fallback is the 128px header mock. */
+  top: var(--market-chrome-h, 128px);
   z-index: 4;
   background: var(--bg-elevated);
 }
@@ -9603,7 +10299,7 @@ button.history-sidebar__project-row.is-active {
   margin: 0 0 16px;
   padding: 0 12px;
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
 }
@@ -9623,9 +10319,10 @@ button.history-sidebar__project-row.is-active {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
+  /* Same rule as the card meta: a small label below 4.5:1 is lost, not "subtle". */
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   text-align: left;
   white-space: nowrap;
@@ -9642,11 +10339,23 @@ button.history-sidebar__project-row.is-active {
 }
 
 /* Live kimi.ai cards are 392×132: 44px main row, 16px gap, 2-line 38px desc. */
+.market-list--skills {
+  /* Two 320px tracks fit the 800px column (392px cards, 16px gap); a narrower
+     container — small window, page zoom — drops to one full-width card instead of
+     squeezing the title into an ellipsis and shoving the menu off the card. `auto-fill`
+     (not `auto-fit`) keeps the empty track, so a section with one skill stays a card
+     in the left column, as on kimi.ai. */
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  align-items: stretch;
+}
+
 .market-list--skills .market-card--skill {
   flex-direction: column;
   align-items: stretch;
   gap: 16px;
   min-height: 132px;
+  max-width: 100%;
 }
 
 .skill-card__main {
@@ -9663,7 +10372,11 @@ button.history-sidebar__project-row.is-active {
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--kimi-neutral) 3%, transparent);
+  overflow: hidden;
+}
+
+.skill-card__icon svg {
+  display: block;
 }
 
 .skill-card__content {
@@ -9678,7 +10391,98 @@ button.history-sidebar__project-row.is-active {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 24px;
+  /* Grows with the 26px action pill instead of clipping its focus ring. */
+  min-height: 24px;
+  /* The card menu is positioned against the title row, not the whole card. */
+  position: relative;
+}
+
+.skill-card__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.skill-card__more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--kimi-neutral) 55%, transparent);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.skill-card__more:hover,
+.skill-card__more[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--kimi-neutral) 9%, transparent);
+  color: var(--text);
+}
+
+.skill-card__more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Placement (fixed + top/left + z-index) is written by `useAnchoredPanel`; this class
+   only draws the surface. An in-flow absolute menu scrolled away from its card and was
+   clipped at the bottom of the scroll container. */
+.skill-card__menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--kimi-neutral) 13%, transparent) inset,
+    0 4px 16px color-mix(in srgb, var(--kimi-neutral) 10%, transparent);
+}
+
+.skill-card__menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.skill-card__menu-item:hover {
+  background: color-mix(in srgb, var(--kimi-neutral) 7%, transparent);
+}
+
+.skill-card__menu-item--danger {
+  color: var(--danger);
+}
+
+.skill-card__menu-item--danger:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.skill-card__menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.skill-card__action:disabled {
+  opacity: 0.55;
+  cursor: progress;
 }
 
 .skill-card__title {
@@ -9686,14 +10490,32 @@ button.history-sidebar__project-row.is-active {
   min-width: 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 500;
   line-height: 24px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.skill-card__add {
+/* The card body opens the detail dialog (kimi.ai behaviour), so the title is a real
+   button, not a span with a click handler: keyboard users reach it with Tab. */
+.skill-card__title-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  line-height: 24px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.skill-card__title-button:hover {
+  color: var(--kimi-blue-km);
+}
+
+.skill-card__action {
   flex: 0 0 auto;
   min-width: 52px;
   height: 26px;
@@ -9703,19 +10525,20 @@ button.history-sidebar__project-row.is-active {
   background: color-mix(in srgb, var(--kimi-neutral) 5%, transparent);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 18px;
   cursor: pointer;
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 
-.skill-card__add:hover {
+.skill-card__action:hover {
   background: color-mix(in srgb, var(--kimi-neutral) 9%, transparent);
 }
 
-.skill-card__add.is-added {
-  color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
+.skill-card__action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .skill-card__meta {
@@ -9723,8 +10546,10 @@ button.history-sidebar__project-row.is-active {
   align-items: center;
   gap: 8px;
   height: 18px;
-  color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
-  font-size: 12px;
+  /* 60% keeps the meta line secondary but still ≥4.5:1 on both themes; at 45% the
+     12px caption fell to 3.6:1 in dark — readable only in theory. */
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  font-size: var(--text-xs);
   line-height: 18px;
 }
 
@@ -9746,16 +10571,753 @@ button.history-sidebar__project-row.is-active {
   margin: 0;
   overflow: hidden;
   color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
 }
 
+/* Area marks are the only colour on a card: one hue per area, one shape per area.
+   The tile is a 9% wash of that same hue, so the glyph reads against it at 24px. */
+.skill-card__icon {
+  color: var(--accent);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.skill-card__icon[data-area='analysis'] {
+  color: var(--skill-area-analysis);
+}
+
+.skill-card__icon[data-area='planning'] {
+  color: var(--skill-area-planning);
+}
+
+.skill-card__icon[data-area='engineering'] {
+  color: var(--skill-area-engineering);
+}
+
+.skill-card__icon[data-area='marketing'] {
+  color: var(--skill-area-marketing);
+}
+
+.skill-card__icon[data-area='localization'] {
+  color: var(--skill-area-localization);
+}
+
+.skill-card__icon[data-area='other'] {
+  color: var(--skill-area-other);
+}
+
+.market-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 24px 0;
+  padding: 24px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--kimi-neutral) 3%, transparent);
+}
+
+.market-state__text {
+  margin: 0;
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  font-size: var(--text-base);
+  line-height: 20px;
+}
+
+.market-note {
+  margin: 16px 0 0;
+  padding: 0 12px;
+  color: color-mix(in srgb, var(--kimi-neutral) 50%, transparent);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+
+.market-state__spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid color-mix(in srgb, var(--kimi-neutral) 15%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: market-spin 720ms linear infinite;
+}
+
+.market-state__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
+}
+
+.market-state__retry:hover {
+  background: color-mix(in srgb, var(--kimi-neutral) 10%, transparent);
+}
+
+@keyframes market-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Level-3 payload inside the skill dialog: the real SKILL.md, readable at 14/22. */
+.skill-detail {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  height: min(62vh, 540px);
+}
+
+/* Below ~620px (narrow window, page zoom) a 216px tree rail leaves the file pane a
+   sliver; stack the rail above the file instead of squeezing both. */
+@media (max-width: 620px) {
+  .skill-detail {
+    grid-template-columns: minmax(0, 1fr);
+    height: min(72vh, 560px);
+  }
+
+  .skill-detail__rail {
+    max-height: 148px;
+    padding: 0 0 8px;
+    overflow: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--kimi-border);
+  }
+}
+
+.skill-detail__rail {
+  min-height: 0;
+  padding-right: 12px;
+  overflow: auto;
+  border-right: 1px solid var(--kimi-border);
+}
+
+.skill-detail__group + .skill-detail__group {
+  margin-top: 20px;
+}
+
+.skill-detail__section-title {
+  margin: 0 0 8px;
+  color: color-mix(in srgb, var(--kimi-neutral) 55%, transparent);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.skill-detail__desc {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 19px;
+}
+
+.skill-detail__author {
+  margin: 0;
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  font-size: var(--text-xs);
+}
+
+.skill-detail__pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-left: 16px;
+}
+
+.skill-detail__toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--kimi-border);
+}
+
+.skill-detail__filename {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-detail__tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.skill-detail__tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--kimi-neutral) 65%, transparent);
+  cursor: pointer;
+}
+
+.skill-detail__tool:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--kimi-neutral) 8%, transparent);
+  color: var(--text);
+}
+
+.skill-detail__tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Text action in the dialog title row («Попробовать»): the same pill as a card CTA,
+   because it does the same thing — attach the skill to the next message. */
+.skill-detail__action {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--kimi-neutral) 14%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 26px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.skill-detail__action:hover {
+  background: color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
+}
+
+.skill-detail__scroll {
+  flex: 1;
+  min-height: 0;
+  padding-top: 12px;
+  overflow: auto;
+}
+
+/* Folder tree: one row per file the API listed — the rail never invents entries. */
+.skill-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skill-tree--nested {
+  margin-left: 16px;
+}
+
+.skill-tree__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.skill-tree__file:hover {
+  background: color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
+}
+
+.skill-tree__file.is-active {
+  background: color-mix(in srgb, var(--kimi-neutral) 9%, transparent);
+  font-weight: 500;
+}
+
+.skill-tree__folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  color: color-mix(in srgb, var(--kimi-neutral) 65%, transparent);
+  font-size: var(--text-sm);
+}
+
+.skill-tree__file svg,
+.skill-tree__folder svg {
+  flex: none;
+}
+
+/* File-kind mark in the tree: `{}`/T/code tag instead of one grey sheet per row. */
+.skill-tree__badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.skill-tree__badge--code {
+  color: var(--kimi-amber);
+  font-size: 8px;
+}
+
+.skill-tree__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-detail__state {
+  margin: 0;
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  font-size: var(--text-base);
+  line-height: 20px;
+}
+
+.skill-detail__body {
+  color: var(--text);
+  font-size: var(--text-base);
+  line-height: 22px;
+}
+
+/* The pane shows the file, not a rendered article (kimi.ai behaviour): frontmatter is
+   part of the skill and the user is about to edit exactly these bytes. */
+.skill-detail__source {
+  margin: 0;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--text-base);
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.skill-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.skill-editor .skill-draft__tabs {
+  align-self: flex-start;
+}
+
+.skill-editor__area {
+  min-height: 340px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  tab-size: 2;
+}
+
+.skill-editor__hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.skill-detail__body > *:first-child {
+  margin-top: 0;
+}
+
+.skill-detail__body h1,
+.skill-detail__body h2,
+.skill-detail__body h3,
+.skill-detail__body h4 {
+  margin: 20px 0 8px;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.skill-detail__body p,
+.skill-detail__body ul,
+.skill-detail__body ol {
+  margin: 0 0 12px;
+}
+
+.skill-detail__body ul,
+.skill-detail__body ol {
+  padding-left: 20px;
+}
+
+.skill-detail__body code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.skill-detail__body pre {
+  margin: 0 0 12px;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--kimi-neutral) 5%, transparent);
+}
+
+.skill-detail__body pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.skill-detail__body blockquote {
+  margin: 0 0 12px;
+  padding-left: 12px;
+  border-left: 2px solid color-mix(in srgb, var(--kimi-neutral) 15%, transparent);
+  color: color-mix(in srgb, var(--kimi-neutral) 65%, transparent);
+}
+
+.skill-detail__note {
+  margin: 12px 0 0;
+  color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
+  font-size: var(--text-xs);
+}
+
+/* —— Document → skill draft (Stage 3) ————————————————————————————— */
+
+.skill-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+/* Drop target: the whole card is a label, so a click anywhere opens the picker. */
+.skill-draft__drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 22px 16px;
+  border: 1px dashed color-mix(in srgb, var(--kimi-neutral) 22%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--kimi-neutral) 3%, transparent);
+  color: color-mix(in srgb, var(--kimi-neutral) 70%, transparent);
+  cursor: pointer;
+  text-align: center;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out);
+}
+
+.skill-draft__drop:hover,
+.skill-draft__drop.is-dragging {
+  border-color: color-mix(in srgb, var(--kimi-neutral) 40%, transparent);
+  background: color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
+}
+
+.skill-draft__drop.is-disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.skill-draft__drop:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--kimi-neutral) 40%, transparent);
+  outline-offset: 2px;
+}
+
+/* The input stays in the DOM (keyboard + picker) but the label is the visible target. */
+.skill-draft__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
+}
+
+.skill-draft__drop-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--kimi-neutral) 7%, transparent);
+  color: var(--text);
+}
+
+.skill-draft__drop-title {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.skill-draft__drop-hint {
+  font-size: var(--text-xs);
+}
+
+.skill-draft__files {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skill-draft__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.skill-draft__file:hover {
+  background: color-mix(in srgb, var(--kimi-neutral) 5%, transparent);
+}
+
+.skill-draft__file-name {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-draft__file-size {
+  color: color-mix(in srgb, var(--kimi-neutral) 55%, transparent);
+  font-size: var(--text-xs);
+}
+
+.skill-draft__file-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: color-mix(in srgb, var(--kimi-neutral) 60%, transparent);
+  cursor: pointer;
+}
+
+.skill-draft__file-remove:hover {
+  background: color-mix(in srgb, var(--kimi-neutral) 10%, transparent);
+  color: var(--text);
+}
+
+.skill-draft__field {
+  display: grid;
+  gap: 6px;
+}
+
+.skill-draft__label {
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.skill-draft__textarea,
+.skill-draft__text {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--kimi-border);
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.skill-draft__textarea:focus,
+.skill-draft__text:focus {
+  border-color: color-mix(in srgb, var(--kimi-neutral) 35%, transparent);
+  outline: none;
+}
+
+.skill-draft__hint {
+  color: color-mix(in srgb, var(--kimi-neutral) 55%, transparent);
+  font-size: var(--text-xs);
+}
+
+.skill-draft__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--danger, var(--danger));
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.skill-draft__sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skill-draft__source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
+  color: var(--text);
+  font-size: var(--text-xs);
+}
+
+.skill-draft__source.is-error {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.skill-draft__source-name {
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-draft__source-meta {
+  color: color-mix(in srgb, var(--kimi-neutral) 55%, transparent);
+}
+
+.skill-draft__warnings {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+  color: var(--text);
+  font-size: var(--text-xs);
+}
+
+.skill-draft__warning {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.skill-draft__pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: min(46vh, 380px);
+  border: 1px solid var(--kimi-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.skill-draft__toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px 6px 10px;
+  border-bottom: 1px solid var(--kimi-border);
+}
+
+.skill-draft__tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.skill-draft__tab {
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: color-mix(in srgb, var(--kimi-neutral) 62%, transparent);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.skill-draft__tab:hover {
+  color: var(--text);
+}
+
+.skill-draft__tab.is-active {
+  background: color-mix(in srgb, var(--kimi-neutral) 8%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.skill-draft__scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 14px;
+  overflow: auto;
+}
+
+.skill-draft__note {
+  margin: 0;
+  color: color-mix(in srgb, var(--kimi-neutral) 50%, transparent);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.skill-draft__saved {
+  margin: 0;
+  color: color-mix(in srgb, var(--kimi-accent, var(--kimi-neutral)) 70%, transparent);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-state__spinner {
+    animation: none;
+  }
+}
+
 @media (max-width: 860px) {
   .market-card {
     flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 720px) {
+  /* Narrow dialog: the rail stacks above the body but keeps its own scroll. */
+  .skill-detail {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
+    height: min(72vh, 520px);
+  }
+
+  .skill-detail__rail {
+    min-height: 0;
+    max-height: none;
+    padding: 0 0 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--kimi-border);
+  }
+
+  .skill-detail__pane {
+    padding: 12px 0 0;
   }
 }
 
@@ -9813,24 +11375,38 @@ button.history-sidebar__project-row.is-active {
   width: min(560px, 100%);
 }
 
+.kimi-modal__panel--lg {
+  width: min(920px, 100%);
+}
+
 .kimi-modal__panel:focus-visible {
   outline: none;
 }
 
 .kimi-modal__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
 
 .kimi-modal__title {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
   color: var(--text);
   font-size: var(--text-lg);
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: var(--tracking-tight);
+}
+
+/* Object-level actions in the title row (Kimi puts «Попробовать» / download here). */
+.kimi-modal__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .kimi-modal__close {
@@ -10095,9 +11671,9 @@ button.history-sidebar__project-row.is-active {
 .task-header__title {
   margin: 0;
   color: var(--kimi-labels-primary);
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-weight: 500;
-  line-height: 28px;
+  line-height: 24px;
   letter-spacing: var(--tracking-tight);
 }
 
@@ -10112,7 +11688,7 @@ button.history-sidebar__project-row.is-active {
 .task-header__subtitle {
   margin: 0;
   color: var(--kimi-labels-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -10131,10 +11707,10 @@ button.history-sidebar__project-row.is-active {
   padding: 0 8px 0 10px;
   border: 0;
   border-radius: 10px 0 0 10px;
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-white);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   cursor: pointer;
@@ -10142,7 +11718,7 @@ button.history-sidebar__project-row.is-active {
 }
 
 .task-create-main:hover {
-  background: var(--kimi-black);
+  background: var(--kimi-inverse-surface-hover);
 }
 
 .task-create-main:active {
@@ -10157,14 +11733,14 @@ button.history-sidebar__project-row.is-active {
   padding: 0;
   border: 0;
   border-radius: 0 10px 10px 0;
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-white);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-out);
 }
 
 .task-create-arrow:hover {
-  background: var(--kimi-black);
+  background: var(--kimi-inverse-surface-hover);
 }
 
 .task-create-menu {
@@ -10188,7 +11764,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   text-align: left;
   cursor: pointer;
@@ -10233,7 +11809,7 @@ button.history-sidebar__project-row.is-active {
   flex-direction: column;
   gap: 4px;
   color: var(--kimi-labels-tertiary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -10295,9 +11871,9 @@ button.history-sidebar__project-row.is-active {
 .create-task-modal__title {
   margin: 0;
   color: var(--kimi-labels-primary);
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-weight: 500;
-  line-height: 28px;
+  line-height: 24px;
   letter-spacing: var(--tracking-tight);
 }
 
@@ -10353,14 +11929,14 @@ button.history-sidebar__project-row.is-active {
 
 .task-field__label {
   color: var(--kimi-labels-primary);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
 }
 
 .task-field__count {
   color: var(--kimi-labels-tertiary);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   line-height: 16px;
 }
@@ -10374,7 +11950,7 @@ button.history-sidebar__project-row.is-active {
   background: var(--bg-elevated);
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   transition:
     border-color var(--duration-fast) var(--ease-out),
@@ -10405,7 +11981,7 @@ button.history-sidebar__project-row.is-active {
 .task-field__error {
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 
@@ -10432,7 +12008,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-secondary);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   white-space: nowrap;
   cursor: pointer;
@@ -10467,7 +12043,7 @@ button.history-sidebar__project-row.is-active {
   margin: 0;
   padding: 0 4px 2px;
   color: var(--kimi-labels-tertiary);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 
@@ -10499,7 +12075,7 @@ button.history-sidebar__project-row.is-active {
   background: var(--bg-elevated);
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
@@ -10549,7 +12125,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -10588,7 +12164,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   text-align: left;
   cursor: pointer;
@@ -10623,7 +12199,7 @@ button.history-sidebar__project-row.is-active {
 
 .task-calendar__month {
   color: var(--kimi-labels-primary);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   text-transform: capitalize;
@@ -10661,7 +12237,7 @@ button.history-sidebar__project-row.is-active {
   place-items: center;
   height: 28px;
   color: var(--kimi-labels-tertiary);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 
@@ -10679,7 +12255,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-out);
@@ -10694,8 +12270,8 @@ button.history-sidebar__project-row.is-active {
 }
 
 .task-calendar__day.is-selected {
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-white);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
 }
 
 .task-btn {
@@ -10703,7 +12279,7 @@ button.history-sidebar__project-row.is-active {
   padding: 0 16px;
   border-radius: 10px;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   cursor: pointer;
@@ -10728,12 +12304,12 @@ button.history-sidebar__project-row.is-active {
 
 .task-btn--primary {
   border: 0;
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-white);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
 }
 
 .task-btn--primary:hover {
-  background: var(--kimi-black);
+  background: var(--kimi-inverse-surface-hover);
 }
 
 /* —— Customize Sidebar modal — 560px Kimi settings sheet —— */
@@ -10764,7 +12340,7 @@ button.history-sidebar__project-row.is-active {
 .customize-sidebar-modal__title {
   margin: 0;
   color: var(--kimi-labels-primary);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 500;
   line-height: 24px;
   letter-spacing: normal;
@@ -10783,7 +12359,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: 0;
   background: none;
   color: var(--kimi-labels-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -10855,7 +12431,7 @@ button.history-sidebar__project-row.is-active {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -10872,7 +12448,7 @@ button.history-sidebar__project-row.is-active {
   height: 32px;
   padding: 0 10px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
 }
@@ -10974,7 +12550,7 @@ button.history-sidebar__project-row.is-active {
   }
 
   .task-schedule__tab {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   .customize-sidebar-modal {
@@ -11037,14 +12613,14 @@ button.history-sidebar__project-row.is-active {
   padding: 56px 0 var(--space-7);
 }
 
-/* 20/30 600, inset 16px from the search capsule (kimi.ai `.title`). */
+/* Title inset 16px from the search capsule (kimi.ai `.title`). */
 .chat-history__title {
   margin: 0 0 var(--space-3);
   padding: 0 var(--space-3);
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-weight: 600;
-  line-height: 30px;
+  line-height: 24px;
   letter-spacing: var(--tracking-tight);
 }
 
@@ -11071,7 +12647,7 @@ button.history-sidebar__project-row.is-active {
   background: var(--kimi-fill-f1);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   transition:
     border-color var(--duration-fast) var(--ease-out),
     background var(--duration-fast) var(--ease-out);
@@ -11124,7 +12700,7 @@ button.history-sidebar__project-row.is-active {
   margin: 0;
   padding: var(--space-3) var(--space-3) var(--space-1);
   color: color-mix(in srgb, var(--kimi-neutral) 30%, transparent);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 500;
   line-height: 22px;
 }
@@ -11156,7 +12732,7 @@ button.history-sidebar__project-row.is-active {
   padding: 0;
   border: 1.5px solid color-mix(in srgb, var(--kimi-neutral) 22%, transparent);
   border-radius: 999px;
-  background: var(--kimi-white);
+  background: var(--bg-elevated);
   color: var(--kimi-white);
   opacity: 0;
   pointer-events: none;
@@ -11228,7 +12804,7 @@ button.history-sidebar__project-row.is-active {
   max-width: 100%;
   overflow: hidden;
   color: var(--kimi-labels-primary);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 600;
   line-height: 24px;
   white-space: nowrap;
@@ -11259,7 +12835,7 @@ button.history-sidebar__project-row.is-active {
   flex: 0 0 auto;
   margin-left: auto;
   color: var(--kimi-labels-quaternary);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 22px;
   font-variant-numeric: tabular-nums;
   transition: opacity var(--duration-fast) var(--ease-out);
@@ -11282,7 +12858,7 @@ button.history-sidebar__project-row.is-active {
   display: -webkit-box;
   overflow: hidden;
   color: var(--kimi-labels-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   -webkit-box-orient: vertical;
@@ -11368,7 +12944,7 @@ button.history-sidebar__project-row.is-active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   color: var(--kimi-labels-primary);
@@ -11378,7 +12954,7 @@ button.history-sidebar__project-row.is-active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   text-transform: uppercase;
   color: var(--kimi-labels-quaternary);
@@ -11579,7 +13155,7 @@ button.history-sidebar__project-row.is-active {
 .chat-history__empty-body {
   margin: 0 0 var(--space-2);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 
@@ -11613,7 +13189,7 @@ button.history-sidebar__project-row.is-active {
 
 .chat-history__no-results-text {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-quaternary);
 }
@@ -11631,7 +13207,7 @@ button.history-sidebar__project-row.is-active {
   margin: 0 auto 8px;
   padding: 8px 12px;
   border-radius: 999px;
-  background: var(--kimi-white);
+  background: var(--bg-elevated);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--kimi-neutral) 8%, transparent),
     0 8px 28px color-mix(in srgb, var(--kimi-ink) 12%, transparent);
@@ -11648,7 +13224,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: 999px;
   background: transparent;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   cursor: pointer;
@@ -11662,7 +13238,7 @@ button.history-sidebar__project-row.is-active {
   flex: 1;
   text-align: center;
   color: var(--kimi-labels-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   white-space: nowrap;
 }
@@ -11715,9 +13291,9 @@ button.history-sidebar__project-row.is-active {
 .pricing-page__title {
   margin: 0;
   color: var(--text);
-  font-size: 24px;
+  font-size: var(--text-2xl);
   font-weight: 600;
-  line-height: 32px;
+  line-height: 28px;
   letter-spacing: var(--tracking-display);
 }
 
@@ -11770,7 +13346,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
@@ -11929,7 +13505,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: color-mix(in srgb, var(--kimi-neutral) 90%, transparent);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   white-space: nowrap;
@@ -12030,10 +13606,10 @@ button.history-sidebar__project-row.is-active {
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--kimi-neutral) 90%, transparent);
-  color: var(--kimi-gray-f5);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 20px;
   cursor: pointer;
@@ -12067,7 +13643,7 @@ button.history-sidebar__project-row.is-active {
   width: 100%;
   margin: 0;
   color: color-mix(in srgb, var(--kimi-neutral) 45%, transparent);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 400;
   line-height: 20px;
   text-align: center;
@@ -12135,7 +13711,7 @@ button.history-sidebar__project-row.is-active {
   background: var(--bg);
   color: var(--kimi-labels-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -12163,7 +13739,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-tertiary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-out);
@@ -12195,7 +13771,7 @@ button.history-sidebar__project-row.is-active {
   padding: 8px;
   box-sizing: border-box;
   color: var(--kimi-labels-tertiary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 400;
 }
@@ -12212,7 +13788,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 400;
   text-align: left;
@@ -12226,10 +13802,18 @@ button.history-sidebar__project-row.is-active {
   flex: 0 0 18px;
 }
 
-.settings-nav__item > span {
+.settings-nav__label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Chevron is drill-down chrome only — the 240px rail rows have none. */
+.settings-nav__chevron {
+  display: none;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  color: var(--kimi-labels-tertiary);
 }
 
 .settings-nav__item:hover {
@@ -12255,6 +13839,31 @@ button.history-sidebar__project-row.is-active {
 .settings-panel__header {
   flex: 0 0 56px;
   height: 56px;
+}
+
+/*
+ * Narrow drill-down header (kimi mobile): back chevron + section title on the
+ * white panel. Hidden in the split layout, where the rail already marks the
+ * active row.
+ */
+.settings-panel__bar {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 16px 0 8px;
+}
+
+.settings-panel__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-md);
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--kimi-labels-primary);
 }
 
 .settings-panel__body {
@@ -12297,11 +13906,18 @@ button.history-sidebar__project-row.is-active {
   border-radius: 50%;
   background: var(--kimi-inverse-surface);
   color: var(--kimi-inverse-label);
-  font-size: 28px;
+  font-size: var(--text-2xl);
   font-weight: 500;
   letter-spacing: 0.01em;
   overflow: hidden;
   cursor: pointer;
+}
+
+.settings-profile__avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .settings-profile__avatar-mask {
@@ -12324,7 +13940,7 @@ button.history-sidebar__project-row.is-active {
   position: relative;
   display: flex;
   align-items: center;
-  font-size: 16px;
+  font-size: var(--text-lg);
   line-height: 24px;
   font-weight: 400;
   color: var(--kimi-labels-primary);
@@ -12333,6 +13949,16 @@ button.history-sidebar__project-row.is-active {
 
 .settings-profile__name-text {
   display: block;
+}
+
+.settings-profile__meta {
+  margin: 4px 0 0;
+  font-size: var(--text-sm);
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--kimi-labels-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .settings-profile__edit {
@@ -12361,7 +13987,7 @@ button.history-sidebar__project-row.is-active {
 .settings-section__title {
   margin: 0 0 8px;
   padding: 0 8px;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 400;
   color: var(--kimi-labels-secondary);
@@ -12427,14 +14053,14 @@ button.history-sidebar__project-row.is-active {
 }
 
 .settings-row__label {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-primary);
 }
 
 .settings-row__desc {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-secondary);
 }
@@ -12445,7 +14071,7 @@ button.history-sidebar__project-row.is-active {
   align-items: center;
   gap: 8px;
   color: var(--kimi-labels-tertiary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -12463,7 +14089,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-blue-km);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 500;
   cursor: pointer;
@@ -12540,7 +14166,7 @@ button.history-sidebar__project-row.is-active {
   background: var(--kimi-fill-f1-active);
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 500;
   white-space: nowrap;
@@ -12574,11 +14200,11 @@ button.history-sidebar__project-row.is-active {
 
 .settings-button--block {
   width: 100%;
-  height: 44px;
-  padding: 10px 12px;
+  height: 40px;
+  padding: 8px 12px;
   border-radius: 12px;
-  font-size: 16px;
-  line-height: 24px;
+  font-size: var(--text-base);
+  line-height: 20px;
 }
 
 .settings-button--with-icon {
@@ -12592,7 +14218,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-tertiary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   cursor: pointer;
 }
@@ -12628,7 +14254,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: 10px;
   background: var(--kimi-inverse-surface);
   color: var(--kimi-inverse-label);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -12640,13 +14266,13 @@ button.history-sidebar__project-row.is-active {
 }
 
 .settings-notification-preview__title {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   font-weight: 500;
 }
 
 .settings-notification-preview__body {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--kimi-labels-secondary);
 }
@@ -12678,6 +14304,7 @@ button.history-sidebar__project-row.is-active {
 }
 
 .settings-theme-card__preview {
+  position: relative;
   display: block;
   height: 145px;
   box-sizing: border-box;
@@ -12687,13 +14314,118 @@ button.history-sidebar__project-row.is-active {
   background: var(--kimi-bg-primary);
 }
 
-.settings-theme-card__preview-img {
+/*
+ * Theme card artwork is markup, not a raster: each card paints the palette of
+ * the theme it describes (`data-scheme`), so the mock keeps its meaning when
+ * the *active* theme flips. Palette values are the fixed brand tokens (ink /
+ * pure white / obsidian) — they never follow `[data-theme]`.
+ */
+.settings-theme-mock {
+  position: absolute;
+  inset: 0;
   display: block;
+  font-family: var(--font-body);
+}
+
+.settings-theme-mock[data-scheme='light'] {
+  --mock-surface: var(--kimi-pure-white);
+  --mock-sunken: var(--kimi-gray-f5);
+  --mock-ink: var(--kimi-ink);
+  --mock-chip: color-mix(in srgb, var(--kimi-ink) 9%, transparent);
+  --mock-stroke: color-mix(in srgb, var(--kimi-ink) 10%, transparent);
+}
+
+.settings-theme-mock[data-scheme='dark'],
+.settings-theme-mock__overlay[data-scheme='dark'] {
+  --mock-surface: var(--kimi-obsidian);
+  --mock-sunken: color-mix(in srgb, var(--kimi-pure-white) 11%, var(--kimi-obsidian));
+  --mock-ink: var(--kimi-pure-white);
+  --mock-chip: color-mix(in srgb, var(--kimi-pure-white) 18%, transparent);
+  --mock-stroke: color-mix(in srgb, var(--kimi-pure-white) 13%, transparent);
+}
+
+.settings-theme-mock__overlay {
+  position: absolute;
+  inset: 0;
+  display: block;
+  clip-path: inset(0 0 0 50%);
+}
+
+.settings-theme-mock__surface {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  padding: 18px 16px;
+  box-sizing: border-box;
+  background: var(--mock-surface);
+}
+
+.settings-theme-mock__wordmark {
+  color: var(--mock-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  letter-spacing: 0.02em;
+}
+
+.settings-theme-mock__composer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 78%;
+  height: 26px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--mock-stroke);
   border-radius: 7px;
-  user-select: none;
+  background: var(--mock-sunken);
+}
+
+.settings-theme-mock__composer-line {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 34%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--mock-chip);
+  transform: translateY(-50%);
+}
+
+.settings-theme-mock__composer-send {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--mock-chip);
+}
+
+.settings-theme-mock__chips {
+  display: flex;
+  gap: 5px;
+}
+
+.settings-theme-mock__chip {
+  width: 34px;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--mock-chip);
+}
+
+.settings-theme-mock__chip:nth-child(2) {
+  width: 26px;
+}
+
+.settings-theme-mock__chip:nth-child(3) {
+  width: 30px;
+}
+
+.settings-theme-mock__chip:nth-child(4) {
+  width: 22px;
 }
 
 .settings-theme-card__label {
@@ -12702,7 +14434,7 @@ button.history-sidebar__project-row.is-active {
   justify-content: center;
   gap: 4px;
   height: 20px;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: inherit;
 }
@@ -12718,7 +14450,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: 10px;
   background: transparent;
   color: var(--kimi-labels-tertiary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -12743,7 +14475,7 @@ button.history-sidebar__project-row.is-active {
   border-radius: var(--kimi-radius-menu-item);
   background: transparent;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-primary);
   text-align: left;
@@ -12809,13 +14541,13 @@ button.history-sidebar__project-row.is-active {
 
 .settings-voice__label {
   flex: 1 1 auto;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
 .settings-voice__check {
   color: var(--kimi-blue-km);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* —— Shortcuts —— */
@@ -12828,7 +14560,7 @@ button.history-sidebar__project-row.is-active {
   background: color-mix(in srgb, var(--kimi-neutral) 5%, transparent);
   color: var(--kimi-labels-secondary);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   white-space: nowrap;
 }
@@ -12849,15 +14581,15 @@ button.history-sidebar__project-row.is-active {
 
 .settings-subscription__title {
   margin: 0;
-  font-size: 28px;
-  line-height: 32px;
+  font-size: var(--text-2xl);
+  line-height: 28px;
   font-weight: 400;
   letter-spacing: var(--tracking-tight);
 }
 
 .settings-subscription__tip {
   margin: 8px 0 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-secondary);
 }
@@ -12872,7 +14604,7 @@ button.history-sidebar__project-row.is-active {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -12899,7 +14631,7 @@ button.history-sidebar__project-row.is-active {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-secondary);
 }
@@ -12927,7 +14659,7 @@ button.history-sidebar__project-row.is-active {
   padding: 10px 16px;
   box-sizing: border-box;
   color: var(--kimi-labels-secondary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -12950,7 +14682,7 @@ button.history-sidebar__project-row.is-active {
   padding: 16px;
   border-top: 1px solid color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
   color: var(--kimi-labels-quaternary);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 
@@ -12970,7 +14702,7 @@ button.history-sidebar__project-row.is-active {
 }
 
 .settings-table__cell {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-primary);
 }
@@ -13030,7 +14762,7 @@ button.history-sidebar__project-row.is-active {
   background: transparent;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   outline: none;
 }
@@ -13063,7 +14795,7 @@ button.history-sidebar__project-row.is-active {
 }
 
 .settings-field__label {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-secondary);
 }
@@ -13079,7 +14811,7 @@ button.history-sidebar__project-row.is-active {
   box-sizing: border-box;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   outline: none;
   transition: border-color var(--duration-fast) var(--ease-out);
@@ -13090,31 +14822,9 @@ input.settings-field__control:focus,
   border-color: color-mix(in srgb, var(--kimi-neutral) 22%, transparent);
 }
 
-.settings-field__control--select {
-  position: relative;
-  gap: 8px;
-  padding-right: 10px;
-}
-
-.settings-field__control--select select {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--kimi-labels-primary);
-  font: inherit;
-  font-size: 14px;
-  line-height: 20px;
-  appearance: none;
-  outline: none;
-  cursor: pointer;
-}
-
-.settings-field__control--select svg {
+input.settings-field__control::placeholder,
+.settings-field__textarea::placeholder {
   color: var(--kimi-labels-quaternary);
-  pointer-events: none;
 }
 
 .settings-field__control--area {
@@ -13133,7 +14843,7 @@ input.settings-field__control:focus,
   background: transparent;
   color: var(--kimi-labels-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   resize: none;
   outline: none;
@@ -13141,7 +14851,7 @@ input.settings-field__control:focus,
 
 .settings-field__counter {
   align-self: flex-end;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-secondary);
 }
@@ -13155,9 +14865,110 @@ input.settings-field__control:focus,
 }
 
 .settings-form__saved {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 20px;
   color: var(--kimi-labels-secondary);
+}
+
+/* ---- Narrow settings drill-down (kimi mobile) ------------------------- */
+/*
+ * `#/settings` → the grouped list, `#/settings/<section>` → that section.
+ * The two screens never coexist, so nothing needs a horizontal scroller:
+ * kimi's mobile settings are list → detail, not a scrolling tab strip.
+ */
+.settings-layer.is-index .settings-panel {
+  display: none;
+}
+
+.settings-layer.is-detail .settings-nav {
+  display: none;
+}
+
+.settings-layer.is-detail .settings-panel {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.settings-layer.is-detail .settings-panel__header {
+  display: none;
+}
+
+.settings-layer.is-detail .settings-panel__bar {
+  display: flex;
+}
+
+.settings-layer.is-detail .settings-panel__bar .settings-nav__back {
+  flex: 0 0 auto;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px 0 4px;
+  border-radius: 8px;
+}
+
+/* Index = full-bleed list; the rail's hover fills become list rows. */
+.settings-layer.is-index .settings-nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 0 32px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.settings-layer.is-index .settings-nav__back {
+  height: 32px;
+  margin: 8px 0 14px 12px;
+  padding: 0 10px 0 4px;
+  border-radius: 8px;
+}
+
+.settings-layer.is-index .settings-nav__list {
+  gap: 22px;
+  padding: 0 16px;
+}
+
+.settings-layer.is-index .settings-nav__group-title {
+  display: block;
+  height: auto;
+  padding: 0 12px 8px;
+  font-size: var(--text-base);
+}
+
+.settings-layer.is-index .settings-nav__group-card {
+  gap: 0;
+  border-radius: 16px;
+  background: var(--kimi-fill-f1);
+  overflow: hidden;
+}
+
+.settings-layer.is-index .settings-nav__item {
+  position: relative;
+  width: 100%;
+  height: 52px;
+  gap: 12px;
+  padding: 0 16px;
+  border-radius: 0;
+  font-size: var(--text-lg);
+}
+
+/* kimi mobile hairlines start after the 18px glyph + 12px gap. */
+.settings-layer.is-index .settings-nav__item:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline: 52px 16px;
+  height: 1px;
+  background: color-mix(in srgb, var(--kimi-neutral) 8%, transparent);
+}
+
+.settings-layer.is-index .settings-nav__chevron {
+  display: inline-flex;
+}
+
+.settings-layer.is-index .settings-nav__item.is-active,
+.settings-layer.is-index .settings-nav__item:hover {
+  background: var(--kimi-fill-f2);
 }
 
 @media (max-width: 1024px) {
@@ -13183,41 +14994,15 @@ input.settings-field__control:focus,
   .settings-nav {
     flex: 0 0 auto;
     width: 100%;
-    flex-direction: row;
-    align-items: center;
-    gap: 4px;
-    padding: 8px;
-    overflow-x: auto;
-    overflow-y: hidden;
   }
 
-  .settings-nav__back {
-    margin: 0 8px 0 0;
-    flex: 0 0 auto;
+  /* Stacked search + action: 320px search + button exceeds a 360px panel. */
+  .settings-toolbar {
+    flex-wrap: wrap;
   }
 
-  .settings-nav__list {
-    flex-direction: row;
-    gap: 8px;
-  }
-
-  .settings-nav__group-card {
-    flex-direction: row;
-    gap: 4px;
-  }
-
-  .settings-nav__group-title {
-    display: none;
-  }
-
-  .settings-nav__item {
-    width: auto;
-    flex: 0 0 auto;
-  }
-
-  .settings-panel {
-    margin: 0;
-    border-radius: 0;
+  .settings-search {
+    flex: 1 1 200px;
   }
 
   .settings-theme-grid {
@@ -13266,7 +15051,7 @@ input.settings-field__control:focus,
 .project-create__title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.75rem;
+  font-size: var(--text-2xl);
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--text);
@@ -13274,7 +15059,7 @@ input.settings-field__control:focus,
 
 .project-create__subtitle {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: var(--text-md);
   color: var(--text-muted);
 }
 
@@ -13317,7 +15102,9 @@ input.settings-field__control:focus,
   width: 100%;
   height: 100%;
   display: block;
-  filter: drop-shadow(0 6px 16px color-mix(in srgb, var(--kimi-ink, var(--text)) 8%, transparent));
+  filter: drop-shadow(
+    0 6px 16px color-mix(in srgb, var(--kimi-neutral, var(--text)) 8%, transparent)
+  );
 }
 
 .project-create__folder.is-outer-left,
@@ -13379,7 +15166,7 @@ input.settings-field__control:focus,
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 0.95rem;
+  font-size: var(--text-md);
   color: var(--text);
   outline: none;
 }
@@ -13394,8 +15181,8 @@ input.settings-field__control:focus,
   padding: 0 var(--space-4);
   border: 0;
   border-radius: 999px;
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-bg-gp-secondary-90);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -13434,7 +15221,7 @@ input.settings-field__control:focus,
   flex: 1;
   min-width: 0;
   font-family: var(--font-display);
-  font-size: 1.5rem;
+  font-size: var(--text-2xl);
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--text);
@@ -13479,6 +15266,13 @@ input.settings-field__control:focus,
   align-items: start;
 }
 
+/* Grid children may never force the panel wider than it is: a `1fr` hero plus a
+   240px cards column used to overflow a 380px rail and get clipped by the shell. */
+.project-workspace__hero,
+.project-workspace__cards {
+  min-width: 0;
+}
+
 .project-workspace__hero {
   display: flex;
   flex-direction: column;
@@ -13494,14 +15288,14 @@ input.settings-field__control:focus,
   width: 56px;
   height: 56px;
   border-radius: 18px;
-  border: 1.5px solid color-mix(in srgb, var(--kimi-ink) 14%, transparent);
+  border: 1.5px solid var(--stroke-strong);
   background: var(--bg-elevated);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--kimi-ink) 6%, transparent);
+  box-shadow: var(--shadow-soft);
 }
 
 .project-workspace__lead {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: var(--text-lg);
   font-weight: 550;
   color: var(--text);
 }
@@ -13509,7 +15303,7 @@ input.settings-field__control:focus,
 .project-workspace__hint {
   margin: 0;
   max-width: 22rem;
-  font-size: 0.9rem;
+  font-size: var(--text-md);
   color: var(--text-muted);
 }
 
@@ -13524,7 +15318,7 @@ input.settings-field__control:focus,
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-4);
-  border: 1px solid color-mix(in srgb, var(--kimi-ink) 8%, transparent);
+  border: 1px solid var(--stroke);
   border-radius: 16px;
   background: var(--bg-elevated);
   text-align: left;
@@ -13551,27 +15345,112 @@ input.settings-field__control:focus,
   color: var(--text);
 }
 
+.project-card__body {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.45;
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.project-card__empty {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .project-card__add {
-  display: grid;
+  display: inline-grid;
   place-items: center;
   width: 28px;
   height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
   border-radius: 999px;
+  background: transparent;
   color: var(--text-muted);
+  cursor: pointer;
 }
 
-.project-card__body {
+.project-files__list {
+  list-style: none;
   margin: 0;
-  font-size: 0.85rem;
-  line-height: 1.45;
-  color: var(--text-muted);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.project-files__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--kimi-neutral) 4%, transparent);
+}
+
+.project-files__item.is-failed {
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
+.project-files__item-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.project-files__item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--kimi-labels-primary);
+  font-size: var(--text-base);
+  line-height: 18px;
+}
+
+.project-files__item-meta {
+  color: var(--kimi-labels-tertiary);
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+
+.project-files__item-remove {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kimi-labels-tertiary);
+  cursor: pointer;
+}
+
+.project-files__item-remove:hover {
+  color: var(--kimi-labels-primary);
+  background: color-mix(in srgb, var(--kimi-neutral) 6%, transparent);
 }
 
 .project-instructions__input {
   width: 100%;
   min-height: 160px;
   padding: var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--kimi-ink) 10%, transparent);
+  border: 1px solid var(--stroke);
   border-radius: 12px;
   background: var(--kimi-bg-secondary);
   color: var(--text);
@@ -13581,7 +15460,7 @@ input.settings-field__control:focus,
 
 .project-files__quota {
   margin: 0 0 var(--space-3);
-  font-size: 0.85rem;
+  font-size: var(--text-base);
   color: var(--text-muted);
 }
 
@@ -13593,7 +15472,7 @@ input.settings-field__control:focus,
   width: 100%;
   margin-bottom: var(--space-3);
   padding: var(--space-5) var(--space-4);
-  border: 1.5px dashed color-mix(in srgb, var(--kimi-ink) 16%, transparent);
+  border: 1.5px dashed var(--stroke-strong);
   border-radius: 16px;
   background: transparent;
   color: var(--text);
@@ -13606,7 +15485,7 @@ input.settings-field__control:focus,
 }
 
 .project-files__zone-hint {
-  font-size: 0.85rem;
+  font-size: var(--text-base);
   color: var(--text-muted);
 }
 
@@ -13623,23 +15502,71 @@ input.settings-field__control:focus,
 .project-dialog__btn--ghost {
   background: transparent;
   color: var(--text);
-  border: 1px solid color-mix(in srgb, var(--kimi-ink) 12%, transparent);
+  border: 1px solid var(--stroke-strong);
 }
 
 .project-dialog__btn--solid {
-  background: var(--kimi-labels-primary);
-  color: var(--kimi-bg-gp-secondary-90);
+  background: var(--kimi-inverse-surface);
+  color: var(--kimi-inverse-label);
 }
 
 .composer-dock--project {
   padding-top: var(--space-2);
 }
 
+/*
+ * Panel-width twin of the `@media (max-width: 860px)` block below.
+ *
+ * The SED widget lives in a ~400px rail of a 1920px host page, where a viewport
+ * media query never matches. The project page therefore kept its two-column
+ * grid: the hero column collapsed to 0px and the 240px cards column was pushed
+ * past the panel edge and clipped — the "new project breaks when narrowed"
+ * defect. `.shell.is-compact` is measured from the *panel*, so it is correct in
+ * embed, preview and standalone alike.
+ */
+.shell.is-compact .project-workspace {
+  width: 100%;
+  padding-inline: var(--space-3);
+  gap: var(--space-4);
+}
+
+.shell.is-compact .project-workspace__layout {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.shell.is-compact .project-workspace__hero {
+  min-height: 180px;
+}
+
+.shell.is-compact .project-workspace__title {
+  font-size: var(--text-xl);
+}
+
+/* Same panel-vs-viewport split for the create-project illustration: its side
+   folders are translated ±301.5px / ±175px, so inside a 400px rail they painted
+   past the panel edge and were cut mid-artwork. Values mirror the 860px block. */
+.shell.is-compact .project-create__illustration {
+  height: 112px;
+}
+
+.shell.is-compact .project-create__folder.is-outer-left,
+.shell.is-compact .project-create__folder.is-outer-right {
+  display: none;
+}
+
+.shell.is-compact .project-create__folder.is-inner-left {
+  transform: translate(-110px) rotate(-5deg) scale(0.5);
+}
+
+.shell.is-compact .project-create__folder.is-inner-right {
+  transform: translate(110px) rotate(-5deg) scale(0.5);
+}
+
 @media (max-width: 860px) {
   .project-workspace__layout {
     grid-template-columns: 1fr;
   }
-
   .project-create__illustration {
     height: 112px;
   }

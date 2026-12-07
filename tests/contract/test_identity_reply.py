@@ -46,6 +46,72 @@ def _name_row(value: str, *, origin: str = "user_hitl", trust: str = "verified")
     return {"value": value, PROFILE_SLOT_KEY: "user.preferred_name", "origin": origin, "trust": trust}
 
 
+def _slot_row(slot: str, value: str, *, trust: str = "verified") -> dict[str, object]:
+    return {"value": value, PROFILE_SLOT_KEY: slot, "origin": "sed_me", "trust": trust}
+
+
+def _sed_name_parts() -> tuple[dict[str, object], ...]:
+    return (
+        _name_row("Дарья"),
+        _slot_row("user.first_name", "Дарья"),
+        _slot_row("user.middle_name", "Олеговна"),
+        _slot_row("user.last_name", "Кузнецова"),
+    )
+
+
+def test_a_full_name_ask_states_the_verified_name_parts() -> None:
+    """H15: «как меня зовут полностью» must not stop at the addressing form."""
+    reply = render_identity_reply(
+        _projection(*_sed_name_parts()),
+        locale="ru-RU",
+        user_text="как меня зовут полностью",
+    )
+
+    assert "Кузнецова" in reply
+    assert "Дарья" in reply
+    assert "Олеговна" in reply
+
+
+def test_a_plain_name_ask_keeps_the_addressing_form() -> None:
+    reply = render_identity_reply(
+        _projection(*_sed_name_parts()),
+        locale="ru-RU",
+        user_text="как меня зовут?",
+    )
+
+    assert reply == "Вас зовут Дарья."
+    assert "Кузнецова" not in reply
+
+
+def test_a_full_name_ask_without_verified_parts_falls_back_to_the_known_name() -> None:
+    """No surname/given-name facts → the composed form would be a guess (I8)."""
+    reply = render_identity_reply(
+        _projection(_name_row("Дарья")),
+        locale="ru-RU",
+        user_text="как меня зовут полностью",
+    )
+
+    assert reply == "Вас зовут Дарья."
+
+
+def test_an_unverified_name_part_is_not_composed_into_a_full_name() -> None:
+    rows = (
+        _name_row("Дарья"),
+        _slot_row("user.first_name", "Дарья"),
+        _slot_row("user.middle_name", "Олеговна", trust="inferred"),
+        _slot_row("user.last_name", "Кузнецова"),
+    )
+
+    reply = render_identity_reply(
+        _projection(*rows),
+        locale="ru-RU",
+        user_text="как меня зовут полностью",
+    )
+
+    assert "Кузнецова Дарья" in reply
+    assert "Олеговна" not in reply
+
+
 def test_a_verified_name_is_stated_without_persona() -> None:
     reply = render_identity_reply(_projection(_name_row("Геннадий")), locale="ru-RU")
 

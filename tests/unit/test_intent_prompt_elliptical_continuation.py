@@ -40,11 +40,15 @@ def test_social_definition_covers_elliptical_class_without_scenario_hardcode() -
 
 
 def test_formatter_spoken_rule_is_activity_class_not_game_list() -> None:
-    from palatium_ai.application.agents.formatter.prompts import FORMATTER_SYSTEM_PROMPT
+    # Prompt Suite: spoken guidance moved out of the always-on base prompt into the
+    # ``SPOKEN_MODULE`` (appended only for social_reply). The rule itself must not regress
+    # into a named scenario list.
+    from palatium_ai.application.agents.formatter.prompts import FORMATTER_SYSTEM_PROMPT, SPOKEN_MODULE
 
-    assert "Ongoing shared activity" in FORMATTER_SYSTEM_PROMPT
-    assert "Астрахань" not in FORMATTER_SYSTEM_PROMPT
-    assert "города / cities" not in FORMATTER_SYSTEM_PROMPT
+    assert "Ongoing shared activity" in SPOKEN_MODULE
+    assert "Ongoing shared activity" not in FORMATTER_SYSTEM_PROMPT
+    assert "Астрахань" not in SPOKEN_MODULE
+    assert "города / cities" not in SPOKEN_MODULE
 
 
 def test_continuity_prompt_binds_elliptical_not_named_game() -> None:

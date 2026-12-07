@@ -79,6 +79,25 @@ dialog: shared turn-taking activity in progress; user sends a bare one-token rep
   rewritten_query="следующий ход в текущей активности диалога: <token> — ответь своим ходом по правилам из prior"
   (not an encyclopedia ask about the token)
 </example>
+<example>
+dialog: assistant answered only the first part of a two-part ask ("сроки и штрафы") and
+stopped; user: "продолжай" / "дальше" / "и?"
+→ continuation_kind=answer, refers_to_prior=true,
+  rewritten_query="продолжи ответ на мой предыдущий вопрос о сроках и штрафах: дай недостающую часть (штрафы)"
+  (the missing part is named from the prior USER ask, never invented)
+</example>
+<example>
+dialog: assistant refused for lack of data ("в файле нет раздела оплаты"); user: "продолжай" / "а если найду?"
+→ continuation_kind=answer, refers_to_prior=true,
+  rewritten_query="продолжи по предыдущему вопросу об оплате: что проверить, если раздел оплаты найдётся"
+  (a refusal is a prior turn, not an empty history; the ask stays the user's question)
+</example>
+<example>
+dialog: assistant delivered a partial table and said two rows were cut; user: "продолжай"
+→ continuation_kind=answer, refers_to_prior=true,
+  rewritten_query="продолжи предыдущую таблицу: добавь строки, которых не хватало"
+  (continuation of the same artifact — not a new topic and not a reformat)
+</example>
 
 
 # RULES
@@ -103,12 +122,16 @@ Rules (continuation_kind = dependence on prior, NOT task type):
   NEVER new_topic when the ask's object is the conversation itself (show / summarize /
   recount the dialog history, what we already discussed in this thread): that is
   answer with refers_to_prior=true even when rewritten_query ≈ user_text — the
-  transcript is the evidence (live 2026-12-01: new_topic+!refers hid the window and
-  search_knowledge returned empty_corpus over a non-empty thread).
+  transcript is the evidence (a new_topic verdict hides the dialog window and the
+  knowledge lookup then answers empty_corpus over a non-empty thread).
   NEVER new_topic when this turn is an elliptical continuation of a shared activity
   already in the dialog (bare one-token move, «продолжай», «дальше», «твой ход»):
   that is answer with refers_to_prior=true — rewrite as continuing that activity, not
   as a fact lookup about the token.
+  The same holds when the prior assistant turn was PARTIAL or a REFUSAL: "продолжай" /
+  "дальше" aims at the missing part of the last user ask, so name that missing part in
+  rewritten_query. A refusal is a prior turn, not an empty history; never turn the
+  continuation into a generic question or a brand-new topic.
 - User pushback that the prior answer was the wrong topic / not what was asked
   (mismatch, "not that", "I did not ask for X"): continuation_kind=answer,
   refers_to_prior=true, but rewritten_query MUST restore the user's unsatisfied ask

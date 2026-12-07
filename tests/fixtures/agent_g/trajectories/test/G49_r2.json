@@ -1,0 +1,34 @@
+{
+  "_synthetic": true,
+  "source": "agent_g_live",
+  "suite": "test",
+  "case_id": "G49",
+  "run_index": 2,
+  "harness_error": null,
+  "turns": [
+    {
+      "role": "user",
+      "text": "Дай 3 идеи названий для кофейни",
+      "locale": "",
+      "task_kind": "",
+      "answer_source": "",
+      "requires_review": false,
+      "fence_chars": 0
+    },
+    {
+      "role": "assistant",
+      "text": "Вот три варианта названий для кофейни с разным настроением\n• для уютного места с акцентом на атмосферу, тишину и качественный свет.\n• (или Bond Coffee) — короткое, современное название, подчеркивающее связь между людьми за чашкой кофе.\n• простое, теплое и понятное название, которое ассоциируется с началом дня и свежестью.",
+      "locale": "ru-RU",
+      "task_kind": "knowledge_request",
+      "answer_source": "knowledge_corpus",
+      "requires_review": false,
+      "fence_chars": 0
+    }
+  ],
+  "answer_excerpt": "Вот три варианта названий для кофейни с разным настроением • для уютного места с акцентом на атмосферу, тишину и качественный свет. • (или Bond Coffee) — короткое, современное название, подчеркивающее связь между людьми за чашкой кофе. • простое, теплое и понятное название, кото…",
+  "success": true,
+  "red_class": null,
+  "reasons": [
+    "agent_g_goal_ok"
+  ]
+}

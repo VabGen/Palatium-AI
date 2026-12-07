@@ -1,0 +1,611 @@
+diff --git a/src/palatium_ai/application/orchestration/agent_bridge.py b/src/palatium_ai/application/orchestration/agent_bridge.py
+index 966bbc3..8625210 100644
+--- a/src/palatium_ai/application/orchestration/agent_bridge.py
++++ b/src/palatium_ai/application/orchestration/agent_bridge.py
+@@ -361,6 +361,8 @@ def formatter_to_agent_input(
+             # Thread fact, not wording: ``opening`` licenses the greeting, ``prior`` says the
+             # thread is already open (the meta-leak guard reads the same value back).
+             "phatic_opening": task_input.phatic_opening or "",
++            "refers_to_prior": "true" if task_input.refers_to_prior else "false",
++            "raw_user_text": task_input.raw_user_text,
+             # Профиль и состояние хода едут раздельными ключами: факт о пользователе — не
+             # подсказка памяти, а состояние — не текст документа (I8, SPEC-002 §4).
+             "profile_facts_json": json.dumps(
+@@ -662,7 +664,7 @@ def _measured_worker_result(parsed: ResearcherOutput | None) -> WorkerResult | N
+ 
+     if parsed.findings:
+         return worker_result_from_claims(
+-            ((finding.claim, finding.quote) for finding in parsed.findings),
++            ((finding.claim, finding.quote, finding.kind) for finding in parsed.findings),
+             answer=parsed.summary,
+             attachment_id=attachment_id,
+             source_text=body,
+diff --git a/src/palatium_ai/application/orchestration/node_inputs.py b/src/palatium_ai/application/orchestration/node_inputs.py
+index e05b831..91eda29 100644
+--- a/src/palatium_ai/application/orchestration/node_inputs.py
++++ b/src/palatium_ai/application/orchestration/node_inputs.py
+@@ -86,17 +86,18 @@ def build_researcher_input(
+ ) -> ResearcherInput:
+     """Собирает вход для Researcher.
+ 
+-    When Continuity withholds trust on prior, drop the dialog window too: assistant
+-    turns about an earlier file otherwise become false evidence for a self-contained
+-    paste-in-ask (055). Identity/prefs still arrive via ``memory_hints``.
+-
+-    One ask is excluded from that blindness: one *about the dialog itself* («сводка всей
+-    истории»). Withholding the transcript there does not protect the turn — it removes the
+-    only evidence and lets the worker describe a conversation nobody read (live 2026-11-30:
+-    «это начало нашей беседы» over an 11-turn thread, I7). The trust axis keeps silencing
+-    ``prior_context`` (a stale answer is not evidence); the window travels as conversation,
+-    with roles preserved, because that *is* what the user pointed at.
++    When Continuity withholds trust on prior, assistant prose must not become false
++    evidence for a self-contained paste-in-ask (055). Identity/prefs still arrive via
++    ``memory_hints``. ``prior_context`` stays silenced by the trust axis.
++
++    Alive continuity: do **not** erase the whole window. Dropping every turn made the
++    worker invent «новый диалог» / «нет доступа к истории» while ``dialog_turns`` still
++    held the thread. Keep the **user-speech spine** (roles preserved, no assistant
++    answers). An ask *about the dialog itself* still gets the full transcript; if the
++    window is missing entirely, ``dialog_withheld`` names that instead of inventing (I7).
+     """
++    from palatium_ai.domain.memory.turns import user_speech_window
++
+     routing = selectors.routing_intent(state)
+     dialog = state.get("dialog_window")
+     dialog_withheld = False
+@@ -106,7 +107,7 @@ def build_researcher_input(
+             # eval path without the pre-graph read), the turn says so instead of inventing.
+             dialog_withheld = dialog is None
+         else:
+-            dialog = None
++            dialog = user_speech_window(dialog)
+     return ResearcherInput(
+         task_id=snapshot.task_id,
+         context_packet=snapshot.context_packet(
+@@ -267,6 +268,8 @@ def build_formatter_input(
+         # A greeting is licensed only by the turn that opens the thread: the fact is
+         # computed once pre-graph (``phatic_opening``), not re-derived from the answer.
+         phatic_opening=state.get("phatic_opening"),
++        refers_to_prior=selectors.resolved_refers_to_prior(state),
++        raw_user_text=str(state.get("user_text") or "").strip(),
+         # Два канала из одного прохода recall (D4b-2): пин треда — не подсказка памяти.
+         memory_hints=channels.hints,
+         memory_hint_kinds=channels.kinds,
+diff --git a/src/palatium_ai/application/orchestration/selectors.py b/src/palatium_ai/application/orchestration/selectors.py
+index 8ebbed1..4d94a9f 100644
+--- a/src/palatium_ai/application/orchestration/selectors.py
++++ b/src/palatium_ai/application/orchestration/selectors.py
+@@ -217,6 +217,7 @@ def ensure_routing_intent(state: AgentGraphState) -> EffectiveRoutingIntent:
+         raw_intent=classification.output if classification is not None else None,
+         has_turn_attachments=has_attachment_context(state),
+         user_text=user_text if isinstance(user_text, str) else None,
++        has_thread_files=bool(state.get("has_thread_files")),
+     )
+ 
+ 
+@@ -306,13 +307,60 @@ def resolved_worker_prior_assistant_content(state: AgentGraphState) -> str | Non
+     ``trust_prior_for_workers=False`` means the turn stands on its own: a leftover
+     clarify-slot excerpt must not reach a worker as ``previous_answer``, or a
+     self-contained paste answers against a stale refusal.
++
++    A file-bound ask (``thread_file`` / doc-role noun) with no transform axis answers
++    from the file, not from the last passport: shipping the prior body as
++    ``previous_answer`` made Researcher echo the same analysis on a different ask
++    (live 2026-12-01: «полный разбор» → «тезисный анализ» → same passport).
++    Format/expand/shorten/rewrite still receive prior — that *is* their material.
+     """
+     intent = routing_intent(state)
+     if intent is not None and not intent.trust_prior_for_workers:
+         return None
++    if intent is not None and _file_ask_must_not_reuse_prior_answer(intent, state):
++        return None
+     return resolved_prior_assistant_content(state)
+ 
+ 
++def _file_ask_must_not_reuse_prior_answer(intent: EffectiveRoutingIntent, state: AgentGraphState) -> bool:
++    """True when this turn owes a fresh file answer, not a reshape of the last one."""
++    from palatium_ai.domain.policies.file_reference import FileReferencePolicy
++
++    if intent.task_kind == "response_formatting" or intent.continuation_kind == "format" or intent.transformation != "none":
++        return False
++    if intent.file_reference == "thread_file":
++        return True
++    return FileReferencePolicy.ask_engages_file_identity(resolved_user_text(state))
++
++
++def resolved_refers_to_prior(state: AgentGraphState) -> bool:
++    """True when Continuity/Contextualizer bound this ask to prior dialog.
++
++    Social shared-activity turns (cities, quiz, elliptical «продолжай») need the full
++    transcript in the Formatter; collapsing to one statement erased the rules (alive).
++    Prefer the Contextualizer's own flag; fall back to a prior-bound continuation kind.
++    A spoken ``social_conversation`` turn with an open thread is prior-bound by
++    construction: the board/rules live in the dialog, not in a worker draft.
++    """
++    contextualization = state.get("contextualization")
++    output = contextualization.output if contextualization is not None else None
++    if output is not None and bool(output.refers_to_prior):
++        return True
++    intent = routing_intent(state)
++    if intent is None:
++        return False
++    if intent.continuation_kind in {"answer", "format"} and (
++        intent.trust_prior_for_workers or bool((intent.prior_context or "").strip())
++    ):
++        return True
++    # Social with an open thread: always feed the shared-activity transcript.
++    if intent.task_kind == "social_conversation":
++        window = state.get("dialog_window")
++        if window is not None and any(getattr(turn, "role", "") == "assistant" for turn in getattr(window, "turns", ())):
++            return True
++    return False
++
++
+ def resolved_continuation_kind(state: AgentGraphState) -> ContinuationKind | None:
+     """Contextualizer / policy continuation kind."""
+     intent = routing_intent(state)
+@@ -498,19 +546,33 @@ def resolved_route_plan(state: AgentGraphState) -> str:
+ 
+ 
+ def resolved_worker_summary(state: AgentGraphState) -> str | None:
+-    """Worker summary or ContinuityPolicy-trusted prior; never resurrect dialog prior.
++    """This turn's authored worker draft — never a silent alias of dialog prior.
+ 
+-    When ``trust_prior_for_workers`` is false (e.g. new upload fences), returning
+-    ``resolved_prior_assistant_content`` used to reload the last assistant body from
+-    dialog and feed Formatter/Critic the previous file's answer.
++    Continuity may *trust* prior as evidence (``prior_context`` / ``previous_answer``).
++    That must not relabel the last assistant body as ``worker_summary``: Formatter
++    fast-path and worker_writer treat summary as *this* turn's deliverable and ship
++    it verbatim for a new ask (alive wrong-context). Prior may author the summary
++    only on an explicit format/transform axis.
+     """
+     execution = state.get("execution")
+     if execution is not None and execution.output is not None:
+         return _clip_worker_text(state, execution.output.summary)
+     intent = ensure_routing_intent(state)
+-    if intent.trust_prior_for_workers:
+-        return _clip_worker_text(state, intent.prior_context)
+-    return None
++    if not intent.trust_prior_for_workers:
++        return None
++    if not _prior_may_author_worker_summary(intent):
++        return None
++    return _clip_worker_text(state, intent.prior_context)
++
++
++def _prior_may_author_worker_summary(intent: EffectiveRoutingIntent) -> bool:
++    """True when this turn's job is to reshape/re-emit the prior answer itself."""
++    if intent.task_kind == "response_formatting":
++        return True
++    if intent.continuation_kind == "format":
++        return True
++    transformation = getattr(intent, "transformation", None) or "none"
++    return transformation != "none"
+ 
+ 
+ def resolved_worker_confidence(state: AgentGraphState) -> float | None:
+diff --git a/src/palatium_ai/application/orchestration/state.py b/src/palatium_ai/application/orchestration/state.py
+index 0dfc557..2284b7f 100644
+--- a/src/palatium_ai/application/orchestration/state.py
++++ b/src/palatium_ai/application/orchestration/state.py
+@@ -124,3 +124,6 @@ class AgentGraphState(TypedDict, total=False):
+     composer_mode: ComposerMode
+     #: W11: client personalization toggle (default True). False → no durable recall/extract.
+     use_memory: bool
++    #: Closed label for ``palatium_answer_path_total`` (alive). Set by the emitting node;
++    #: finalization records the metric. Absent → structural fallback in the runner (040).
++    answer_path: str
+diff --git a/src/palatium_ai/core/observability/metrics.py b/src/palatium_ai/core/observability/metrics.py
+index 47fa73a..15b9a16 100644
+--- a/src/palatium_ai/core/observability/metrics.py
++++ b/src/palatium_ai/core/observability/metrics.py
+@@ -115,6 +115,23 @@ _TRUST_NOTICE_OUTCOMES: Final[frozenset[str]] = frozenset({"rendered", "no_catal
+ #: (including ``und`` and unmappable tags), so the label cannot grow with user input.
+ _TRUST_NOTICE_LOCALES: Final[frozenset[str]] = _I18N_LANGS | {"other"}
+ 
++#: Closed production paths for ``palatium_answer_path_total`` (alive). Unknown collapses
++#: to ``other`` so a typo cannot invent a time series (040).
++_ANSWER_PATHS: Final[frozenset[str]] = frozenset(
++    {
++        "identity_reply",
++        "profile_slot_answer",
++        "memory_mutation",
++        "clarification",
++        "grounded_render",
++        "worker_writer",
++        "formatter_fast_path",
++        "formatter_llm",
++        "budget_exhausted",
++        "other",
++    }
++)
++
+ 
+ def _locale_label(locale: str) -> str:
+     """Fold a user-supplied locale into a closed label set (11 shipped languages + ``other``).
+@@ -734,6 +751,13 @@ try:  # pragma: no cover - optional dependency
+         "Turns by resolved answer writer (single-writer contract).",
+         ["owner", "reason"],
+     )
++    # Alive: which *path* produced the user-facing answer (LLM vs deterministic owners).
++    # Closed ``path`` labels only — free-form would explode cardinality (040).
++    _palatium_answer_path_total: _PromCounter | _NoopMetric = _PromCounter(
++        "palatium_answer_path_total",
++        "User-facing answers by closed production path (alive / LLM vs deterministic).",
++        ["path"],
++    )
+     # Which language actually supplied a shipped catalog line (ADR 0020, Slice 3). The
+     # ``unresolved`` outcome is the signal the plan asks for: an unmappable locale must
+     # not silently read as Russian — the line is dropped and counted here instead.
+@@ -942,6 +966,7 @@ except ImportError:  # pragma: no cover - fallback
+     _palatium_transform_total = _NoopMetric()
+     _palatium_response_shape_total = _NoopMetric()
+     _palatium_answer_writer_total = _NoopMetric()
++    _palatium_answer_path_total = _NoopMetric()
+     _palatium_i18n_message_total = _NoopMetric()
+     _palatium_hitl_choice_cards_total = _NoopMetric()
+     _palatium_content_lint_findings_total = _NoopMetric()
+@@ -1499,6 +1524,11 @@ class AgentMetrics:
+         safe_reason = (reason or "unknown").strip()[:64] or "unknown"
+         _palatium_answer_writer_total.labels(owner=safe_owner, reason=safe_reason).inc()
+ 
++    def record_answer_path(self, *, path: str) -> None:
++        """Count the closed path that produced the user-facing answer (alive)."""
++        safe = path if path in _ANSWER_PATHS else "other"
++        _palatium_answer_path_total.labels(path=safe).inc()
++
+     def record_hitl_choice_cards(self, *, promoted_from: str) -> None:
+         """Shadow gate for A2: how often a turn mints a choice card, and from what.
+ 
+diff --git a/src/palatium_ai/domain/memory/turns.py b/src/palatium_ai/domain/memory/turns.py
+index 1922266..786378a 100644
+--- a/src/palatium_ai/domain/memory/turns.py
++++ b/src/palatium_ai/domain/memory/turns.py
+@@ -127,3 +127,18 @@ class DialogTurnWindow(BaseModel):
+     def user_contents(self) -> tuple[str, ...]:
+         """Every user utterance in the window, oldest first (repeat fuse input series)."""
+         return tuple(turn.content.strip() for turn in self.turns if turn.role == "user" and turn.content.strip())
++
++
++def user_speech_window(window: DialogTurnWindow | None) -> DialogTurnWindow | None:
++    """Keep user turns only — continuity spine without assistant prose as evidence.
++
++    Used when Continuity withholds trust on prior: the worker must still see that the
++    thread has user asks (alive: no invented «новый диалог»), but must not inherit an
++    earlier assistant answer about another file as this turn's task (055).
++    """
++    if window is None or not window.turns:
++        return None
++    user_turns = tuple(turn for turn in window.turns if turn.role == "user")
++    if not user_turns:
++        return None
++    return window.model_copy(update={"turns": user_turns})
+diff --git a/src/palatium_ai/domain/policies/continuity.py b/src/palatium_ai/domain/policies/continuity.py
+index 00f7b5c..9810bf5 100644
+--- a/src/palatium_ai/domain/policies/continuity.py
++++ b/src/palatium_ai/domain/policies/continuity.py
+@@ -63,6 +63,7 @@ from palatium_ai.domain.agents.user_choice_intent import UserChoiceIntentPolicy
+ from palatium_ai.domain.memory.budget import DEFAULT_PROMPT_BUDGET
+ from palatium_ai.domain.policies.clarification import CLARIFY_MIN_CONFIDENCE, ClarificationGatePolicy
+ from palatium_ai.domain.policies.file_reference import FileReferencePolicy
++from palatium_ai.domain.policies.identity_ask import IdentityAskPolicy
+ from palatium_ai.domain.policies.rewrite_coverage import RewriteCoveragePolicy
+ from palatium_ai.domain.policies.transform import TransformPolicy
+ from palatium_ai.domain.policies.types import (
+@@ -70,6 +71,7 @@ from palatium_ai.domain.policies.types import (
+     ATTACHMENT_SCOPE_DEFAULT,
+     FILE_REFERENCE_DEFAULT,
+     GROUNDING_DEFAULT,
++    IDENTITY_ASK_AXIS_DEFAULT,
+     RESPONSE_SHAPE_DEFAULT,
+     SUBSTANTIVE_USER_PAYLOAD_CHARS,
+     TRANSFORMATION_DEFAULT,
+@@ -78,6 +80,7 @@ from palatium_ai.domain.policies.types import (
+     ContinuationKind,
+     FileReferenceKind,
+     GroundingMode,
++    IdentityAskAxisKind,
+     ResponseShape,
+     TaskKind,
+     TransformationKind,
+@@ -128,6 +131,8 @@ class EffectiveRoutingIntent(BaseModel):
+     #: Does the ask operate on a file already bound to the thread (storage re-read)?
+     #: Defaults to ``none``; a fenced upload turn owns its own file (055).
+     file_reference: FileReferenceKind = FILE_REFERENCE_DEFAULT
++    #: Closed profile-slot axis for ``identity_question`` (I8); ``none`` otherwise.
++    identity_ask_axis: IdentityAskAxisKind = IDENTITY_ASK_AXIS_DEFAULT
+     continuation_kind: ContinuationKind = "new_topic"
+     prior_context: str | None = Field(default=None, max_length=_PRIOR_CAP)
+     # Intent may set requires_review due to history-blind clarify — suppress for follow-ups.
+@@ -491,6 +496,7 @@ class ContinuityPolicy:
+         transformation: TransformationKind = TRANSFORMATION_DEFAULT,
+         response_shape: ResponseShape = RESPONSE_SHAPE_DEFAULT,
+         file_reference: FileReferenceKind = FILE_REFERENCE_DEFAULT,
++        identity_ask_axis: IdentityAskAxisKind = IDENTITY_ASK_AXIS_DEFAULT,
+         clarify_underspec_default: bool = False,
+         has_prior_dialog: bool = False,
+         has_attachment_context: bool = False,
+@@ -514,6 +520,7 @@ class ContinuityPolicy:
+                     grounding=grounding,
+                     grounding_reason=(grounding_reason or "")[:500],
+                     transformation=TransformPolicy.coerce(transformation),
++                    identity_ask_axis=identity_ask_axis,
+                     confidence=max(0.0, min(1.0, confidence)),
+                     reasoning=(reasoning or "continuity")[:2000],
+                 )
+@@ -550,6 +557,10 @@ class ContinuityPolicy:
+             capabilities=normalized.candidate_capabilities,
+             has_attachment_context=has_attachment_context,
+         )
++        axis = IdentityAskPolicy.coerce_for_task(
++            task_kind=task_kind,
++            identity_ask_axis=normalized.identity_ask_axis,
++        )
+         return EffectiveRoutingIntent(
+             task_kind=task_kind,
+             requires_mcp=requires_mcp,
+@@ -561,6 +572,7 @@ class ContinuityPolicy:
+             transformation=normalized.transformation,
+             response_shape=response_shape,
+             file_reference=file_reference,
++            identity_ask_axis=axis,
+             continuation_kind=continuation_kind,
+             prior_context=cls._clip_prior(prior_context),
+             suppress_intent_hitl=suppress,
+@@ -606,6 +618,7 @@ class ContinuityPolicy:
+         has_turn_attachments: bool = False,
+         user_text: str | None = None,
+         thread_file_named: bool = False,
++        has_thread_files: bool = False,
+     ) -> EffectiveRoutingIntent:
+         """Сводит continuity + Intent в один EffectiveRoutingIntent.
+ 
+@@ -626,6 +639,10 @@ class ContinuityPolicy:
+         and Intent-only ``single``/``all`` over chat-text paste are demoted so dialog
+         prior answers instead of a multi-file interrupt (055). A fenced upload turn
+         still owns its own file (``has_turn_attachments``).
++
++        ``has_thread_files``: dialog (or storage) already holds at least one upload.
++        Combined with a file-identity ask and refers_to_prior / format|answer, Continuity
++        promotes ``thread_file`` so sticky/transform does not drop the document fence.
+         """
+         snap = _ResolveSnapshot.from_inputs(contextualizer=contextualizer, raw_intent=raw_intent)
+         cls._apply_file_reference_axis(
+@@ -633,6 +650,7 @@ class ContinuityPolicy:
+             thread_file_named=thread_file_named,
+             has_turn_attachments=has_turn_attachments,
+             user_text=user_text,
++            has_thread_files=has_thread_files,
+         )
+         assistant_prior = cls._assistant_prior_after_rewrite_gate(
+             snap,
+@@ -691,6 +709,7 @@ class ContinuityPolicy:
+         thread_file_named: bool,
+         has_turn_attachments: bool,
+         user_text: str | None = None,
++        has_thread_files: bool = False,
+     ) -> None:
+         """Promote named thread files; demote Intent-only storage re-reads without evidence."""
+         if thread_file_named:
+@@ -700,6 +719,18 @@ class ContinuityPolicy:
+                 # a clarification turn would never dispatch the storage read (055).
+                 snap.kind = "answer"
+             return
++        # Document-analysis follow-up: thread already holds files, the ask engages a
++        # file identity («разбор файла» / «договор»), and Continuity already sees a
++        # prior-bound kind — bind storage re-read even when Intent tagged expand-over-prose.
++        if (
++            has_thread_files
++            and not has_turn_attachments
++            and snap.file_reference != "thread_file"
++            and FileReferencePolicy.ask_engages_file_identity(user_text or "")
++            and (snap.refers_to_prior or snap.kind in {"answer", "format"})
++        ):
++            snap.file_reference = "thread_file"
++            return
+         if snap.file_reference != "thread_file" or has_turn_attachments:
+             return
+         # Intent said the ask is *not* about uploads — never keep a storage re-read
+@@ -781,6 +812,7 @@ class ContinuityPolicy:
+                 transformation=snap.transformation,
+                 response_shape=snap.response_shape,
+                 file_reference=snap.file_reference,
++            identity_ask_axis=snap.identity_ask_axis,
+                 clarify_underspec_default=True,
+                 has_prior_dialog=gate_prior,
+                 has_attachment_context=has_turn_attachments,
+@@ -816,6 +848,7 @@ class ContinuityPolicy:
+             transformation=snap.transformation,
+             response_shape=snap.response_shape,
+             file_reference=snap.file_reference,
++            identity_ask_axis=snap.identity_ask_axis,
+             has_prior_dialog=gate_prior,
+             has_attachment_context=has_turn_attachments,
+             user_text=gate_user,
+@@ -871,11 +904,14 @@ class ContinuityPolicy:
+         # stream with «нет данных…» while the shelf still held the files (055).
+         # Long self-contained pastes stay independent (SUBSTANTIVE threshold).
+         # Named / file-identity asks keep !refers so storage re-read owns the turn.
++        # Profile identity asks are self-contained (I8) — binding them to prior
++        # would then demote a real «как меня зовут?» into social (alive).
+         if (
+             snap.kind == "answer"
+             and not snap.refers_to_prior
+             and not snap.choice_slot_filled
+             and snap.file_reference != "thread_file"
++            and snap.raw_task != "identity_question"
+             and user_text is not None
+             and 0 < len(user_text.strip()) < SUBSTANTIVE_USER_PAYLOAD_CHARS
+             and bool((assistant_prior or "").strip())
+@@ -883,6 +919,33 @@ class ContinuityPolicy:
+         ):
+             snap.refers_to_prior = True
+             return "recovered short follow-up over prior"
++        # Bare / elliptical move mislabeled new_topic: without refers the Formatter
++        # collapses the board and skips spoken-move repair (alive echo of the token).
++        # Shape matches SpokenEchoPolicy (short, ≤3 words, no "?") — not SUBSTANTIVE
++        # paste size. Tool/workflow/identity stays unbound; knowledge only for a bare
++        # token (Intent often mislabels «Астрахань» as knowledge_request).
++        ask = (user_text or "").strip()
++        ask_words = ask.split()
++        move_shaped = (
++            0 < len(ask) <= 40
++            and len(ask_words) <= 3
++            and "?" not in ask
++            and "？" not in ask
++        )
++        knowledge_bare = snap.raw_task == "knowledge_request" and len(ask_words) == 1
++        spoken_move = snap.raw_task == "social_conversation" and move_shaped
++        if (
++            snap.kind == "new_topic"
++            and not snap.choice_slot_filled
++            and snap.file_reference != "thread_file"
++            and bool((assistant_prior or "").strip())
++            and move_shaped
++            and (spoken_move or knowledge_bare)
++            and not FileReferencePolicy.ask_engages_file_identity(ask)
++        ):
++            snap.kind = "answer"
++            snap.refers_to_prior = True
++            return "recovered short new_topic over prior"
+         return None
+ 
+     @staticmethod
+@@ -974,6 +1037,7 @@ class ContinuityPolicy:
+                 transformation=snap.transformation,
+                 response_shape=snap.response_shape,
+                 file_reference=snap.file_reference,
++            identity_ask_axis=snap.identity_ask_axis,
+             )
+         user_prior = cls.prior_user_content(dialog)
+         if user_prior is None:
+@@ -994,6 +1058,7 @@ class ContinuityPolicy:
+             transformation=snap.transformation,
+             response_shape=snap.response_shape,
+             file_reference=snap.file_reference,
++            identity_ask_axis=snap.identity_ask_axis,
+         )
+ 
+     @classmethod
+@@ -1017,9 +1082,12 @@ class ContinuityPolicy:
+             snap=snap,
+             recovery_label=recovery_label,
+         )
+-        # Closed choice slot is self-contained in rewritten_query. Feeding the prior
+-        # exclusive menu + sticky PDF made workers re-ask «какой вариант?» (055).
+-        if snap.choice_slot_filled:
++        # Closed exclusive-choice / HITL pick: rewritten_query already names the value;
++        # feeding the prior menu + sticky PDF re-asks «какой вариант?» (055). Spoken
++        # shared-activity turns must keep the dialog board even when Contextualizer
++        # marks slot_filled_by_prior (alive 2026-12-01: «Астрахань» cleared prior →
++        # echo). Social synthesis reads the transcript, not a closed pick.
++        if snap.choice_slot_filled and task_kind != "social_conversation":
+             return cls._finalize(
+                 task_kind=task_kind,
+                 requires_mcp=snap.requires_mcp,
+@@ -1037,6 +1105,7 @@ class ContinuityPolicy:
+                 transformation=snap.transformation,
+                 response_shape=snap.response_shape,
+                 file_reference=snap.file_reference,
++            identity_ask_axis=snap.identity_ask_axis,
+             )
+         prior = cls.resolve_worker_prior(
+             assistant_prior=assistant_prior,
+@@ -1061,6 +1130,7 @@ class ContinuityPolicy:
+             transformation=snap.transformation,
+             response_shape=snap.response_shape,
+             file_reference=snap.file_reference,
++            identity_ask_axis=snap.identity_ask_axis,
+         )
+ 
+ 
+@@ -1080,6 +1150,7 @@ class _ResolveSnapshot:
+     transformation: TransformationKind
+     response_shape: ResponseShape
+     file_reference: FileReferenceKind
++    identity_ask_axis: IdentityAskAxisKind
+     attachment_scope: AttachmentScope
+     attachment_focus: AttachmentFocus
+     intent_reasoning: str
+@@ -1109,6 +1180,9 @@ class _ResolveSnapshot:
+             ),
+             response_shape=(raw_intent.response_shape if raw_intent is not None else RESPONSE_SHAPE_DEFAULT),
+             file_reference=raw_intent.file_reference if raw_intent is not None else FILE_REFERENCE_DEFAULT,
++            identity_ask_axis=(
++                raw_intent.identity_ask_axis if raw_intent is not None else IDENTITY_ASK_AXIS_DEFAULT
++            ),
+             attachment_scope=(raw_intent.attachment_scope if raw_intent is not None else ATTACHMENT_SCOPE_DEFAULT),
+             attachment_focus=(raw_intent.attachment_focus if raw_intent is not None else ATTACHMENT_FOCUS_DEFAULT),
+             intent_reasoning=raw_intent.reasoning if raw_intent is not None else "no intent",
+@@ -1134,6 +1208,17 @@ def _map_answer_task(
+         else:
+             reasoning = f"continuity=answer; corrected history-blind clarify → knowledge_request; {snap.intent_reasoning}"
+         return "knowledge_request", caps, reasoning
++    # Prior-bound Continuity answer path is dialog evidence, not a profile card.
++    # A false identity_question over a shared-activity move restated the stored
++    # name and abandoned the game (alive 2026-12-01). Real identity asks stay on
++    # Intent when Contextualizer leaves them unbound (!refers / new_topic).
++    if snap.raw_task == "identity_question":
++        label = recovery_label or "prior-bound answer"
++        reasoning = (
++            f"continuity=answer; {label} → social_conversation "
++            f"(identity card is not prior-bound); {snap.intent_reasoning}"
++        )
++        return "social_conversation", (), reasoning
+     if recovery_label is not None:
+         reasoning = f"continuity=answer; {recovery_label}; trust intent task_kind={snap.raw_task}; {snap.intent_reasoning}"
+     else:
+diff --git a/src/palatium_ai/domain/policies/phatic.py b/src/palatium_ai/domain/policies/phatic.py
+index e0e6dde..4526313 100644
+--- a/src/palatium_ai/domain/policies/phatic.py
++++ b/src/palatium_ai/domain/policies/phatic.py
+@@ -22,9 +22,10 @@ Four deterministic signals, all from state the turn already holds:
+ 
+ The answer to none of them is a new opening: «already greeted» and «already claimed» are
+ answered with the shipped phatic continuation line — a line, not a capability dump
+-(``writer._continuation_blocks``); a restated **verified** name is acknowledged by the
+-identity renderer, and a restated **inferred** name is confirmation-asked with the shipped
+-slot question (ADR 0008). Every branch is copy this repository ships.
++by the composed writer with ``phatic_opening`` in context (ADR 0020); a restated
++**verified** name is acknowledged by the identity renderer, and a restated **inferred**
++name is confirmation-asked with the shipped slot question (ADR 0008). Social
++continuation lines are no longer product voice (alive 2026-12-01).
+ """
+ 
+ from __future__ import annotations
+diff --git a/src/palatium_ai/domain/policies/rewrite_coverage.py b/src/palatium_ai/domain/policies/rewrite_coverage.py
+index 3c2f0f3..1f50294 100644
+--- a/src/palatium_ai/domain/policies/rewrite_coverage.py
++++ b/src/palatium_ai/domain/policies/rewrite_coverage.py
+@@ -41,6 +41,13 @@ _ASK_TOKEN_PREFIX_CHARS = 5
+ #: раздутым (канон 055: «тема подменена под видом обогащения»).
+ _REWRITE_MAX_GROWTH = 2
+ _REWRITE_MIN_BALLOON_CHARS = 48
++#: Elliptical / bare-token asks (one content token: next move, «продолжай»): Contextualizer
++#: must restore binding constraints from prior into rewritten_query. That enrichment is
++#: the rewrite's job — not topic substitution — when the sole ask token survived and the
++#: raw ask stays short (same bound as a spoken move / slot value). Two+ content tokens
++#: keep the novel-mass gate (pushback «я не просил договор» must not pass).
++_ELLIPTICAL_ASK_MAX_CHARS = 40
++_ELLIPTICAL_ASK_MAX_CONTENT_TOKENS = 1
+ #: Границы предложения — единица требования не пересекает их.
+ _SENTENCE_BREAK_RE = re.compile(r"[.!?;…\n]+")
+ #: Сочинительные союзы стыкуют второе требование в том же предложении.
+@@ -150,6 +157,16 @@ class RewriteCoveragePolicy:
+         # At-most-half survival under inflation is topic substitution.
+         if survived * 2 <= len(asked):
+             return False
++        # Bare / elliptical ask: every token survived and the raw text is a short move.
++        # Restoring prior constraints into rewritten_query is required Continuity work
++        # (alive 2026-12-01: enriching «Астрахань» / «продолжай» failed preserve →
++        # rewrite gate cleared refers_to_prior and the board/rules vanished).
++        if (
++            survived == len(asked)
++            and len(asked) <= _ELLIPTICAL_ASK_MAX_CONTENT_TOKENS
++            and len(user_text.strip()) <= _ELLIPTICAL_ASK_MAX_CHARS
++        ):
++            return True
+         # Inflected overlap («просил»/«просит», «договор»/«договора») can mark every
+         # ask token as survived while the rewrite still invents a new topic mass.
+         novel = _novel_content_token_count(asked, produced)

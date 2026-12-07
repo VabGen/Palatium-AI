@@ -14,11 +14,7 @@
 
 coverage_read_pages = Оқылды: { $read } / { $total } бет.
 
-coverage_read_units = Оқылды: { $read } / { $total } бөлік.
-
-coverage_size_unknown = Оқылды: { $read } — дереккөз көлемі анықталмаған.
-
-coverage_evidence = Дәл дәйектелген тармақтар: { $with_evidence } / { $total }.
+coverage_partial_document = Құжаттың бір бөлігі қаралды.
 
 grounded_summary_body = Дәйектелген тармақтар: { $findings }.
 
@@ -27,3 +23,4 @@ assumption_based_on = Бұл жауап болжамға негізделген.
 assumption_basis_optional_retrieval_empty = Қолжетімді дереккөздерден ештеңе табылмады.
 assumption_basis_grounding_none_empty = Бұл сұрақ бойынша сыртқы дереккөздерге тексеру жүргізілген жоқ.
 assumption_basis_clarify_demoted_unjustified = Жауап нақтылау сұрағынсыз берілді.
+clarification_source_required = Жауап үшін дереккөз қажет: файлды тіркеңіз немесе расталған құжатты атаңыз.

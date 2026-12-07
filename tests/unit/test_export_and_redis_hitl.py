@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from palatium_ai.domain.content import (
+    ChartBlock,
     ContentDocument,
     DocumentMeta,
     HeadingBlock,
@@ -17,8 +18,13 @@ from palatium_ai.domain.content import (
     StepItem,
     StepsBlock,
 )
+from palatium_ai.domain.content.content_document import ChartSeries
 from palatium_ai.domain.hitl.cards import HITLCardView, default_review_options
-from palatium_ai.infrastructure.export.pdf import ContentDocumentPdfExporter, _render_steps
+from palatium_ai.infrastructure.export.pdf import (
+    ContentDocumentPdfExporter,
+    _render_chart,
+    _render_steps,
+)
 from palatium_ai.infrastructure.hitl.redis_store import RedisHitlCardStore
 from palatium_ai.presentation.api.routers.documents import _content_disposition
 
@@ -96,6 +102,49 @@ def test_pdf_steps_omit_absent_status() -> None:
 
     assert pdf.texts[0] == "1. Подготовка"
     assert pdf.texts[2] == "2. Проверка (done)"
+
+
+def _chart_document(kind: str = "bar") -> ContentDocument:
+    return ContentDocument(
+        locale="ru-RU",
+        title="Динамика",
+        blocks=(
+            ChartBlock(
+                kind=kind,  # type: ignore[arg-type]
+                title="Выручка по годам",
+                labels=("2024", "2025"),
+                series=(ChartSeries(name="Выручка", values=(1.0, 2.0)),),
+            ),
+        ),
+        meta=DocumentMeta(confidence=0.9),
+    )
+
+
+def test_pdf_embeds_a_faithful_chart_as_an_image() -> None:
+    """График уходит картинкой (image XObject), а не текстовым дампом значений."""
+    pdf = ContentDocumentPdfExporter().export(_chart_document())
+
+    assert pdf.startswith(b"%PDF")
+    assert b"/Subtype /Image" in pdf or b"/Subtype/Image" in pdf
+
+
+def test_pdf_falls_back_to_chart_data_when_a_picture_is_impossible() -> None:
+    """Две серии в круговой диаграмме: картинку не рисуем, числа печатаем текстом."""
+    pdf = _RecordingPdf()
+    block = ChartBlock(
+        kind="pie",
+        labels=("a", "b"),
+        series=(
+            ChartSeries(name="one", values=(1.0, 2.0)),
+            ChartSeries(name="two", values=(3.0, 4.0)),
+        ),
+    )
+
+    assert _render_chart(pdf, "DejaVu", block) is True  # type: ignore[arg-type]
+
+    assert pdf.texts[0] == "Chart [pie]: a, b"
+    assert pdf.texts[1] == "  one: 1.0, 2.0"
+    assert pdf.texts[2] == "  two: 3.0, 4.0"
 
 
 class _FakePipeline:

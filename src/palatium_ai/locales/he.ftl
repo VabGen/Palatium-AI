@@ -19,3 +19,8 @@ assumption_based_on = התשובה מבוססת על הנחה.
 assumption_basis_optional_retrieval_empty = החיפוש במקורות הזמינים לא העלה דבר.
 assumption_basis_grounding_none_empty = לא בוצעה בדיקה מול מקורות חיצוניים לשאלה זו.
 assumption_basis_clarify_demoted_unjustified = התשובה ניתנה ללא שאלת הבהרה.
+clarification_source_required = אני צריך מקור: צרף קובץ או ציין את המסמך שמאשר זאת.
+
+coverage_read_pages = נקראו { $read } מתוך { $total } עמודים.
+
+coverage_partial_document = נבדק חלק מהמסמך.

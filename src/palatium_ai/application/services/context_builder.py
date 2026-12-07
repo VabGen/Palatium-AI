@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from palatium_ai.application.services.turn_attached_skills import current_attached_skills
 from palatium_ai.core.context.tokens import count_tokens, record_context_tokens_used
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.tracing import traceable
@@ -20,6 +21,7 @@ from palatium_ai.domain.memory.namespaces import thread_namespace, user_namespac
 from palatium_ai.domain.memory.profile_facts import ProfileFact
 from palatium_ai.domain.memory.recent_notes import render_recent_notes
 from palatium_ai.domain.policies.compact import CompactPolicy
+from palatium_ai.domain.skills.user_skill import user_skill_summary
 from palatium_ai.domain.turn.address_block import render_address_formality
 from palatium_ai.domain.turn.document_block import render_active_document
 from palatium_ai.domain.turn.state import TurnState
@@ -30,6 +32,9 @@ if TYPE_CHECKING:
     from palatium_ai.domain.ports.context_compact import DialogSummarizerPort
     from palatium_ai.domain.ports.project_context import ProjectContextPort
     from palatium_ai.domain.skills.port import SkillCatalogPort
+    from palatium_ai.domain.skills.types import SkillSummary
+    from palatium_ai.domain.skills.user_skill import UserSkillStorePort
+    from palatium_ai.domain.skills.workspace import SkillWorkspacePort
 
 logger = get_logger(__name__)
 
@@ -321,6 +326,8 @@ class ContextBuilder:
         summarizer: DialogSummarizerPort | None = None,
         skill_catalog: SkillCatalogPort | None = None,
         skill_catalog_max_chars: int = _DEFAULT_SKILL_CATALOG_MAX_CHARS,
+        skill_workspace: SkillWorkspacePort | None = None,
+        user_skill_store: UserSkillStorePort | None = None,
         project_context: ProjectContextPort | None = None,
     ) -> None:
         self._dialog_store = dialog_store
@@ -329,6 +336,8 @@ class ContextBuilder:
         self._summarizer = summarizer
         self._skill_catalog = skill_catalog
         self._skill_catalog_max_chars = max(200, int(skill_catalog_max_chars))
+        self._skill_workspace = skill_workspace
+        self._user_skill_store = user_skill_store
         self._project_context = project_context
 
     async def build(
@@ -526,12 +535,28 @@ class ContextBuilder:
             # Unwired catalog → empty card (tests / minimal harness); production wires FilesystemSkillCatalog.
             if self._skill_catalog is None:
                 return "(no procedural skills)"
+            # The user's opt-outs leave the catalog entirely: a skill removed from the page
+            # must not be routable either (stage 2 of the Skills surface).
+            excluded: frozenset[str] = frozenset()
+            if self._skill_workspace is not None and user_id and user_id.strip():
+                excluded = await self._skill_workspace.disabled_names(user_id=user_id.strip())
+            # Stage 3b: skills the user authored live in Postgres, not on disk. They enter
+            # the same string under the same budget, so the selector can reach them; the
+            # store is optional and an unwired one simply contributes nothing.
+            extra = await self._user_skill_summaries(user_id)
+            # Stage 4: skills the user attached to THIS turn. The pin is read from the
+            # per-turn ContextVar (not the dialog, not the session): it must not survive
+            # into the next ask, and a HITL resume must not replay it.
+            pinned = current_attached_skills()
             # The turn's ask spends the prompt budget relevance-first (ADR-0015): the
             # skills this ask can actually reach keep a rich description, the rest keep a
             # recognizable stub. No entry is dropped, so nothing becomes unreachable.
             return self._skill_catalog.format_catalog(
                 max_chars=self._skill_catalog_max_chars,
                 query=instruction,
+                exclude=excluded,
+                extra_summaries=extra,
+                pinned=pinned,
             )
         if key == "project_agents_md":
             # Missing AGENTS.md or unwired loader → empty stable section (CMD2); never KeyError.
@@ -540,6 +565,19 @@ class ContextBuilder:
             return self._project_context.load_agents_md()
         msg = f"Unknown or unavailable context key: {key}"
         raise KeyError(msg)
+
+    async def _user_skill_summaries(self, user_id: str | None) -> tuple[SkillSummary, ...]:
+        """The caller's authored skills as cards; empty when nothing is wired or owned."""
+        store = self._user_skill_store
+        uid = (user_id or "").strip()
+        if store is None or not uid:
+            return ()
+        try:
+            records = await store.list_skills(user_id=uid)
+        except Exception as exc:  # noqa: BLE001  # catalog read must not fail a turn
+            logger.warning("skill_catalog.user_store_unavailable", error=str(exc))
+            return ()
+        return tuple(user_skill_summary(record) for record in records)
 
     async def _load_preserved(self, key: str, *, thread_id: str, user_id: str | None) -> str:
         if self._memory_port is None:

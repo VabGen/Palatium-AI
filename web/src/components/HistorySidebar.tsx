@@ -4,18 +4,14 @@ import {
   IconBrandMark,
   IconChevronDown,
   IconChevronRight,
-  IconGlobe,
-  IconHelp,
-  IconInbox,
-  IconInfo,
   IconMoreHorizontal,
   IconPencil,
   IconPin,
   IconPinTop,
-  IconSettings,
   IconSidebarCustomize,
   IconTrash,
 } from '../icons/kimiStroke';
+import { KimiAnimatedGlyph, isKimiAnimatedName } from '../icons/KimiAnimatedGlyph';
 import { KimiGlyph, type KimiGlyphName } from '../icons/kimiNavGlyphs';
 import {
   readPinnedThreadIds,
@@ -25,6 +21,7 @@ import {
 import type { ShellView } from '../lib/shellView';
 import { t } from '../i18n';
 import { CustomizeSidebarDialog, type SidebarFeature } from './CustomizeSidebarDialog';
+import { ProfileMenu } from './ProfileMenu';
 import { IconButton } from './ui/IconButton';
 import { KimiMenu } from './ui/KimiDropdown';
 
@@ -64,6 +61,8 @@ export type HistorySidebarProps = {
   /** Ordered thread ids pinned to the top shelf (Закреплено). */
   pinnedThreadIds?: readonly string[];
   userName: string | null;
+  /** SED avatar object URL after exchange; omit → letter initials. */
+  userAvatarUrl?: string | null;
   offcanvas?: boolean;
   offcanvasHidden?: boolean;
   labels: {
@@ -108,10 +107,15 @@ function navBadgeLabel(badge: NavBadge): string {
   return badge === 'new' ? t('nav.badge.new') : t('nav.badge.beta');
 }
 
-/** Kimi rail glyphs (extracted 24-grid idle frames) behind the NavItem signature. */
+/** Kimi rail glyphs — animated enter timelines when extracted; else idle frame. */
 const railGlyph =
   (name: KimiGlyphName) =>
-  ({ size = 18 }: { size?: number }) => <KimiGlyph name={name} size={size} />;
+  ({ size = 18 }: { size?: number }) =>
+    isKimiAnimatedName(name) ? (
+      <KimiAnimatedGlyph name={name} size={size} />
+    ) : (
+      <KimiGlyph name={name} size={size} />
+    );
 
 /** Rail order + pin set — a UI preference, never product memory (060). */
 type SidebarPrefs = { pinned: readonly string[]; order: readonly string[] };
@@ -219,6 +223,7 @@ export function HistorySidebar({
   onDeleteProject,
   pinnedThreadIds: pinnedThreadIdsProp,
   userName,
+  userAvatarUrl = null,
   offcanvas = false,
   offcanvasHidden = false,
   labels,
@@ -341,6 +346,11 @@ export function HistorySidebar({
 
   /* kimi.ai truncates the name with CSS ellipsis (`.user-name`), not in JS. */
   const displayName = userName?.trim() || labels.profile;
+  /*
+   * Collapsed ≠ merely transparent: descendants must leave the tab order too,
+   * otherwise an aria-hidden subtree keeps focusable controls (axe aria-hidden-focus).
+   */
+  const inertSidebar = (offcanvas && offcanvasHidden) || railCollapsed;
 
   return (
     <aside
@@ -358,6 +368,7 @@ export function HistorySidebar({
       data-zone="ZONE_NAV"
       aria-label={labels.nav}
       aria-hidden={(offcanvas && offcanvasHidden) || railCollapsed ? true : undefined}
+      inert={inertSidebar || undefined}
       onPointerUp={event => {
         /* Mouse click leaves :focus on the button; without blur the wash can
            look sticky after the cursor leaves (084 / fine-pointer hover). */
@@ -390,7 +401,7 @@ export function HistorySidebar({
               aria-label={railCollapsed ? labels.expand : labels.collapse}
               aria-keyshortcuts="Control+B"
             >
-              <KimiGlyph name="toggle" size={24} />
+              <KimiAnimatedGlyph name="toggle" size={24} collapsed={railCollapsed} />
             </IconButton>
             <span className="history-sidebar__tip" role="tooltip">
               {railCollapsed ? labels.expand : labels.collapse}
@@ -409,7 +420,7 @@ export function HistorySidebar({
             aria-keyshortcuts="Control+K"
             aria-label={labels.newChat}
           >
-            <KimiGlyph name="newChat" size={18} />
+            <KimiAnimatedGlyph name="newChat" size={18} />
             <span>{labels.newChat}</span>
           </button>
         ) : null}
@@ -450,7 +461,7 @@ export function HistorySidebar({
                 aria-expanded={railExpanded}
                 onClick={() => setMoreOpen(v => !v)}
               >
-                <KimiGlyph name="collapse" size={20} />
+                <KimiAnimatedGlyph name="collapse" size={20} />
                 <span>{railExpanded ? t('nav.collapseMore') : t('nav.more')}</span>
               </button>
               <button
@@ -581,7 +592,7 @@ export function HistorySidebar({
                   }`}
                   onClick={() => onNavigate('project-create')}
                 >
-                  <KimiGlyph name="newProject" size={18} />
+                  <KimiAnimatedGlyph name="newProject" size={18} />
                   <span>{labels.createProject}</span>
                 </button>
                 {projects.length > 0 ? (
@@ -757,7 +768,16 @@ export function HistorySidebar({
               trigger={
                 <>
                   <span className="history-sidebar__avatar" aria-hidden>
-                    {initials(userName, labels.profile)}
+                    {userAvatarUrl ? (
+                      <img
+                        className="history-sidebar__avatar-img"
+                        src={userAvatarUrl}
+                        alt=""
+                        decoding="async"
+                      />
+                    ) : (
+                      initials(userName, labels.profile)
+                    )}
                   </span>
                   {!railCollapsed ? (
                     <span className="history-sidebar__user">{displayName}</span>
@@ -765,51 +785,7 @@ export function HistorySidebar({
                 </>
               }
             >
-              <button
-                type="button"
-                className="kimi-dd__item"
-                role="menuitem"
-                onClick={() => toast(t('sidebar.comingSoon'))}
-              >
-                <IconInfo size={18} />
-                <span className="kimi-dd__item-label">{t('sidebar.aboutUs')}</span>
-              </button>
-              <button
-                type="button"
-                className="kimi-dd__item"
-                role="menuitem"
-                onClick={() => toast(t('sidebar.comingSoon'))}
-              >
-                <IconGlobe size={18} />
-                <span className="kimi-dd__item-label">{t('sidebar.language')}</span>
-              </button>
-              <button
-                type="button"
-                className="kimi-dd__item"
-                role="menuitem"
-                onClick={() => toast(t('sidebar.comingSoon'))}
-              >
-                <IconInbox size={18} />
-                <span className="kimi-dd__item-label">{t('sidebar.inbox')}</span>
-              </button>
-              <button
-                type="button"
-                className="kimi-dd__item"
-                role="menuitem"
-                onClick={() => toast(t('sidebar.comingSoon'))}
-              >
-                <IconHelp size={18} />
-                <span className="kimi-dd__item-label">{t('sidebar.getHelp')}</span>
-              </button>
-              <button
-                type="button"
-                className="kimi-dd__item"
-                role="menuitem"
-                onClick={() => onOpenSettings?.()}
-              >
-                <IconSettings size={18} />
-                <span className="kimi-dd__item-label">{labels.settings}</span>
-              </button>
+              <ProfileMenu settingsLabel={labels.settings} onOpenSettings={onOpenSettings} />
             </KimiMenu>
           </div>
         </div>

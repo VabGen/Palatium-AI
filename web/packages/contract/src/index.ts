@@ -66,12 +66,20 @@ export interface SedDocumentRef {
 /** Полный контекст, который host передаёт виджету. */
 export interface SedContext {
   /**
-   * Короткоживущий access token.
+   * Канцлер access JWT (из host `localStorage.token`).
    *
-   * Требование безопасности: живёт ТОЛЬКО в памяти виджета. Никогда не пишется
-   * в localStorage / sessionStorage / cookie и не попадает в логи.
+   * Обязателен в embed: виджет меняет его на Palatium JWT через
+   * `POST /api/auth/edms-exchange` (ADR 0031). Не пишется в storage виджета.
+   * Standalone lab может обойтись без него, если уже есть Palatium `token`.
    */
-  readonly token: string;
+  readonly sedToken?: string;
+  /**
+   * Короткоживущий Palatium access JWT (после exchange или lab/dev-token).
+   *
+   * До первого успешного exchange в embed может отсутствовать / быть пустым —
+   * достаточно непустого `sedToken`. Требование безопасности: только память модуля.
+   */
+  readonly token?: string;
   readonly user: SedUser;
   readonly permissions?: SedPermissions;
   /** Открытый документ — контекст текущего запроса. */
@@ -180,7 +188,16 @@ export type ActionRequestedDetail = AssistantAction;
 
 /** Payload события `sed:auth-token-refreshed`. */
 export interface SedTokenRefreshedDetail {
-  readonly token: string;
+  /**
+   * Новый Канцлер access после host refresh (`POST /auth/refresh-token`).
+   * Предпочтительное поле (ADR 0031).
+   */
+  readonly sedToken?: string;
+  /**
+   * Alias на `sedToken` для обратной совместимости мок-хоста.
+   * Виджет читает `sedToken ?? token`.
+   */
+  readonly token?: string;
 }
 
 /** Payload события `sed:thread-changed`. */
@@ -301,6 +318,18 @@ export function preferredName(user: SedUser | undefined): string | null {
 }
 
 /**
+ * Имя для chrome профиля (сайдбар / settings), не для обращения.
+ *
+ * Порядок: host ``fullName`` (часто SED ``createFullNameWithInitial``) → иначе
+ * ``preferredName``. Виджет не склеивает ФИО из частей сам.
+ */
+export function chromeDisplayName(user: SedUser | undefined): string | null {
+  const full = user?.fullName?.trim();
+  if (full) return full;
+  return preferredName(user);
+}
+
+/**
  * Предел длины `thread_id` — тот же, что у сервера.
  *
  * Источник истины — `UpsertSessionRequest.thread_id` в
@@ -336,7 +365,10 @@ export function normalizeThreadId(value: unknown): string | null {
 export function isSedContext(value: unknown): value is SedContext {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<SedContext>;
-  if (typeof candidate.token !== 'string' || candidate.token.trim().length === 0) return false;
+  const hasSed = typeof candidate.sedToken === 'string' && candidate.sedToken.trim().length > 0;
+  const hasPalatium = typeof candidate.token === 'string' && candidate.token.trim().length > 0;
+  // Embed: sedToken; standalone lab: Palatium token alone. At least one required.
+  if (!hasSed && !hasPalatium) return false;
 
   const user = candidate.user as Partial<SedUser> | undefined;
   if (typeof user !== 'object' || user === null) return false;
@@ -412,7 +444,11 @@ export function checkTenantConsistency(context: SedContext): 'ok' | 'unknown' | 
   const tenant = normalize(context.scope.tenantId);
   if (tenant.length === 0) return 'mismatch';
   if (normalize(context.user.orgId) !== tenant) return 'mismatch';
-  const claimed = tokenTenantId(context.token);
+  // Palatium JWT (после exchange) — источник tenant claim. Канцлер sedToken не
+  // проверяем здесь: подпись не наша, а me.orgId уже сверен со scope.
+  const palatium = typeof context.token === 'string' ? context.token.trim() : '';
+  if (palatium.length === 0) return 'unknown';
+  const claimed = tokenTenantId(palatium);
   if (claimed === null) return 'unknown';
   return normalize(claimed) === tenant ? 'ok' : 'mismatch';
 }

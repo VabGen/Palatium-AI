@@ -1,9 +1,19 @@
 /**
  * kimi.ai right-rail: «Все файлы» list + PDF/image preview.
  * Toolbar mirrors live kimi artifact-header: Sidebar · title · Expand · Zoom± · Download · Close.
+ *
+ * DOCX/XLSX/CSV/Markdown/plain text never download a parser to the browser: the server
+ * projects the stored bytes into the answer block union and this pane paints them with
+ * ``BlockRenderer`` (the same renderer the answer body uses). A file the server cannot
+ * project (PDF, archives, corrupt bytes) keeps the download affordance instead.
  */
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { issueAttachmentDownload } from '../api/client';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  fetchAttachmentPreview,
+  issueAttachmentDownload,
+  type AttachmentPreviewDocument,
+  type AttachmentPreviewNote,
+} from '../api/client';
 import { AttachmentFileIcon, attachmentFileKind } from '../icons/fileTypeIcons';
 import {
   IconCompress,
@@ -15,7 +25,10 @@ import {
   IconZoomIn,
   IconZoomOut,
 } from '../icons/kimiStroke';
-import { t } from '../i18n';
+import { getI18nLocale, t } from '../i18n';
+import type { MessageKey } from '../i18n/messages';
+import type { ContentDocument } from '../types/contentDocument';
+import { BlockRenderer } from './BlockRenderer';
 
 const PdfConsole = lazy(() => import('./PdfConsole').then(mod => ({ default: mod.PdfConsole })));
 
@@ -38,9 +51,23 @@ export type FilePreviewPaneProps = {
   onClose: () => void;
   onSelectFile: (id: string, filename: string) => void;
   onShowList: () => void;
+  /**
+   * Project KB path: request HITL index into ``knowledge.*`` (mode=index approve).
+   * Omit when the thread is not under a project — chat attach must not silent-ingest.
+   */
+  onIndexToKnowledge?: (id: string, filename: string) => void;
+  /** Attachment ids whose index request is in flight (HITL card mint). */
+  indexingAttachmentIds?: ReadonlySet<string>;
+  /**
+   * Outside a project: show a disabled index control with the project-only hint.
+   * Never enables ingest — product scope stays project-bound.
+   */
+  indexRequiresProject?: boolean;
 };
 
 type PreviewKind = 'pdf' | 'image' | 'other';
+
+const EMPTY_INDEX_IDS: ReadonlySet<string> = new Set();
 
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 2.5;
@@ -51,6 +78,45 @@ function previewKindFor(name: string): PreviewKind {
   if (kind === 'pdf') return 'pdf';
   if (kind === 'image') return 'image';
   return 'other';
+}
+
+/**
+ * Machine code → the line that names what the projection left out.
+ *
+ * The server never drops a part silently; this map is the other half of that contract.
+ * An unmapped code (a newer server) renders nothing rather than a raw code in the rail.
+ */
+const PREVIEW_NOTE_KEY: Readonly<Record<string, MessageKey>> = {
+  images_omitted: 'attach.previewNote.imagesOmitted',
+  rows_truncated: 'attach.previewNote.rowsTruncated',
+  columns_truncated: 'attach.previewNote.columnsTruncated',
+  cells_truncated: 'attach.previewNote.cellsTruncated',
+  sheets_truncated: 'attach.previewNote.sheetsTruncated',
+  blocks_truncated: 'attach.previewNote.blocksTruncated',
+  text_truncated: 'attach.previewNote.textTruncated',
+};
+
+function previewNoteCopy(note: AttachmentPreviewNote): string | null {
+  const key = PREVIEW_NOTE_KEY[note];
+  return key ? t(key) : null;
+}
+
+/** HTTP status of a client failure without importing the error class (keeps mocks light). */
+function httpStatusOf(err: unknown): number | null {
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status : null;
+}
+
+/** Blocks need the answer envelope; a preview has no answer semantics, so they stay empty. */
+function projectionDocument(projection: AttachmentPreviewDocument): ContentDocument {
+  return {
+    schema_version: 1,
+    locale: getI18nLocale(),
+    title: projection.title,
+    blocks: projection.blocks,
+    actions: [],
+    meta: { confidence: 1, requires_review: false, source_refs: [] },
+  };
 }
 
 function clampZoom(value: number): number {
@@ -86,6 +152,7 @@ function PreviewBody({
 }: PreviewBodyProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [projection, setProjection] = useState<AttachmentPreviewDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [zoom, setZoom] = useState(1);
@@ -123,21 +190,49 @@ function PreviewBody({
     let cancelled = false;
     let objectUrl: string | null = null;
 
+    const loadBlob = async () => {
+      const ticket = await issueAttachmentDownload(attachmentId, userId, orgId);
+      const res = await fetch(ticket.download_url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      objectUrl = URL.createObjectURL(blob);
+      if (cancelled) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+        return;
+      }
+      setBlobUrl(objectUrl);
+    };
+
     const load = async () => {
       try {
-        const ticket = await issueAttachmentDownload(attachmentId, userId, orgId);
-        const res = await fetch(ticket.download_url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        objectUrl = URL.createObjectURL(blob);
-        if (cancelled) {
-          URL.revokeObjectURL(objectUrl);
+        if (kind !== 'pdf' && kind !== 'image') {
+          // Projection first: it is the cheap path for DOCX/XLSX/CSV/MD/TXT and needs no
+          // bytes in this process. A refusal (415 unsupported / 422 unreadable) is not an
+          // error the user can act on — the original download is.
+          const projected = await fetchAttachmentPreview(attachmentId, userId, orgId);
+          if (cancelled) return;
+          setProjection(projected);
           return;
         }
-        setBlobUrl(objectUrl);
+        await loadBlob();
       } catch (err) {
         if (cancelled) return;
-        const message = err instanceof Error ? err.message : t('toast.downloadFailed');
+        if (kind !== 'pdf' && kind !== 'image') {
+          try {
+            await loadBlob();
+            return;
+          } catch {
+            // Both paths refused: report the first failure below (the projection one).
+          }
+        }
+        if (cancelled) return;
+        const message =
+          httpStatusOf(err) === 415
+            ? t('attach.previewUnsupported')
+            : err instanceof Error
+              ? err.message
+              : t('toast.downloadFailed');
         setError(message.slice(0, 160));
       } finally {
         if (!cancelled) setLoading(false);
@@ -149,7 +244,7 @@ function PreviewBody({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [attachmentId, orgId, userId]);
+  }, [attachmentId, kind, orgId, userId]);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -180,8 +275,34 @@ function PreviewBody({
     return () => document.removeEventListener('keydown', onKey);
   }, [kind, pageCount]);
 
+  const projectedDocument = useMemo(
+    () => (projection ? projectionDocument(projection) : null),
+    [projection]
+  );
+
+  const saveOriginal = useCallback(async () => {
+    try {
+      const ticket = await issueAttachmentDownload(attachmentId, userId, orgId);
+      const anchor = document.createElement('a');
+      anchor.href = ticket.download_url;
+      anchor.download = filename;
+      anchor.rel = 'noopener';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : t('toast.downloadFailed');
+      setError(message.slice(0, 160));
+    }
+  }, [attachmentId, filename, orgId, userId]);
+
   const download = () => {
-    if (!blobUrl) return;
+    // A projected document has no object URL in this process; the presigned ticket is
+    // the same affordance the rail list uses, so one click still saves the original.
+    if (!blobUrl) {
+      void saveOriginal();
+      return;
+    }
     const anchor = document.createElement('a');
     anchor.href = blobUrl;
     anchor.download = filename;
@@ -189,6 +310,11 @@ function PreviewBody({
     anchor.click();
     anchor.remove();
   };
+
+  // Zoom scales a rendered page or image; projected blocks reflow instead, so the
+  // controls would be inert there and are disabled rather than pretending.
+  const canZoom = kind === 'pdf' || kind === 'image';
+  const canDownload = Boolean(blobUrl || projection);
 
   return (
     <aside
@@ -244,7 +370,7 @@ function PreviewBody({
             type="button"
             className="file-preview-pane__tool"
             onClick={() => setZoom(value => clampZoom(value - ZOOM_STEP))}
-            disabled={zoom <= ZOOM_MIN}
+            disabled={!canZoom || zoom <= ZOOM_MIN}
             aria-label={t('attach.previewZoomOut')}
             title={t('attach.previewZoomOut')}
           >
@@ -254,7 +380,7 @@ function PreviewBody({
             type="button"
             className="file-preview-pane__tool"
             onClick={() => setZoom(value => clampZoom(value + ZOOM_STEP))}
-            disabled={zoom >= ZOOM_MAX}
+            disabled={!canZoom || zoom >= ZOOM_MAX}
             aria-label={t('attach.previewZoomIn')}
             title={t('attach.previewZoomIn')}
           >
@@ -264,7 +390,7 @@ function PreviewBody({
             type="button"
             className="file-preview-pane__tool"
             onClick={download}
-            disabled={!blobUrl}
+            disabled={!canDownload}
             aria-label={t('attach.download')}
             title={t('attach.download')}
           >
@@ -297,6 +423,31 @@ function PreviewBody({
               {t('attach.previewClose')}
             </button>
           </div>
+        ) : projectedDocument && projection ? (
+          projection.blocks.length === 0 ? (
+            <div className="file-preview-pane__state">
+              <AttachmentFileIcon kind={attachmentFileKind(filename)} size={56} />
+              <p className="file-preview-pane__name">{filename}</p>
+              <p>{t('attach.previewEmpty')}</p>
+              <button type="button" className="file-preview-pane__retry" onClick={download}>
+                {t('attach.download')}
+              </button>
+            </div>
+          ) : (
+            <div className="file-preview-pane__viewport file-preview-pane__viewport--document">
+              <div className="file-preview-pane__document">
+                <BlockRenderer document={projectedDocument} widgetSurface="pane" />
+              </div>
+              {projection.notes.length > 0 ? (
+                <footer className="file-preview-pane__notes">
+                  {projection.notes.map(note => {
+                    const copy = previewNoteCopy(note);
+                    return copy ? <p key={note}>{copy}</p> : null;
+                  })}
+                </footer>
+              ) : null}
+            </div>
+          )
         ) : blobUrl && kind === 'pdf' ? (
           <Suspense
             fallback={
@@ -339,6 +490,38 @@ function PreviewBody({
   );
 }
 
+function IndexToKnowledgeButton({
+  filename,
+  pending,
+  projectOnly,
+  onClick,
+}: {
+  filename: string;
+  pending: boolean;
+  projectOnly: boolean;
+  onClick?: () => void;
+}) {
+  const disabled = projectOnly || pending || !onClick;
+  const label = projectOnly
+    ? t('attach.indexProjectOnly')
+    : pending
+      ? t('attach.indexPending')
+      : t('attach.indexToKnowledgeNamed', { name: filename });
+  return (
+    <button
+      type="button"
+      className="file-preview-pane__index"
+      disabled={disabled}
+      aria-busy={pending || undefined}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      {pending ? t('attach.indexPending') : t('attach.indexToKnowledge')}
+    </button>
+  );
+}
+
 export function FilePreviewPane({
   mode,
   files,
@@ -350,8 +533,12 @@ export function FilePreviewPane({
   onClose,
   onSelectFile,
   onShowList,
+  onIndexToKnowledge,
+  indexingAttachmentIds,
+  indexRequiresProject = false,
 }: FilePreviewPaneProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const pendingIds = indexingAttachmentIds ?? EMPTY_INDEX_IDS;
 
   useEffect(() => {
     if (mode !== 'list') return;
@@ -432,7 +619,7 @@ export function FilePreviewPane({
         ) : (
           <ul className="file-preview-pane__list">
             {files.map(file => (
-              <li key={file.id}>
+              <li key={file.id} className="file-preview-pane__row">
                 <button
                   type="button"
                   className="file-preview-pane__item"
@@ -446,6 +633,18 @@ export function FilePreviewPane({
                     <span className="file-preview-pane__item-meta">{file.meta}</span>
                   </span>
                 </button>
+                {onIndexToKnowledge || indexRequiresProject ? (
+                  <IndexToKnowledgeButton
+                    filename={file.filename}
+                    pending={pendingIds.has(file.id)}
+                    projectOnly={indexRequiresProject && !onIndexToKnowledge}
+                    onClick={
+                      onIndexToKnowledge
+                        ? () => onIndexToKnowledge(file.id, file.filename)
+                        : undefined
+                    }
+                  />
+                ) : null}
               </li>
             ))}
           </ul>

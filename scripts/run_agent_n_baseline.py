@@ -43,8 +43,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.judge:
         print(
-            "LLM judge skipped offline; rubric at evals/agent_n/judge_rubric.md "
-            "(set PALATIUM_EVAL_LIVE_JUDGE=1 for live).",
+            "LLM judge skipped offline; rubric at evals/agent_n/judge_rubric.md (set PALATIUM_EVAL_LIVE_JUDGE=1 for live).",
             file=sys.stderr,
         )
 

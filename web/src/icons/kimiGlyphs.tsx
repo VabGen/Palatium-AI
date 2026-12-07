@@ -38,6 +38,27 @@ export function IconGlyphChevronLeft({ size = 20, ...rest }: KimiGlyphProps) {
   );
 }
 
+/**
+ * The same chevron for the trailing edge, mirrored in *vector* space
+ * (`translate(1024) scale(-1)` inside the 1024 viewBox), not by a CSS
+ * `rotate(180deg)` on the 34px pill.
+ *
+ * That distinction is the whole point: rotating the button made the browser
+ * rasterise a 34px box with a 0.8px hairline, a `backdrop-filter` and a shadow
+ * on half-pixel positions — the "blurry arrow" defect. A transform inside the
+ * SVG is applied to the path before rasterisation, so the glyph and the border
+ * stay pixel-aligned at any DPR.
+ */
+export function IconGlyphChevronRight({ size = 20, ...rest }: KimiGlyphProps) {
+  return (
+    <svg {...glyph(size)} {...rest}>
+      <g transform="translate(1024 0) scale(-1 1)">
+        <path d="M342.99904 549.23264a36.864 36.864 0 0 1 0.08192-52.0192l285.696-285.696a36.864 36.864 0 1 1 52.14208 52.10112l-259.6864 259.72736 259.76832 261.69344a36.864 36.864 0 0 1-52.30592 51.93728L342.99904 549.2736z" />
+      </g>
+    </svg>
+  );
+}
+
 /** `.inspiration-detail-close` glyph. */
 export function IconGlyphClose({ size = 18, ...rest }: KimiGlyphProps) {
   return (

@@ -1,6 +1,7 @@
 ---
 name: report-writing
-version: 1.0.0
+version: 1.0.1
+category: documents
 description: >-
   Reports and analytical notes. Триггеры: отчёт, отчет, записка, аналитика,
   справка, обзор, white paper, выводы, резюме по теме. Do NOT use for legal

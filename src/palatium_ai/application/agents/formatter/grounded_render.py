@@ -19,11 +19,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from palatium_ai.application.agents.formatter.coverage_lines import (
-    coverage_evidence_line,
-    coverage_read_line,
-)
-from palatium_ai.application.agents.formatter.messages import localized_message
+from palatium_ai.application.agents.formatter.coverage_lines import coverage_read_line
+from palatium_ai.application.agents.formatter.messages import localized_message, missing_copy_keys
 from palatium_ai.application.agents.formatter.parsing import align_formatter_meta
 from palatium_ai.domain.agents.evidence import Evidence, Finding, WorkerResult
 from palatium_ai.domain.agents.formatter import FormatterInput
@@ -227,22 +224,31 @@ def _verdict_block(
     did not measure (I1). ``None`` when the locale has no copy: the caller then paints no
     line instead of an English fallback inside a non-Latin answer.
 
-    Three sentences, three different measurements: findings count (this verdict), coverage
-    read (``coverage.read``), evidence-backed findings (``coverage.evidence``). They are
-    joined only for rendering — a missing axis drops its sentence instead of borrowing a
+    Two sentences, two measurements: the findings count and the read coverage. The
+    "findings with verbatim evidence: N of M" ratio is internal QA bookkeeping and is
+    never painted (P7-1E); a missing axis drops its sentence instead of borrowing a
     number from another.
     """
+    # P4: a field/value answer already speaks in values, not in bookkeeping. Printing
+    # "Подтверждённых пунктов: N" + "Пунктов с дословным подтверждением: N из N" here put
+    # an "N of M" metric in front of the user, and the read count was a chunk budget, not
+    # coverage. Value- and gap-grounded findings (``requirement_ids``) therefore render
+    # without the verdict line; the measured claims and ``[n]`` anchors carry the answer.
+    if any(finding.requirement_ids for finding in worker_result.findings):
+        return None
     coverage = worker_result.coverage
     body = _line("grounded_summary_body", locale=locale, user_text=user_text)
     if not body:
         return None
     sentences = [body.format(findings=len(worker_result.findings))]
-    read_line = coverage_read_line(coverage, locale=locale, user_text=user_text)
+    read_line = coverage_read_line(
+        coverage,
+        locale=locale,
+        user_text=user_text,
+        read_complete=worker_result.read_complete,
+    )
     if read_line:
         sentences.append(read_line)
-    evidence_line = coverage_evidence_line(coverage, locale=locale, user_text=user_text)
-    if evidence_line:
-        sentences.append(evidence_line)
     return ParagraphBlock(text=" ".join(sentences))
 
 
@@ -273,14 +279,19 @@ def missing_block(
     """
     if not decision.missing:
         return None
-    line = _line("grounded_missing_line", locale=locale, user_text=user_text)
-    title = _line("grounded_partial_title", locale=locale, user_text=user_text)
+    title_key, line_key = missing_copy_keys(decision.missing_scope)
+    line = _line(line_key, locale=locale, user_text=user_text)
+    title = _line(title_key, locale=locale, user_text=user_text)
     if not line or not title:
+        return None
+    try:
+        body = line.format(items="; ".join(decision.missing[:5]))
+    except KeyError, IndexError, ValueError:
         return None
     return CalloutBlock(
         tone="warning",
         title=title,
-        body=line.format(items="; ".join(decision.missing[:5])),
+        body=body,
     )
 
 

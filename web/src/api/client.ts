@@ -10,11 +10,14 @@ import type {
   ProjectSummary,
   SessionSummary,
 } from '../types/contentDocument';
+import { downloadFilename } from '../lib/downloadFilename';
 import { isDocumentRevision } from '../lib/revision';
 import { serverReasonCopy } from '../lib/serverReasons';
+import { userFacingText } from '../lib/userFacingError';
 import {
   getAuthToken,
   getRuntimeMode,
+  getSedToken,
   requestHostTokenRefresh,
   setAuthToken,
 } from '../runtime/auth';
@@ -34,10 +37,13 @@ import { apiUrl } from '../runtime/endpoints';
  */
 const MAX_INTENT_TEXT = 32_000;
 const MAX_ATTACHMENTS = 5;
+/** Mirrors ``MAX_ATTACHED_SKILLS`` in `domain/skills/attached.py` (stage 4 pins). */
+const MAX_ATTACHED_SKILLS = 3;
 
 /** Public-export для использования в UI (счётчик символов, disabled-состояние). */
 export const INTENT_TEXT_LIMIT = MAX_INTENT_TEXT;
 export const INTENT_ATTACHMENT_LIMIT = MAX_ATTACHMENTS;
+export const INTENT_ATTACHED_SKILL_LIMIT = MAX_ATTACHED_SKILLS;
 
 // ────────────────────────────────────────────────────────────────────────────
 // Error humanization
@@ -117,9 +123,12 @@ async function errorDetail(res: Response): Promise<string> {
 
     // Случай 1: HTTPException(detail="...")
     if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
-      // F27: a known machine reason gets catalog copy; unknown detail stays the server's
-      // own text (unchanged behaviour for every other error).
-      return serverReasonCopy(parsed.detail) ?? parsed.detail;
+      // F27: a known machine reason gets catalog copy. Неизвестный detail остаётся
+      // серверным текстом, но только если это не служебный идентификатор: иначе
+      // пользователь читает `sedToken`/`localStorage` вместо причины (055).
+      return (
+        serverReasonCopy(parsed.detail) ?? userFacingText(parsed.detail, t('error.requestFailed'))
+      );
     }
 
     // Случай 2: RequestValidationError(detail=[{...}])
@@ -127,7 +136,7 @@ async function errorDetail(res: Response): Promise<string> {
       const all = parsed.detail as unknown[];
       const head = all.slice(0, 3).map(item => {
         // Новый формат (validation_error_handler в app.py) — message готов.
-        if (isServerIssue(item)) return item.message;
+        if (isServerIssue(item)) return userFacingText(item.message, t('error.requestFailed'));
         // Legacy-формат (raw Pydantic dump) — humanize на клиенте.
         return humanizePydanticError(item as PydanticValidationError);
       });
@@ -138,13 +147,15 @@ async function errorDetail(res: Response): Promise<string> {
     // Случай 3: detail — объект с message (кастомный handler)
     if (parsed.detail && typeof parsed.detail === 'object') {
       const obj = parsed.detail as { message?: string };
-      if (typeof obj.message === 'string') return obj.message;
+      if (typeof obj.message === 'string') {
+        return userFacingText(obj.message, t('error.requestFailed'));
+      }
     }
   } catch {
     // Не JSON — не падаем, отдадим сырой текст
   }
 
-  return raw.slice(0, 300) || `HTTP ${res.status}`;
+  return userFacingText(raw.slice(0, 300), t('error.requestFailed'));
 }
 
 /**
@@ -170,31 +181,30 @@ async function apiFailure(res: Response): Promise<ApiError> {
   return new ApiError(res.status, await errorDetail(res));
 }
 
-/**
- * Статусы, при которых host-refresh токена не запрашивается (I2a).
- *
- * 403/429/502 are hard stops: the exchange was refused, rate-limited, or the gateway
- * failed, so asking the host for another SED token would only repeat the same refusal.
- * Restored here because `tests/unit/exchange-backoff.test.ts` (I2a) imports it, while
- * the commit that added the test left the implementation in the base worktree only.
- */
-export function isExchangeStopStatus(status: number): boolean {
-  return status === 403 || status === 429 || status === 502;
-}
-
 // ────────────────────────────────────────────────────────────────────────────
 // Auth
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Mint dev-токена. Разрешён ТОЛЬКО в standalone-режиме.
+ * Lab-only mint via ``/auth/dev-token``.
  *
- * В embed это ошибка, а не «тихий fallback»: токен в СЭД выдаёт host, и
- * самостоятельный mint означал бы обход его модели доступа (020).
+ * Allowed only when Vite ``import.meta.env.DEV`` (``npm run dev``) **and**
+ * runtime mode is ``standalone``. Production builds (``preview`` / embed IIFE)
+ * never mint — ADR 0031: host ``sedToken`` → ``edms-exchange`` only (020).
  */
+function allowStandaloneDevMint(): boolean {
+  return import.meta.env.DEV === true;
+}
+
 async function mintDevToken(userId: string, orgId?: string | null): Promise<string> {
   if (getRuntimeMode() !== 'standalone') {
+    // Пользователю — формулировка каталога; режим запуска остаётся в консоли.
+    console.warn('[palatium] dev-token mint refused: runtime mode is host, not standalone');
     throw new Error(t('error.devTokenDisabled'));
+  }
+  if (!allowStandaloneDevMint()) {
+    console.warn('[palatium] dev-token mint refused: production build without an EDMS host');
+    throw new Error(t('error.embedRequiresHost'));
   }
   const res = await fetch(apiUrl('/auth/dev-token'), {
     method: 'POST',
@@ -208,6 +218,154 @@ async function mintDevToken(userId: string, orgId?: string | null): Promise<stri
   return access_token;
 }
 
+export type ExchangeEdmsOptions = {
+  /** Current Palatium JWT for actor fence on re-exchange (I2a). */
+  accessToken?: string | null;
+  /** Optional SED tokenId detector vs me.id. */
+  tokenId?: string | null;
+  /**
+   * When true (default), ``sed_actor_mismatch`` clears the prior Palatium session
+   * and retries once as a primary exchange (account switch in the same tab).
+   */
+  retryOnActorMismatch?: boolean;
+};
+
+/**
+ * Статусы, при которых host-refresh токена не запрашивается (I2a).
+ *
+ * 403/429/502 — жёсткий стоп: обмен отклонили, ограничили по частоте или упал
+ * шлюз, поэтому просить у host ещё один SED token — значит повторить тот же
+ * отказ. Экспортируется: `tests/unit/exchange-backoff.test.ts` (I2a) проверяет
+ * именно этот список, а не поведение сетевого слоя.
+ */
+export function isExchangeStopStatus(status: number): boolean {
+  return status === 403 || status === 429 || status === 502;
+}
+
+function exchangeErrorCode(rawBody: string): string | null {
+  try {
+    const parsed = JSON.parse(rawBody) as { detail?: { code?: unknown } | string };
+    if (
+      parsed.detail &&
+      typeof parsed.detail === 'object' &&
+      typeof parsed.detail.code === 'string'
+    ) {
+      const code = parsed.detail.code.trim();
+      return code.length > 0 ? code : null;
+    }
+  } catch {
+    /* non-JSON body */
+  }
+  return null;
+}
+
+/**
+ * ADR 0031: Канцлер access → Palatium JWT + server-bound SED bearer.
+ * Public relative to Palatium auth; Authorization is the SED bearer.
+ */
+export type EdmsExchangeUserinfo = {
+  id: string;
+  orgId: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  middleName?: string | null;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  extensionNumber?: string | null;
+  officeRoom?: string | null;
+  department?: string | null;
+  post?: string | null;
+  fullPostName?: string | null;
+};
+
+async function fetchSessionAvatarBlob(path: string): Promise<Blob | null> {
+  const token = getAuthToken();
+  if (!token) return null;
+  // Exchange returns ``/api/auth/edms-me-avatar``; ``apiUrl`` already prefixes ``/api``.
+  const relative = path.replace(/^\/api(?=\/)/, '') || '/auth/edms-me-avatar';
+  const res = await fetch(apiUrl(relative), {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      [TRACE_HEADER]: getOrCreateTraceId(),
+    },
+  });
+  adoptTraceIdFromResponse(res.headers.get(TRACE_HEADER));
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  return blob.size > 0 ? blob : null;
+}
+
+export async function exchangeEdmsToken(
+  sedBearer: string,
+  options: ExchangeEdmsOptions = {}
+): Promise<string> {
+  const cleaned = sedBearer.trim();
+  if (!cleaned) {
+    throw new Error(t('error.noToken'));
+  }
+  const prior = options.accessToken?.trim() || getAuthToken();
+  const tokenId = options.tokenId?.trim() || null;
+  const allowActorRetry = options.retryOnActorMismatch !== false;
+  const body: Record<string, string> = {};
+  if (prior) body.accessToken = prior;
+  if (tokenId) body.tokenId = tokenId;
+  const res = await fetch(apiUrl('/auth/edms-exchange'), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cleaned}`,
+      'Content-Type': 'application/json',
+      [TRACE_HEADER]: getOrCreateTraceId(),
+    },
+    body: JSON.stringify(body),
+  });
+  adoptTraceIdFromResponse(res.headers.get(TRACE_HEADER));
+  if (!res.ok) {
+    const raw = await res.text();
+    const code = exchangeErrorCode(raw);
+    // Same-tab account switch: fence blocks re-exchange with previous sub → primary mint.
+    if (allowActorRetry && prior && res.status === 403 && code === 'sed_actor_mismatch') {
+      setAuthToken(null);
+      const { clearSessionIdentity } = await import('../runtime/sessionIdentity');
+      clearSessionIdentity();
+      return exchangeEdmsToken(cleaned, {
+        accessToken: null,
+        tokenId,
+        retryOnActorMismatch: false,
+      });
+    }
+    let message = raw.slice(0, 300) || `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(raw) as { detail?: unknown };
+      if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
+        message = serverReasonCopy(parsed.detail) ?? parsed.detail;
+      } else if (parsed.detail && typeof parsed.detail === 'object') {
+        const obj = parsed.detail as { message?: string };
+        if (typeof obj.message === 'string' && obj.message.trim()) message = obj.message;
+      }
+    } catch {
+      /* keep slice */
+    }
+    throw new ApiError(res.status, message);
+  }
+  const payload = (await res.json()) as {
+    access_token: string;
+    user?: EdmsExchangeUserinfo;
+  };
+  const palatium = payload.access_token?.trim() ?? '';
+  if (!palatium) throw new Error(t('error.noToken'));
+  setAuthToken(palatium);
+  resetHostRefreshAttempts();
+  const exchangeUser = payload.user;
+  if (exchangeUser?.id && exchangeUser.orgId) {
+    const { applyExchangeUserinfo } = await import('../runtime/sessionIdentity');
+    await applyExchangeUserinfo(exchangeUser, fetchSessionAvatarBlob);
+  }
+  return palatium;
+}
+
 /**
  * Один «вылет» за токеном при параллельных запросах.
  *
@@ -217,6 +375,14 @@ async function mintDevToken(userId: string, orgId?: string | null): Promise<stri
  * тот же приём, чтобы обе ветки велись одинаково.
  */
 let pendingMint: Promise<string> | null = null;
+let pendingExchange: Promise<string> | null = null;
+/** Host refresh attempts for one 401 streak (I2a: max 2, then stop). */
+let hostRefreshAttempts = 0;
+const MAX_HOST_REFRESH_ATTEMPTS = 2;
+
+function resetHostRefreshAttempts(): void {
+  hostRefreshAttempts = 0;
+}
 
 function mintDevTokenOnce(userId: string, orgId?: string | null): Promise<string> {
   if (pendingMint) return pendingMint;
@@ -227,11 +393,40 @@ function mintDevTokenOnce(userId: string, orgId?: string | null): Promise<string
   return minted;
 }
 
+function exchangeEdmsTokenOnce(sedBearer: string): Promise<string> {
+  if (pendingExchange) return pendingExchange;
+  const exchanged = exchangeEdmsToken(sedBearer).finally(() => {
+    pendingExchange = null;
+  });
+  pendingExchange = exchanged;
+  return exchanged;
+}
+
+function refreshBackoffMs(attempt: number): number {
+  const base = attempt <= 1 ? 1000 : 2000;
+  const jitter = Math.floor(Math.random() * 250);
+  return base + jitter;
+}
+
+async function hostRefreshWithBackoff(): Promise<string> {
+  if (hostRefreshAttempts >= MAX_HOST_REFRESH_ATTEMPTS) {
+    throw new ApiError(401, t('error.noToken'));
+  }
+  hostRefreshAttempts += 1;
+  const attempt = hostRefreshAttempts;
+  if (attempt > 1) {
+    await new Promise(r => setTimeout(r, refreshBackoffMs(attempt)));
+  }
+  return requestHostTokenRefresh();
+}
+
 /**
- * Возвращает действующий access token.
+ * Возвращает действующий Palatium access token.
  *
- * - standalone: dev-mint (или уже лежащий в памяти токен);
- * - host: только событие `sed:auth-token-requested` → `sed:auth-token-refreshed`.
+ * - lab standalone (``import.meta.env.DEV``): ``/auth/dev-token``;
+ * - production/preview standalone: отказ — нужен host ``sedToken``;
+ * - host + sedToken: `POST /api/auth/edms-exchange`;
+ * - host refresh: `sed:auth-token-requested` → host `sedToken` → exchange → `setAuthToken`.
  */
 export async function ensureAccessToken(
   userId?: string | null,
@@ -242,13 +437,32 @@ export async function ensureAccessToken(
   if (existing && !forceRefresh) return existing;
 
   if (getRuntimeMode() === 'standalone') {
+    if (!allowStandaloneDevMint()) {
+      console.warn('[palatium] no token: production build without an EDMS host');
+      throw new Error(t('error.embedRequiresHost'));
+    }
     if (!userId) {
+      console.warn('[palatium] no token: standalone lab call without a user id');
       throw new Error(t('error.noToken'));
     }
     return mintDevTokenOnce(userId, orgId);
   }
 
-  return requestHostTokenRefresh();
+  if (!forceRefresh) {
+    const sed = getSedToken();
+    if (sed) {
+      try {
+        return await exchangeEdmsTokenOnce(sed);
+      } catch (err) {
+        if (err instanceof ApiError && isExchangeStopStatus(err.status)) {
+          throw err;
+        }
+        throw err;
+      }
+    }
+  }
+
+  return hostRefreshWithBackoff();
 }
 
 async function fetchWithAuth(
@@ -297,13 +511,21 @@ async function fetchWithAuth(
   // объектного хранилища) возвращается как есть, остальное — от базы сборки.
   const url = apiUrl(input);
   const response = await fetchWithRetry(url);
+  if (isExchangeStopStatus(response.status)) return response;
+  if (response.status === 429) return response;
   if (response.status !== 401) return response;
 
-  // Ровно один повтор после обновления токена: refresh бросает сам, если host не
-  // ответил, — глотать это в retry-цикле нельзя (иначе 3 × таймаут подряд).
-  const refreshed = await ensureAccessToken(userId, orgId, true);
-  headers.set('Authorization', `Bearer ${refreshed}`);
-  return fetchWithRetry(url);
+  // I2a: at most MAX_HOST_REFRESH_ATTEMPTS host refreshes with backoff; stop codes never refresh.
+  try {
+    const refreshed = await ensureAccessToken(userId, orgId, true);
+    headers.set('Authorization', `Bearer ${refreshed}`);
+    return fetchWithRetry(url);
+  } catch (err) {
+    if (err instanceof ApiError && isExchangeStopStatus(err.status)) {
+      throw err;
+    }
+    throw err;
+  }
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -334,6 +556,32 @@ export async function sendFeedback(
   if (!res.ok) throw await apiFailure(res);
 }
 
+export type ThreadFeedbackRating = 'like' | 'dislike';
+
+export async function fetchThreadFeedback(
+  threadId: string,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<Record<string, ThreadFeedbackRating>> {
+  const res = await fetchWithAuth(
+    `/feedback?thread_id=${encodeURIComponent(threadId)}`,
+    { method: 'GET' },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  const body = (await res.json()) as {
+    items?: Array<{ message_id: string; rating: ThreadFeedbackRating }>;
+  };
+  const map: Record<string, ThreadFeedbackRating> = {};
+  for (const item of body.items ?? []) {
+    if (item.message_id && (item.rating === 'like' || item.rating === 'dislike')) {
+      map[item.message_id] = item.rating;
+    }
+  }
+  return map;
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Intent processing
 // ────────────────────────────────────────────────────────────────────────────
@@ -346,7 +594,9 @@ export async function processIntent(
   attachmentIds: readonly string[] = [],
   composerMode?: string | null,
   /** W11: Settings «learn from chats» → API `use_memory` (default true). */
-  useMemory: boolean = true
+  useMemory: boolean = true,
+  /** Stage 4: skills the user pinned to THIS ask (max 3). */
+  attachedSkills: readonly string[] = []
 ): Promise<FormatterTaskResult> {
   // Клиентская валидация — не даём запросу уйти, если он гарантированно 422.
   if (text.length === 0) {
@@ -357,6 +607,9 @@ export async function processIntent(
   }
   if (attachmentIds.length > MAX_ATTACHMENTS) {
     throw new Error(t('error.tooManyAttachments', { count: MAX_ATTACHMENTS }));
+  }
+  if (attachedSkills.length > MAX_ATTACHED_SKILLS) {
+    throw new Error(t('error.tooManySkills', { count: MAX_ATTACHED_SKILLS }));
   }
 
   beginTurnTraceId();
@@ -369,6 +622,7 @@ export async function processIntent(
         thread_id: threadId,
         ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
         ...(composerMode ? { composer_mode: composerMode } : {}),
+        ...(attachedSkills.length > 0 ? { attached_skills: attachedSkills } : {}),
         use_memory: useMemory,
       }),
     },
@@ -407,12 +661,23 @@ export type ProcessStreamHandlers = {
    * The artifact affordance reads it; absence means an older turn with no axis.
    */
   onResponseShape?: (shape: string) => void;
+  /**
+   * Continuity answer world for composer chrome (ADR 0032), same frame as `result`.
+   * Absence means an older turn with no axis.
+   */
+  onAnswerSource?: (payload: {
+    answerSource: string;
+    clarifyAnswerSource: boolean;
+    attachmentScope: string | null;
+  }) => void;
   /** Abort in-flight SSE (unmount / new turn). */
   signal?: AbortSignal;
   /** Track P: composer mode pills / model dropdown → Intent floors. */
   composerMode?: string | null;
   /** W11: personalization / durable memory for this turn (Settings learnFromChats). */
   useMemory?: boolean;
+  /** Stage 4: skills the composer pinned to this ask; never persisted past the turn. */
+  attachedSkills?: readonly string[];
 };
 
 /**
@@ -451,6 +716,10 @@ export async function processIntentStream(
   if (attachmentIds.length > MAX_ATTACHMENTS) {
     throw new Error(t('error.tooManyAttachments', { count: MAX_ATTACHMENTS }));
   }
+  const attachedSkills = handlers.attachedSkills ?? [];
+  if (attachedSkills.length > MAX_ATTACHED_SKILLS) {
+    throw new Error(t('error.tooManySkills', { count: MAX_ATTACHED_SKILLS }));
+  }
 
   const signal = handlers.signal;
   if (signal?.aborted) {
@@ -472,6 +741,7 @@ export async function processIntentStream(
         thread_id: threadId,
         ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
         ...(composerMode ? { composer_mode: composerMode } : {}),
+        ...(attachedSkills.length > 0 ? { attached_skills: attachedSkills } : {}),
         use_memory: useMemory,
       }),
       signal,
@@ -480,11 +750,29 @@ export async function processIntentStream(
     orgId
   );
   if (res.status === 404 || res.status === 405) {
-    return processIntent(text, threadId, userId, orgId, attachmentIds, composerMode, useMemory);
+    return processIntent(
+      text,
+      threadId,
+      userId,
+      orgId,
+      attachmentIds,
+      composerMode,
+      useMemory,
+      attachedSkills
+    );
   }
   if (!res.ok) throw await apiFailure(res);
   if (!res.body) {
-    return processIntent(text, threadId, userId, orgId, attachmentIds, composerMode, useMemory);
+    return processIntent(
+      text,
+      threadId,
+      userId,
+      orgId,
+      attachmentIds,
+      composerMode,
+      useMemory,
+      attachedSkills
+    );
   }
 
   const reader = res.body.getReader();
@@ -571,6 +859,16 @@ export async function processIntentStream(
       if (typeof payload.response_shape === 'string' && payload.response_shape.trim()) {
         handlers.onResponseShape?.(payload.response_shape.trim());
       }
+      if (typeof payload.answer_source === 'string' && payload.answer_source.trim()) {
+        handlers.onAnswerSource?.({
+          answerSource: payload.answer_source.trim(),
+          clarifyAnswerSource: payload.clarify_answer_source === true,
+          attachmentScope:
+            typeof payload.attachment_scope === 'string' && payload.attachment_scope.trim()
+              ? payload.attachment_scope.trim()
+              : null,
+        });
+      }
       result = payload.result as FormatterTaskResult;
       return;
     }
@@ -644,6 +942,13 @@ export type AttachmentResponse = {
   mime_type: string;
   size_bytes: number;
   mode: AttachmentMode;
+  /**
+   * Who produced the bytes (ADR-0040). `generated` files were rendered by the server
+   * from an answer; they are not uploads, so no intake chip ever existed for them.
+   */
+  origin?: AttachmentOrigin;
+  /** `FormatterTaskResult.task_id` the file was rendered from (generated only). */
+  source_task_id?: string | null;
   status: AttachmentStatus;
   page_count: number | null;
   rejection_reason: string | null;
@@ -652,6 +957,14 @@ export type AttachmentResponse = {
   expires_at: string | null;
   project_id?: string | null;
   contains_pii?: boolean;
+};
+
+/** Mirror of `AttachmentOrigin` in `domain/attachments/types.py`. */
+export type AttachmentOrigin = 'uploaded' | 'generated' | 'sandbox';
+
+export type AttachmentListResponse = {
+  thread_id: string;
+  items: AttachmentResponse[];
 };
 
 export type AttachmentInitRequest = {
@@ -819,6 +1132,29 @@ export async function fetchAttachment(
   return res.json();
 }
 
+/**
+ * Every attachment the server has bound to this thread, newest first (ADR-0040).
+ *
+ * The rail used to be derived from message payloads, so a generated file or a file
+ * uploaded in an earlier turn could be missing after a reload. The server owns the
+ * list; the client only merges its in-flight chips on top.
+ */
+export async function fetchThreadAttachments(
+  threadId: string,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<AttachmentListResponse> {
+  const res = await fetchWithAuth(
+    `/attachments?thread_id=${encodeURIComponent(threadId)}`,
+    { method: 'GET' },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  const payload = (await res.json()) as AttachmentListResponse;
+  return { thread_id: payload.thread_id, items: Array.isArray(payload.items) ? payload.items : [] };
+}
+
 export type AttachmentDownloadResponse = {
   attachment_id: string;
   download_url: string;
@@ -841,6 +1177,50 @@ export async function issueAttachmentDownload(
   );
   if (!res.ok) throw await apiFailure(res);
   return res.json();
+}
+
+/**
+ * Server projection of a stored document into the answer block union (Kimi rail parity).
+ *
+ * The pane paints Word/Excel/CSV/Markdown with the same renderer the answer body uses,
+ * so no client-side DOCX/XLSX parser ships to the browser. ``415`` means "known file, no
+ * projector" (PDF, archives) and the pane keeps its download affordance; ``422`` means
+ * "type supported, bytes unreadable" — same fallback, different reason copy.
+ */
+export type AttachmentPreviewKind = 'document' | 'sheet' | 'text';
+
+/** Machine codes for what the projection had to omit (mirror of `PreviewNote`). */
+export type AttachmentPreviewNote =
+  | 'images_omitted'
+  | 'rows_truncated'
+  | 'columns_truncated'
+  | 'cells_truncated'
+  | 'sheets_truncated'
+  | 'blocks_truncated'
+  | 'text_truncated';
+
+export type AttachmentPreviewDocument = {
+  schema_version: 1;
+  kind: AttachmentPreviewKind;
+  title: string | null;
+  blocks: ContentBlock[];
+  notes: AttachmentPreviewNote[];
+};
+
+export async function fetchAttachmentPreview(
+  attachmentId: string,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<AttachmentPreviewDocument> {
+  const res = await fetchWithAuth(
+    `/attachments/${encodeURIComponent(attachmentId)}/preview`,
+    { method: 'GET' },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  const payload = (await res.json()) as AttachmentPreviewDocument;
+  return { ...payload, blocks: Array.isArray(payload.blocks) ? payload.blocks : [] };
 }
 
 /** Manager HITL path to re-admit injection-quarantined files with masked text (W5). */
@@ -1115,6 +1495,318 @@ export async function listProjects(
   return json.items ?? [];
 }
 
+/** Agent Skills: one catalog card, exactly what the agent sees at level 1. */
+export type SkillCardSummary = {
+  name: string;
+  description: string;
+  version: string;
+  has_reference: boolean;
+  /** Declared area; null = the skill claims none (the UI must not invent one). */
+  category: string | null;
+  shapes: string[];
+  /**
+   * False once this user removed the skill: the card stays listed so it can be added
+   * back, but the agent's catalog no longer includes it.
+   */
+  installed: boolean;
+  /** `user` = this user authored it (stage 3b); `product` = shipped in the catalog. */
+  origin?: 'product' | 'user';
+};
+
+export type SkillCatalogPage = {
+  items: SkillCardSummary[];
+  /** Size of the whole catalog, not of this page. */
+  count: number;
+  /** Canonical area order from the domain vocabulary. */
+  categories: string[];
+  /** What the server can turn into a draft; `max_files: 0` = drafting unavailable. */
+  draft_limits: SkillDraftLimits;
+};
+
+/** Document → skill intake advertised by the server (derived from the wired parser). */
+export type SkillDraftLimits = {
+  max_files: number;
+  max_file_bytes: number;
+  /** Lowercase extensions without the dot, in display order. */
+  extensions: string[];
+};
+
+/** One source document of a draft; a parse failure is reported per file. */
+export type SkillDraftSource = {
+  filename: string;
+  chars: number;
+  pages: number;
+  truncated: boolean;
+  error: string | null;
+};
+
+/** A ready-to-review skill folder. Drafting writes nothing (ADR-0035). */
+export type SkillDraftPayload = {
+  name: string;
+  description: string;
+  category: string;
+  skill_md: string;
+  reference_md: string;
+  lint_ok: boolean;
+  lint_errors: string[];
+  sources: SkillDraftSource[];
+  warnings: string[];
+};
+
+/** Agent Skills: one file of a skill folder (the detail view's file rail). */
+export type SkillFileSummary = {
+  /** POSIX path relative to the skill folder, e.g. `modules/phase-two.md`. */
+  path: string;
+  size: number;
+};
+
+/** Agent Skills: the body the agent loads on demand (reference.md or SKILL.md). */
+export type SkillReferencePayload = {
+  name: string;
+  kind: string;
+  content: string;
+  truncated: boolean;
+  /** File the body came from; the tree marks it as selected on open. */
+  path: string;
+  /** Every text file of the skill folder — a skill is a directory, not one document. */
+  files: SkillFileSummary[];
+};
+
+/** Agent Skills: one file body from the skill folder (copy / download / preview). */
+export type SkillFileContentPayload = {
+  path: string;
+  content: string;
+  truncated: boolean;
+};
+
+/** Plugin catalog (ADR-0043 S3): what this deployment can actually run. */
+export type PluginCredentialPayload = {
+  key: string;
+  purpose: string;
+  kind: 'deployment' | 'account';
+  secret: boolean;
+};
+
+export type PluginCardPayload = {
+  id: string;
+  name: string;
+  description: string;
+  kind: 'document_tool' | 'connector';
+  area: string;
+  status: 'installed' | 'available' | 'unavailable';
+  missing_credentials: PluginCredentialPayload[];
+  scopes: string[];
+  reason: string | null;
+};
+
+/**
+ * Read the deployment's plugin catalog.
+ *
+ * The backend decides `installed` from the MCP registry, so the page cannot offer a
+ * connector this deployment has no configuration for — the mock catalog it replaces
+ * showed Gmail installed while every send would have failed.
+ */
+export async function listPlugins(
+  userId?: string | null,
+  orgId?: string | null,
+  signal?: AbortSignal
+): Promise<PluginCardPayload[]> {
+  const res = await fetchWithAuth('/plugins/', { method: 'GET', signal }, userId, orgId);
+  if (!res.ok) throw await apiFailure(res);
+  const json = (await res.json()) as { items?: PluginCardPayload[] };
+  return json.items ?? [];
+}
+
+/** Read the product skill catalog — the same list the agent routes over. */
+export async function listSkills(
+  limit = 50,
+  offset = 0,
+  userId?: string | null,
+  orgId?: string | null,
+  signal?: AbortSignal
+): Promise<SkillCatalogPage> {
+  const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  const res = await fetchWithAuth(`/skills/?${qs}`, { method: 'GET', signal }, userId, orgId);
+  if (!res.ok) throw await apiFailure(res);
+  const json = (await res.json()) as Partial<SkillCatalogPage>;
+  return {
+    /* A server older than the install switch sends no flag: default to installed, the
+       state in which the agent still routes over the skill. */
+    items: (json.items ?? []).map(item => ({
+      ...item,
+      installed: item.installed ?? true,
+      /* Older servers know only the shipped catalog; every card is a product skill. */
+      origin: item.origin ?? 'product',
+    })),
+    count: json.count ?? json.items?.length ?? 0,
+    categories: json.categories ?? [],
+    /* Drafting is a server capability, not a UI assumption: no limits means no upload. */
+    draft_limits: json.draft_limits ?? { max_files: 0, max_file_bytes: 0, extensions: [] },
+  };
+}
+
+/**
+ * Compose a skill draft from the user's own documents (`POST /api/skills/draft`).
+ *
+ * Nothing is written: the endpoint parses, quotes and lints, and the dialog shows the
+ * result. No retries — a 50 MB re-upload is worse than one honest failure.
+ */
+export async function createSkillDraft(
+  files: readonly File[],
+  description: string,
+  name?: string,
+  userId?: string | null,
+  orgId?: string | null,
+  signal?: AbortSignal
+): Promise<SkillDraftPayload> {
+  const body = new FormData();
+  for (const file of files) body.append('files', file);
+  body.append('description', description);
+  if (name?.trim()) body.append('name', name.trim());
+  const res = await fetchWithAuth(
+    '/skills/draft',
+    { method: 'POST', body, signal },
+    userId,
+    orgId,
+    0,
+    { rawBody: true }
+  );
+  if (!res.ok) throw await apiFailure(res);
+  return (await res.json()) as SkillDraftPayload;
+}
+
+/**
+ * Install (default) or remove one skill for this user; the agent's catalog follows.
+ * Idempotent: repeating the same state is not an error.
+ */
+export async function setSkillInstalled(
+  name: string,
+  installed: boolean,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<{ name: string; installed: boolean }> {
+  const res = await fetchWithAuth(
+    `/skills/${encodeURIComponent(name)}/state`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ installed }),
+    },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  return (await res.json()) as { name: string; installed: boolean };
+}
+
+/** Body of "save this draft as my skill" — exactly the two files the user reviewed. */
+export type SkillSavePayload = {
+  name: string;
+  description: string;
+  category: string;
+  skill_md: string;
+  reference_md: string;
+};
+
+/**
+ * Save a reviewed draft as the caller's own skill (`POST /api/skills/`).
+ *
+ * The server re-validates the frontmatter and lint before storing, so a name already
+ * shipped by the product catalog comes back as 409 rather than shadowing it.
+ */
+export async function saveUserSkill(
+  draft: SkillSavePayload,
+  userId?: string | null,
+  orgId?: string | null,
+  signal?: AbortSignal
+): Promise<SkillCardSummary> {
+  const res = await fetchWithAuth(
+    '/skills/',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(draft),
+      signal,
+    },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  return (await res.json()) as SkillCardSummary;
+}
+
+/**
+ * Edit the caller's own skill (`PUT /api/skills/{name}`).
+ *
+ * Only rows the caller authored are writable: a shipped skill lives in a read-only image
+ * and is product-wide, so the server answers 404 there. `reference_md` omitted keeps the
+ * stored reference; an explicit empty string removes it.
+ */
+export async function updateUserSkill(
+  name: string,
+  skillMd: string,
+  referenceMd: string | undefined,
+  userId?: string | null,
+  orgId?: string | null,
+  signal?: AbortSignal
+): Promise<SkillCardSummary> {
+  const body: { skill_md: string; reference_md?: string } = { skill_md: skillMd };
+  if (referenceMd !== undefined) body.reference_md = referenceMd;
+  const res = await fetchWithAuth(
+    `/skills/${encodeURIComponent(name)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  return (await res.json()) as SkillCardSummary;
+}
+
+/** Load one skill's body for the detail view; unknown names are a 404. */ export async function fetchSkillReference(
+  name: string,
+  userId?: string | null,
+  orgId?: string | null,
+  signal?: AbortSignal
+): Promise<SkillReferencePayload> {
+  const res = await fetchWithAuth(
+    `/skills/${encodeURIComponent(name)}`,
+    { method: 'GET', signal },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  const json = (await res.json()) as SkillReferencePayload;
+  return { ...json, files: json.files ?? [] };
+}
+
+/** Read one listed file of a skill folder; anything unlisted is a 404. */
+export async function fetchSkillFile(
+  name: string,
+  filePath: string,
+  userId?: string | null,
+  orgId?: string | null,
+  signal?: AbortSignal
+): Promise<SkillFileContentPayload> {
+  const encoded = filePath
+    .split('/')
+    .filter(Boolean)
+    .map(segment => encodeURIComponent(segment))
+    .join('/');
+  const res = await fetchWithAuth(
+    `/skills/${encodeURIComponent(name)}/files/${encoded}`,
+    { method: 'GET', signal },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  return (await res.json()) as SkillFileContentPayload;
+}
+
 /** P2: create a project folder. */
 export async function createProject(
   title: string,
@@ -1206,9 +1898,11 @@ export async function respondHitlCard(
   userId?: string | null,
   orgId?: string | null,
   stepUpAssertion?: string | null,
-  feedback?: string | null
+  feedback?: string | null,
+  actionIds?: string[] | null
 ): Promise<HitlRespondResponse> {
   const note = feedback?.trim();
+  const multi = (actionIds ?? []).filter(Boolean);
   const res = await fetchWithAuth(
     `/hitl/${encodeURIComponent(cardId)}/respond`,
     {
@@ -1217,6 +1911,7 @@ export async function respondHitlCard(
         action_id: actionId,
         action_token: actionToken,
         idempotency_key: idempotencyKey,
+        ...(multi.length > 0 ? { action_ids: multi } : {}),
         ...(stepUpAssertion ? { step_up_assertion: stepUpAssertion } : {}),
         // Only a human's own words: an empty box must not send "" and pretend a reason.
         ...(note ? { feedback: note } : {}),
@@ -1320,24 +2015,94 @@ export async function requestMemoryClear(
 }
 
 // ────────────────────────────────────────────────────────────────────────────
+// Code execute (ADR 0029 — HITL-bound Python Run)
+// ────────────────────────────────────────────────────────────────────────────
+
+export type CodeExecuteRequest = {
+  thread_id: string;
+  source_text: string;
+  attachment_ids?: string[];
+};
+
+export async function requestCodeExecute(
+  body: CodeExecuteRequest,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<HITLCardView> {
+  const res = await fetchWithAuth(
+    '/code-execute/run',
+    { method: 'POST', body: JSON.stringify(body) },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  return res.json();
+}
+
+export type CodeExecuteRunResult = {
+  task_id: string;
+  job_id: string;
+  outcome: string;
+  exit_code: number | null;
+  stdout: string;
+  stderr: string;
+  document: ContentDocument;
+};
+
+/**
+ * Run the fence right away (ADR 0045): the Run click is the consent, so the server
+ * executes in the same isolated sandbox and returns the answer body — no approval card.
+ */
+export async function executeCode(
+  body: CodeExecuteRequest,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<CodeExecuteRunResult> {
+  const res = await fetchWithAuth(
+    '/code-execute/execute',
+    { method: 'POST', body: JSON.stringify(body) },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  return res.json();
+}
+
+// ────────────────────────────────────────────────────────────────────────────
 // Documents
 // ────────────────────────────────────────────────────────────────────────────
 
-export type DocumentExportFormat = 'pdf' | 'docx';
+export type DocumentExportFormat = 'pdf' | 'docx' | 'xlsx';
 
-/** Download the typed answer as a file; PDF and DOCX share one renderer server-side. */
+/** Extra wire fields for one export request. */
+export type DocumentExportOptions = {
+  /**
+   * `FormatterTaskResult.task_id` of the answer being exported. The server stores it
+   * on the registered attachment, so re-downloading the same answer updates one row
+   * instead of adding another (ADR-0040).
+   */
+  taskId?: string | null;
+};
+
+/** Download the typed answer as a file; PDF, DOCX and XLSX share one renderer server-side. */
 export async function downloadDocument(
   doc: ContentDocument,
   threadId: string,
   format: DocumentExportFormat,
   userId?: string | null,
-  orgId?: string | null
+  orgId?: string | null,
+  options: DocumentExportOptions = {}
 ): Promise<void> {
+  const taskId = (options.taskId ?? '').trim();
   const res = await fetchWithAuth(
     `/documents/export/${format}`,
     {
       method: 'POST',
-      body: JSON.stringify({ thread_id: threadId, document: doc }),
+      body: JSON.stringify({
+        thread_id: threadId,
+        document: doc,
+        ...(taskId ? { task_id: taskId } : {}),
+      }),
     },
     userId,
     orgId
@@ -1346,9 +2111,12 @@ export async function downloadDocument(
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const match = res.headers.get('Content-Disposition')?.match(/filename="(.+?)"/);
   a.href = url;
-  a.download = match?.[1] ?? `palatium-answer.${format}`;
+  // RFC 5987 (`filename*=`) wins: the ASCII branch degrades a Russian title to the default.
+  a.download = downloadFilename(
+    res.headers.get('Content-Disposition'),
+    `palatium-answer.${format}`
+  );
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1359,16 +2127,28 @@ export async function downloadDocumentPdf(
   doc: ContentDocument,
   threadId: string,
   userId?: string | null,
-  orgId?: string | null
+  orgId?: string | null,
+  options: DocumentExportOptions = {}
 ): Promise<void> {
-  return downloadDocument(doc, threadId, 'pdf', userId, orgId);
+  return downloadDocument(doc, threadId, 'pdf', userId, orgId, options);
 }
 
 export async function downloadDocumentDocx(
   doc: ContentDocument,
   threadId: string,
   userId?: string | null,
-  orgId?: string | null
+  orgId?: string | null,
+  options: DocumentExportOptions = {}
 ): Promise<void> {
-  return downloadDocument(doc, threadId, 'docx', userId, orgId);
+  return downloadDocument(doc, threadId, 'docx', userId, orgId, options);
+}
+
+export async function downloadDocumentXlsx(
+  doc: ContentDocument,
+  threadId: string,
+  userId?: string | null,
+  orgId?: string | null,
+  options: DocumentExportOptions = {}
+): Promise<void> {
+  return downloadDocument(doc, threadId, 'xlsx', userId, orgId, options);
 }

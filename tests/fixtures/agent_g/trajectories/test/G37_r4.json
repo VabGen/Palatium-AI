@@ -1,0 +1,34 @@
+{
+  "_synthetic": true,
+  "source": "agent_g_live",
+  "suite": "test",
+  "case_id": "G37",
+  "run_index": 4,
+  "harness_error": null,
+  "turns": [
+    {
+      "role": "user",
+      "text": "Сколько будет 23% от 1800?",
+      "locale": "",
+      "task_kind": "",
+      "answer_source": "",
+      "requires_review": false,
+      "fence_chars": 0
+    },
+    {
+      "role": "assistant",
+      "text": "414.\n1800 * 0.23",
+      "locale": "ru-RU",
+      "task_kind": "knowledge_request",
+      "answer_source": "thread_attachments",
+      "requires_review": true,
+      "fence_chars": 929
+    }
+  ],
+  "answer_excerpt": "414. 1800 * 0.23",
+  "success": true,
+  "red_class": null,
+  "reasons": [
+    "agent_g_goal_ok"
+  ]
+}

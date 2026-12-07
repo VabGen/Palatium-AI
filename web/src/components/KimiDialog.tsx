@@ -10,9 +10,15 @@ export type KimiDialogProps = {
   /** Extra copy under the title (kept as plain text — dialogs never take HTML). */
   closeLabel: string;
   onClose: () => void;
+  /**
+   * Buttons in the title row, before the close X. The title row is the one place a dialog
+   * can carry an action about the whole object (Kimi: «Попробовать», edit, download) as
+   * opposed to an action about the selected file, which belongs in the pane toolbar.
+   */
+  actions?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
 };
 
 const FOCUSABLE =
@@ -39,6 +45,7 @@ export function KimiDialog({
   description,
   closeLabel,
   onClose,
+  actions,
   children,
   footer,
   size = 'sm',
@@ -132,6 +139,7 @@ export function KimiDialog({
           <h2 id={titleId} className="kimi-modal__title">
             {title}
           </h2>
+          {actions ? <div className="kimi-modal__actions">{actions}</div> : null}
           <button
             type="button"
             className="kimi-modal__close icon-hover"

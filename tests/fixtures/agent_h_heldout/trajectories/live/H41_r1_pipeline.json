@@ -1,0 +1,43 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "suite": "heldout",
+  "arm": "pipeline",
+  "case_id": "H41",
+  "run_index": 1,
+  "attachment_chars": 319,
+  "parse_gaps": [],
+  "preferred_name_after": "Никита",
+  "turns": [
+    {
+      "role": "user",
+      "text": "кто арендодатель и арендатор по договору аренды",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл.\nИскал поля: —. Просмотрено фрагментов: all_read.\nПунктов с дословным подтверждением: 0 из 2.",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл. Искал поля: —. Просмотрено фрагментов: all_read. Пунктов с дословным подтверждением: 0 из 2.",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "missing_required_field:ООО «Липа»,ООО «Кедр»",
+    "citation_markers_missing",
+    "topic_drift"
+  ],
+  "harness_error": null,
+  "token_total": 11382,
+  "llm_calls": 2,
+  "tokens_by_turn": [
+    {
+      "turn": 1,
+      "token_total": 11382,
+      "llm_calls": 2
+    }
+  ]
+}

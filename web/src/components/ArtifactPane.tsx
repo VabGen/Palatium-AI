@@ -1,62 +1,38 @@
 /**
- * Side pane for a server-authoritative ContentDocument (ADR 0006).
- * Chat steers; the pane holds the editable-looking result surface (Claude/Gemini).
+ * Side pane for the object an answer points at (ADR 0006 §2).
+ *
+ * In Kimi Work the right panel is the *created object* — a widget, dashboard or
+ * rendered file — and the card under the turn is only its pointer. So this pane
+ * paints the object blocks alone: the prose, citations and export/copy actions of
+ * the answer stay in the transcript where the answer actually is. Repeating them
+ * here was the «same answer twice» defect (docs/slo.md, 2026-12-07).
  */
 import { useEffect, useRef } from 'react';
-import { KimiActionIcon } from '../icons/kimiActionIcons';
-import { IconDownload, IconFileText, IconLoader, IconX } from '../icons/kimiStroke';
+import { IconX } from '../icons/kimiStroke';
 import { t } from '../i18n';
-import type { ContentDocument, DocumentRevision } from '../types/contentDocument';
+import type { ContentDocument } from '../types/contentDocument';
 import { BlockRenderer } from './BlockRenderer';
-import { CitationSources } from './CitationSources';
-import { displaySourceRefs } from '../lib/attachments';
 
 export type ArtifactPaneProps = {
   document: ContentDocument;
-  /** Kept for caller parity with the turn payload; product pane never paints W7b wash. */
-  revision?: DocumentRevision | null;
   messageId: string;
-  userId: string;
-  orgId: string;
-  busy: boolean;
-  feedbackLike?: boolean;
-  feedbackDislike?: boolean;
-  feedbackSending?: boolean;
-  regenerating?: boolean;
   onClose: () => void;
-  onLike: () => void;
-  onDislike: () => void;
-  onCopy: () => void;
-  onShare?: () => void;
-  onExportPdf: () => void;
-  onExportDocx: () => void;
-  onRegenerate: () => void;
 };
 
-export function ArtifactPane({
-  document,
-  revision: _revision,
-  messageId,
-  userId,
-  orgId,
-  busy,
-  feedbackLike,
-  feedbackDislike,
-  feedbackSending,
-  regenerating,
-  onClose,
-  onLike,
-  onDislike,
-  onCopy,
-  onShare,
-  onExportPdf,
-  onExportDocx,
-  onRegenerate,
-}: ArtifactPaneProps) {
+export function ArtifactPane({ document, messageId, onClose }: ArtifactPaneProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const citationAnchors = document.meta.citations ?? [];
-  const sourceChips = displaySourceRefs(document.meta.source_refs);
   const title = document.title?.trim() || t('artifact.untitled');
+  /*
+   * Only reachable for widget-bearing documents (isArtifactWorthy), so the pane
+   * paints the object blocks and leaves everything around them in the transcript.
+   */
+  const objectBlocks = document.blocks.filter(block => block.type === 'widget');
+  const objectDocument: ContentDocument =
+    objectBlocks.length > 0
+      ? // The pane header already names the object — a second `<header>` in the body
+        // would be the same duplication one level down.
+        { ...document, title: null, blocks: objectBlocks }
+      : document;
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -87,100 +63,9 @@ export function ArtifactPane({
       </header>
 
       <div className="artifact-pane-body">
-        {/* Product surface: final answer only — revision wash is chat/dev chrome. */}
-        <BlockRenderer document={document} revision={null} />
-        {citationAnchors.length > 0 ? (
-          <CitationSources citations={citationAnchors} userId={userId} orgId={orgId} />
-        ) : sourceChips.length > 0 ? (
-          <ul className="source-ref-chips" aria-label={t('attach.sources')}>
-            {sourceChips.map((ref, index) => (
-              <li key={ref} id={`artifact-source-ref-${index + 1}`} className="source-ref-chip">
-                <span className="source-ref-index" aria-hidden>
-                  {index + 1}
-                </span>
-                {ref}
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {/* Product surface: the object only — the answer stays in the chat. */}
+        <BlockRenderer document={objectDocument} revision={null} widgetSurface="pane" />
       </div>
-
-      <footer className="artifact-pane-footer msg-actions msg-actions--product">
-        <button
-          type="button"
-          className={`icon-btn icon-btn--sm${feedbackLike ? ' is-active' : ''}`}
-          onClick={onLike}
-          disabled={feedbackSending || busy}
-          aria-pressed={!!feedbackLike}
-          aria-label={t('action.like')}
-        >
-          <KimiActionIcon name="like" size={16} />
-        </button>
-        <button
-          type="button"
-          className={`icon-btn icon-btn--sm${feedbackDislike ? ' is-active' : ''}`}
-          onClick={onDislike}
-          disabled={feedbackSending || busy}
-          aria-pressed={!!feedbackDislike}
-          aria-label={t('action.dislike')}
-        >
-          <KimiActionIcon name="dislike" size={16} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn icon-btn--sm"
-          onClick={onCopy}
-          disabled={busy}
-          aria-label={t('action.copy')}
-        >
-          <KimiActionIcon name="copy" size={16} />
-        </button>
-        {onShare ? (
-          <button
-            type="button"
-            className="icon-btn icon-btn--sm"
-            onClick={onShare}
-            disabled={busy}
-            aria-label={t('action.share')}
-            title={t('action.share')}
-          >
-            <KimiActionIcon name="share" size={16} />
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="icon-btn icon-btn--sm"
-          onClick={onExportPdf}
-          disabled={busy}
-          aria-label={t('action.exportPdf')}
-        >
-          <IconDownload size={16} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn icon-btn--sm"
-          onClick={onExportDocx}
-          disabled={busy}
-          aria-label={t('action.exportDocx')}
-          title={t('action.exportDocx')}
-        >
-          <IconFileText size={16} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn icon-btn--sm"
-          onClick={onRegenerate}
-          disabled={busy || regenerating}
-          aria-label={t('action.regenerate')}
-          title={t('action.regenerate')}
-        >
-          {regenerating ? (
-            <IconLoader className="spin" size={16} />
-          ) : (
-            <KimiActionIcon name="refresh" size={16} />
-          )}
-        </button>
-      </footer>
     </aside>
   );
 }

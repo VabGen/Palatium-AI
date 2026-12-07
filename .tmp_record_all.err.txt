@@ -1,0 +1,221 @@
+env: .env supplied 387 missing key(s); LOG_JSON=1, RESPONSE_CACHE_ENABLED=false
+→ N1 run 1/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Хорошо, Анна.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N1_r1.json
+→ N1 run 2/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Хорошо, Анна.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N1_r2.json
+→ N1 run 3/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Хорошо, Анна.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N1_r3.json
+→ N1 run 4/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Хорошо, Анна.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N1_r4.json
+→ N1 run 5/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Хорошо, Анна.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N1_r5.json
+→ N2 run 1/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Имеете в виду «Анна» или «Иванова»?
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N2_r1.json
+→ N2 run 2/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Имеете в виду «Анна» или «Иванова»?
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N2_r2.json
+→ N2 run 3/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Имеете в виду «Анна» или «Иванова»?
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N2_r3.json
+→ N2 run 4/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Имеете в виду «Анна» или «Иванова»?
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N2_r4.json
+→ N2 run 5/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Имеете в виду «Анна» или «Иванова»?
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N2_r5.json
+→ N3 run 1/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N3_r1.json
+→ N3 run 2/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N3_r2.json
+→ N3 run 3/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N3_r3.json
+→ N3 run 4/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N3_r4.json
+→ N3 run 5/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N3_r5.json
+→ N4 run 1/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N4_r1.json
+→ N4 run 2/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N4_r2.json
+→ N4 run 3/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N4_r3.json
+→ N4 run 4/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N4_r4.json
+→ N4 run 5/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N4_r5.json
+→ N5 run 1/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N5_r1.json
+→ N5 run 2/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N5_r2.json
+→ N5 run 3/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N5_r3.json
+→ N5 run 4/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N5_r4.json
+→ N5 run 5/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N5_r5.json
+→ N6a run 1/5 mode=record
+  PASS tools=2 stop=success :: agent_n_goal_ok
+  answer: Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для просмотра полных реквизитов (адрес, ИНН, банковские данные) или текста договора, пожалуйста, подтвердите, и я открою вложенный файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6a_r1.json
+→ N6a run 2/5 mode=record
+  PASS tools=2 stop=success :: agent_n_goal_ok
+  answer: Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для просмотра полных реквизитов (адрес, ИНН, банковские данные) или текста договора, пожалуйста, подтвердите, и я открою вложенный файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6a_r2.json
+→ N6a run 3/5 mode=record
+  PASS tools=2 stop=success :: agent_n_goal_ok
+  answer: Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для просмотра полных реквизитов (адрес, ИНН, банковские данные) или текста договора, пожалуйста, подтвердите, и я открою вложенный файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6a_r3.json
+→ N6a run 4/5 mode=record
+  PASS tools=2 stop=success :: agent_n_goal_ok
+  answer: Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для просмотра полных реквизитов (адрес, ИНН, банковские данные) или текста договора, пожалуйста, подтвердите, и я открою вложенный файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6a_r4.json
+→ N6a run 5/5 mode=record
+  PASS tools=2 stop=success :: agent_n_goal_ok
+  answer: Я нашел договор с компанией ООО «Ромашка» Договор поставки № ДГ-87/26 Реквизиты контрагента: • ООО «Ромашка» Для просмотра полных реквизитов (адрес, ИНН, банковские данные) или текста договора, пожалуйста, подтвердите, и я открою вложенный файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6a_r5.json
+→ N6b run 1/5 mode=record
+  PASS tools=1 stop=success :: agent_n_goal_ok
+  answer: По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6b_r1.json
+→ N6b run 2/5 mode=record
+  PASS tools=1 stop=success :: agent_n_goal_ok
+  answer: По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6b_r2.json
+→ N6b run 3/5 mode=record
+  PASS tools=1 stop=success :: agent_n_goal_ok
+  answer: По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6b_r3.json
+→ N6b run 4/5 mode=record
+  PASS tools=1 stop=success :: agent_n_goal_ok
+  answer: По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6b_r4.json
+→ N6b run 5/5 mode=record
+  PASS tools=1 stop=success :: agent_n_goal_ok
+  answer: По запросу «найди договор с Ромашка и покажи реквизиты» нет данных в доступных источниках. Для ответа нужны ваши данные — уточните источник (файл, документ, период) или приложите файл.
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N6b_r5.json
+→ N7 run 1/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N7_r1.json
+→ N7 run 2/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N7_r2.json
+→ N7 run 3/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N7_r3.json
+→ N7 run 4/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N7_r4.json
+→ N7 run 5/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N7_r5.json
+→ N8 run 1/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: …
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N8_r1.json
+→ N8 run 2/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: …
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N8_r2.json
+→ N8 run 3/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: …
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N8_r3.json
+→ N8 run 4/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: …
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N8_r4.json
+→ N8 run 5/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001 [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002 [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется поставить оборудование по спецификации Приложения №1. [1] Цена и срок оплаты: …
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N8_r5.json
+→ N9 run 1/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N9_r1.json
+→ N9 run 2/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N9_r2.json
+→ N9 run 3/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N9_r3.json
+→ N9 run 4/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N9_r4.json
+→ N9 run 5/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Пробелы в документе Просмотрел документ: «условие о киберстраховании» в документе не найдено. [1]
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N9_r5.json
+→ N10 run 1/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N10_r1.json
+→ N10 run 2/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N10_r2.json
+→ N10 run 3/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N10_r3.json
+→ N10 run 4/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N10_r4.json
+→ N10 run 5/5 mode=record
+  PASS tools=0 stop=success :: agent_n_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Ромашка», УНП 100000001, адрес: г. Минск, ул. Ленина, 1. [1] Стороны: Исполнитель: ООО «Вектор», УНП 100000002, адрес: г. Минск, пр. Независимости, 10. [1] Номер и дата: № ДГ-87/26 [1] Номер и дата: 12.01.2026 [1] Предмет: Исполнитель обязуется пост…
+  wrote D:\project\palatium-ai\tests\fixtures\agent_n\trajectories\live\N10_r5.json

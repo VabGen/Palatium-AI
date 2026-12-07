@@ -10,6 +10,30 @@ export type PluginLogoProps = {
 const tile: CSSProperties = { width: 20, height: 20, flexShrink: 0 };
 
 /**
+ * Readable initial on an arbitrary brand tile: pastel/bright accents (Figma
+ * teal, Supabase green) need dark ink, deep accents need white. Brand fills are
+ * fixed data, so the label pick cannot ride a theme token.
+ */
+function letterOn(fill: string): string {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(fill)?.[1];
+  if (!hex) return 'var(--kimi-white)';
+  const full = hex.length === 3 ? [...hex].map(c => c + c).join('') : hex;
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16));
+  /* WCAG relative luminance, then compare the two candidate labels by their
+     actual contrast ratio. A plain brightness threshold mislabels mid-tone
+     accents (teal #00c4cc reads "dark" yet only reaches 2.1:1 with white). */
+  const lin = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const ink = 0.2126 * lin(18) + 0.7152 * lin(18) + 0.0722 * lin(18); // #121212
+  const onWhite = 1.05 / (lum + 0.05);
+  const onInk = (lum + 0.05) / (ink + 0.05);
+  return onInk >= onWhite ? 'var(--kimi-ink)' : 'var(--kimi-white)';
+}
+
+/**
  * Solid brand tile with a white glyph — how kimi.ai renders file/tool plugins
  * (Word/Excel/PDF …) at 28px inside the 46px card icon.
  */
@@ -237,7 +261,13 @@ export function PluginLogo({ id, name, accent, size = 20 }: PluginLogoProps) {
       return (
         <span
           className="plugin-logo__letter"
-          style={{ ...tile, width: size, height: size, background: accent }}
+          style={{
+            ...tile,
+            width: size,
+            height: size,
+            background: accent,
+            color: letterOn(accent),
+          }}
           aria-hidden
         >
           {name.slice(0, 1).toUpperCase()}

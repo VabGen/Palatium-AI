@@ -29,9 +29,10 @@ from palatium_ai.domain.attachments.errors import (
     AttachmentThreadRequiredError,
 )
 from palatium_ai.domain.policies.composer_mode import ComposerModePolicy
-from palatium_ai.domain.policies.turn_input import EmptyTurnInputError
+from palatium_ai.domain.policies.turn_input import EmptyTurnInputError, LongAskNeedsAttachmentError
 from palatium_ai.domain.policies.types import ComposerMode
 from palatium_ai.domain.sessions.errors import SessionOwnershipError
+from palatium_ai.domain.skills.attached import MAX_ATTACHED_SKILLS, SkillName
 from palatium_ai.presentation.api.refusal_reasons import (
     ATTACHMENT_NOT_FOUND,
     ATTACHMENT_NOT_USABLE,
@@ -71,6 +72,14 @@ class ClassifyIntentRequest(BaseModel):
         default=True,
         description="When false, durable memory recall and extract are disabled for this turn.",
     )
+    #: Composer skill pins (stage 4): skills the user attached to THIS ask. They are not
+    #: installed/opt-out state — the pin dies with the turn. Validated here so a traversal
+    #: attempt is a 422 before any turn work starts.
+    attached_skills: tuple[SkillName, ...] = Field(
+        default_factory=tuple,
+        max_length=MAX_ATTACHED_SKILLS,
+        description="Skill ids pinned to this turn (max 3, from the user's catalog).",
+    )
 
 
 def _refuse(exc: Exception, *, http_status: int, code: str) -> HTTPException:
@@ -109,6 +118,10 @@ def _map_runtime_error(exc: Exception) -> HTTPException:
         # (``empty_turn_text``), never a sentence — the client owns the localized copy
         # (``error.emptyMessage``), the same rule F25 set for every server string.
         return _refuse(exc, http_status=status.HTTP_422_UNPROCESSABLE_CONTENT, code=str(exc))
+    if isinstance(exc, LongAskNeedsAttachmentError):
+        # A document-sized ask without a file: the token tells the client to offer
+        # "приложите файлом"; the text itself is not echoed (F25/F29).
+        return _refuse(exc, http_status=status.HTTP_422_UNPROCESSABLE_CONTENT, code=str(exc))
     if isinstance(exc, AttachmentError):
         return _refuse(exc, http_status=status.HTTP_400_BAD_REQUEST, code=ATTACHMENT_REFUSED)
     raise exc
@@ -129,12 +142,14 @@ async def classify_intent(body: ClassifyIntentRequest, request: Request) -> Inte
             attachment_ids=list(body.attachment_ids),
             composer_mode=ComposerModePolicy.coerce(body.composer_mode),
             use_memory=body.use_memory,
+            attached_skills=body.attached_skills,
         )
     except (
         KillSwitchEngagedError,
         CostBudgetExceededError,
         SessionOwnershipError,
         EmptyTurnInputError,
+        LongAskNeedsAttachmentError,
         AttachmentError,
     ) as exc:
         raise _map_runtime_error(exc) from exc
@@ -155,12 +170,14 @@ async def process_intent(body: ClassifyIntentRequest, request: Request) -> Forma
             attachment_ids=list(body.attachment_ids),
             composer_mode=ComposerModePolicy.coerce(body.composer_mode),
             use_memory=body.use_memory,
+            attached_skills=body.attached_skills,
         )
     except (
         KillSwitchEngagedError,
         CostBudgetExceededError,
         SessionOwnershipError,
         EmptyTurnInputError,
+        LongAskNeedsAttachmentError,
         AttachmentError,
     ) as exc:
         raise _map_runtime_error(exc) from exc
@@ -223,6 +240,7 @@ async def _iter_intent_sse(
         CostBudgetExceededError,
         SessionOwnershipError,
         EmptyTurnInputError,
+        LongAskNeedsAttachmentError,
         AttachmentError,
     ) as exc:
         mapped = _map_runtime_error(exc)
@@ -257,6 +275,7 @@ async def process_intent_stream(body: ClassifyIntentRequest, request: Request) -
         attachment_ids=list(body.attachment_ids),
         composer_mode=ComposerModePolicy.coerce(body.composer_mode),
         use_memory=body.use_memory,
+        attached_skills=body.attached_skills,
     )
     return StreamingResponse(
         _iter_intent_sse(stream, request),

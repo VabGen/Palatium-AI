@@ -59,6 +59,23 @@
         "critic": 1,
         "writer": 1
       }
+    },
+    "general_request": {
+      "evidence": "derived",
+      "source": "P7 step 3 (2026-12-07): a self-contained ask keeps the reason_only shape — intent 1 + worker 1 (writer: worker) + critic 0-1 + writer 0-1 — and drops only the retrieval hop, which never was a model call in knowledge_request either; the measured analogue is the capability judge turn (4 calls: label + researcher + judge + writer)",
+      "components": {
+        "intent": 1,
+        "continuation": 0,
+        "worker": 1,
+        "critic": 1,
+        "writer": 1
+      },
+      "decision": {
+        "date": "2026-12-07",
+        "decision": "accepted_base_row_same_as_knowledge_request",
+        "reason": "A general ask needs no source, so max_llm_calls=4 covers the whole healthy route (label + worker + optional judge + writer). The revision pair (worker + critic) would need 6; under enforce such a revision ends on the row's terminal honest_exit writer, which reports the measurement and the missing items instead of inventing an answer (I13) — the same accepted shape as knowledge_request, and the healthy path in the P7 evals never reaches it.",
+        "owner": "platform/backend (2026-12-07 P7 step 3)"
+      }
     }
   }
 }

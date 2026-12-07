@@ -8,6 +8,7 @@ import json
 import math
 
 from dataclasses import dataclass
+from typing import cast
 
 from palatium_ai.application.agents.formatter.cleanup import mechanical_cleanup
 from palatium_ai.application.agents.formatter.config import (
@@ -27,7 +28,7 @@ from palatium_ai.application.agents.formatter.icon_sanitizer import (
 from palatium_ai.application.services.turn_context import TurnContext
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
-from palatium_ai.domain.agents.evidence import WorkerResult
+from palatium_ai.domain.agents.evidence import MissingScope, WorkerResult
 from palatium_ai.domain.agents.formatter import FormatterInput, expected_action_kinds
 from palatium_ai.domain.content import ContentDocument
 from palatium_ai.domain.content.markdown_blocks import plain_paragraph_count
@@ -172,7 +173,7 @@ def _strip_social_reply_title(document: ContentDocument, task_input: FormatterIn
     """
     if not document.title:
         return document
-    kind = (task_input.context_packet.task_kind or "").strip()
+    kind = task_input.context_packet.task_kind.strip()
     if resolve_style_hint(task_input) != "social_reply" and kind != "social_conversation":
         return document
     logger.info(
@@ -331,6 +332,7 @@ def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) 
     aligned = TrustNotices.apply(
         aligned,
         unverified=trust.unverified,
+        provenance=trust.provenance,
         assumed=trust.assumed,
         basis=trust.basis,
         basis_unknown=trust.basis_unknown,
@@ -950,6 +952,18 @@ def _decode_str_tuple(raw: str | None) -> tuple[str, ...]:
     return tuple(str(item) for item in parsed)
 
 
+def _decode_missing_scope(raw: str | None) -> MissingScope:
+    """Closed vocabulary from the wire; anything else falls back to answer coverage.
+
+    The default is the conservative one: a scope we could not parse must not license
+    «в документе не указано», because that sentence claims a document-wide absence.
+    """
+    value = (raw or "").strip()
+    if value in ("coverage", "document", "partial_read"):
+        return cast("MissingScope", value)
+    return "coverage"
+
+
 def decode_formatter_input(input_context: dict[str, str]) -> FormatterInput:
     """Восстанавливает FormatterInput из AgentInput.context."""
     from palatium_ai.domain.agents.context_packet import ContextPacket
@@ -994,6 +1008,7 @@ def decode_formatter_input(input_context: dict[str, str]) -> FormatterInput:
         worker_summary=input_context.get("worker_summary") or "",
         worker_result=worker_result,
         worker_missing=_decode_str_tuple(input_context.get("worker_missing_json")),
+        worker_missing_scope=_decode_missing_scope(input_context.get("worker_missing_scope")),
         critic_summary=input_context.get("critic_summary") or "",
         requires_review=input_context.get("requires_review", "false").lower() == "true",
         requires_user_choice=input_context.get("requires_user_choice", "false").lower() == "true",

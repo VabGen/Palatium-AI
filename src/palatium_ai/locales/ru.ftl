@@ -24,15 +24,13 @@ attachment_text_unavailable = Не удалось извлечь текст из
 
 grounding_required_no_evidence = После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл.
 
-grounding_fields_searched = Искал поля: { $fields }. Просмотрено фрагментов: { $chunks }.
+grounding_required_field_absent_document = Документ прочитан полностью: искомые поля в нём не указаны — { $fields }. Подтверждения в документе нет.
+
+grounding_required_field_absent_partial = Просмотрена не вся часть документа: искомые поля в ней не найдены — { $fields }. Об отсутствии в документе не утверждаю — уточните поле или приложите другой файл.
 
 coverage_read_pages = Прочитано: { $read } из { $total } страниц.
 
-coverage_read_units = Прочитано: { $read } из { $total } фрагментов.
-
-coverage_size_unknown = Прочитано: { $read } — объём источника не определён.
-
-coverage_evidence = Пунктов с дословным подтверждением: { $with_evidence } из { $total }.
+coverage_partial_document = Просмотрена часть документа.
 
 citation_source_unnamed = файл №{ $number }
 
@@ -81,6 +79,14 @@ grounded_partial_title = Ответ неполный: проверено час�
 grounded_summary_body = Подтверждённых пунктов: { $findings }.
 
 grounded_missing_line = Чего не хватило: { $items }
+
+grounded_absent_title = Поле в документе не указано
+
+grounded_absent_line = В документе не указано: { $items }
+
+grounded_partial_absence_title = В просмотренной части не найдено
+
+grounded_partial_absence_line = В просмотренной части документа не найдено: { $items }
 
 provenance_unverified = Ответ без подтверждения во внешних источниках.
 

@@ -20,6 +20,8 @@ from .errors import (
     AttachmentModeMismatchError,
     AttachmentNotFoundError,
     AttachmentNotUsableError,
+    AttachmentPreviewFailedError,
+    AttachmentPreviewUnsupportedError,
     AttachmentRestoreNotAllowedError,
     AttachmentThreadRequiredError,
     AttachmentTooLargeError,
@@ -55,6 +57,7 @@ from .policies import (
     IntakeDecision,
     ReclaimReason,
 )
+from .preview import PreviewDocument, PreviewKind, PreviewNote, PreviewProjectionError
 from .read import (
     DEFAULT_READ_MAX_CHARS,
     AttachmentReadRequest,
@@ -99,6 +102,8 @@ __all__ = [
     "AttachmentNotFoundError",
     "AttachmentNotUsableError",
     "AttachmentOcrEngine",
+    "AttachmentPreviewFailedError",
+    "AttachmentPreviewUnsupportedError",
     "AttachmentProjectRef",
     "AttachmentReadRequest",
     "AttachmentReadResult",
@@ -119,6 +124,10 @@ __all__ = [
     "OcrEngine",
     "ParseRouteDecision",
     "ParseStrategy",
+    "PreviewDocument",
+    "PreviewKind",
+    "PreviewNote",
+    "PreviewProjectionError",
     "ReclaimReason",
     "TextFromChatDecision",
     "TextFromChatRoute",

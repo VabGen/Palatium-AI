@@ -120,6 +120,44 @@ class TransformationBudgetOverlay(BaseModel):
     latency_budget_ms: int = Field(gt=0)
 
 
+class ToolSelectionBudget(BaseModel):
+    """ADR 0033: what ONE intent's bounded tool-selection loop may spend.
+
+    Every number here is a *ceiling on the loop*, not a target: the loop stops on the
+    goal or on the first exhausted dial, and the stop reason is what the turn trace
+    quotes. ``max_llm_calls`` is the selection steps only — the answer synthesis stays
+    inside the intent row, so a loop turn costs at most ``row.max_llm_calls +
+    loop.max_llm_calls`` and the guard sees that raise explicitly (``turn.budget.raised``).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    #: Tool calls the loop may make (the answer's own read is not counted twice: the
+    #: pipeline path would have spent one of the row's hops either way).
+    max_tool_hops: int = Field(ge=1, le=8)
+    #: Selection steps. At least 2: one step to choose, one to confirm the goal is met.
+    max_llm_calls: int = Field(ge=2, le=8)
+    #: Total tokens the selection steps may consume before the loop stops.
+    max_tokens: int = Field(ge=1_000, le=200_000)
+    #: Chars of one tool observation the next step sees (prompt budget, not a truncation
+    #: of the evidence: synthesis still reads the whole body).
+    max_observation_chars: int = Field(ge=200, le=8_000)
+    #: Completion ceiling for ONE selection step: the wire contract is one short JSON line,
+    #: so a step that asks for thousands of tokens is a defect, not a budget.
+    max_step_completion_tokens: int = Field(default=600, ge=128, le=4_096)
+    #: Extra wall clock the loop may spend before the guard refuses the next call.
+    max_extra_latency_ms: int = Field(ge=0, le=60_000)
+
+
+class ToolSelectionPolicy(BaseModel):
+    """The opt-in loop's per-intent budgets (absent key = the loop never runs)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    version: int = Field(ge=1)
+    intents: dict[TaskKind, ToolSelectionBudget] = Field(default_factory=dict)
+
+
 class TurnBudgets(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -221,6 +259,9 @@ class PolicyTable(BaseModel):
     #: D9-2: the retry's calibration. ``None`` closes the gate as ``missing`` — the
     #: documented state until D10 measures the p95s, not a silently working feature.
     intent_retry: IntentRetryConfig | None = None
+    #: ADR 0033: bounded model-driven tool selection budgets. Absent key = the loop has
+    #: no allowance at all, so the feature flag alone cannot start an unbounded loop.
+    tool_selection: ToolSelectionPolicy | None = None
     invariants: tuple[str, ...]
 
 
@@ -267,6 +308,7 @@ def validate_policy(table: PolicyTable) -> None:
 
     problems.extend(_completion_budget_problems(table.completion_budget))
     problems.extend(_idempotent_answer_problems(table))
+    problems.extend(_tool_selection_problems(table))
 
     if table.budgets.enforcement == "shadow" and table.budgets.shadow_deadline is None:
         problems.append(
@@ -296,6 +338,37 @@ def _idempotent_answer_problems(table: PolicyTable) -> list[str]:
             "exempt from the repeat fuse (the fuse would stop reporting a real repeat, X3)"
         ]
     return []
+
+
+def _tool_selection_problems(table: PolicyTable) -> list[str]:
+    """ADR 0033: the loop's ceiling may never exceed the row it runs inside.
+
+    The bounded loop is an *alternative planner*, not a second graph: a budget that
+    outran the intent row's own hop ceiling (``max_tool_hops``) would let the loop do
+    more tool work than the table ever admits for that intent. Only a row that plans
+    retrieval can host the loop — anything else (deterministic, tool-execution) has no
+    candidate-selection step to hand to a model.
+    """
+    policy = table.tool_selection
+    if policy is None:
+        return []
+    problems: list[str] = []
+    for kind, budget in policy.intents.items():
+        row = table.intents.get(kind)
+        if row is None:
+            problems.append(f"tool_selection: {kind} has no policy row (every loop intent needs one)")
+            continue
+        if row.strategy != "retrieve_then_reason":
+            problems.append(
+                f"tool_selection: {kind} — the bounded loop replaces retrieval planning, "
+                f"strategy must be retrieve_then_reason, got {row.strategy}"
+            )
+        if budget.max_tool_hops > row.max_tool_hops:
+            problems.append(
+                f"tool_selection: {kind} — max_tool_hops={budget.max_tool_hops} exceeds the row's "
+                f"{row.max_tool_hops} (the loop may not outplan the table)"
+            )
+    return problems
 
 
 def _completion_budget_problems(budget: CompletionBudgetPolicy) -> list[str]:
@@ -478,6 +551,33 @@ def writer_tier_from_policy_enabled() -> bool:
     return shipped_policy().writer_tier_from_policy
 
 
+def tool_selection_budget(task_kind: TaskKind) -> ToolSelectionBudget | None:
+    """ADR 0033 loop allowance for one intent, or ``None`` when the table grants none."""
+    policy = shipped_policy().tool_selection
+    if policy is None:
+        return None
+    return policy.intents.get(task_kind)
+
+
+def turn_policy_with_tool_loop(task_kind: TaskKind) -> TurnPolicy | None:
+    """The row plus the loop's own allowance — what ``raise_current_turn_budget`` binds.
+
+    ``None`` when the table grants no loop budget. The raised numbers are the row's plus
+    the loop's, so an operator reading ``turn.budget.raised`` sees the whole allowance of
+    a loop turn in one place instead of two tables that must be added by hand.
+    """
+    budget = tool_selection_budget(task_kind)
+    if budget is None:
+        return None
+    row = turn_policy(task_kind)
+    return row.model_copy(
+        update={
+            "max_llm_calls": row.max_llm_calls + budget.max_llm_calls,
+            "latency_budget_ms": row.latency_budget_ms + budget.max_extra_latency_ms,
+        }
+    )
+
+
 def grounding_floor(task_kind: TaskKind, *, resolved_attachment: bool) -> GroundingMode:
     """Lowest grounding the table allows for this turn (I2 overlay applied).
 
@@ -524,6 +624,8 @@ __all__ = [
     "IntentRetryConfig",
     "PolicyTable",
     "PolicyViolationError",
+    "ToolSelectionBudget",
+    "ToolSelectionPolicy",
     "TransformationBudgetOverlay",
     "TurnBudgets",
     "TurnPolicy",
@@ -536,8 +638,10 @@ __all__ = [
     "resolver_config",
     "shipped_policy",
     "shipped_policy_version",
+    "tool_selection_budget",
     "turn_policy",
     "turn_policy_for_transformation",
+    "turn_policy_with_tool_loop",
     "validate_policy",
     "writer_tier_from_policy_enabled",
 ]

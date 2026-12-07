@@ -91,6 +91,28 @@ def test_get_reference_loads_reference_md(procedural_root: Path) -> None:
     assert "Detail line" in doc.content
 
 
+def test_the_body_comes_before_the_reference_and_is_what_truncation_keeps(tmp_path: Path) -> None:
+    # The rules live in SKILL.md and the worked detail in reference.md. Serving the
+    # reference *instead of* the body made every rule unreachable: the in-turn hydration
+    # keeps only the first few thousand characters of this one value.
+    _write_skill(
+        tmp_path,
+        "rules-first",
+        body="# Rules\n\nNever invent a date.\n",
+        reference="# Detail\n\n" + ("example. " * 400) + "\nTAIL-MARKER\n",
+    )
+    catalog = FilesystemSkillCatalog((str(tmp_path),), base_dir=tmp_path, reference_max_chars=500)
+    doc = catalog.get_reference("rules-first")
+    assert doc is not None
+    assert doc.kind == "reference"
+    assert doc.path == "reference.md"
+    assert doc.content.startswith("# Rules")
+    assert "Never invent a date." in doc.content
+    assert doc.truncated is True
+    assert len(doc.content) == 500
+    assert "TAIL-MARKER" not in doc.content  # the reference tail is what a tight budget drops
+
+
 def test_get_reference_falls_back_to_skill_body(tmp_path: Path) -> None:
     _write_skill(tmp_path, "body-only", body="# Only body\n\nChecklist item.\n")
     catalog = FilesystemSkillCatalog((str(tmp_path),), base_dir=tmp_path)

@@ -16,6 +16,7 @@ from palatium_ai.core.observability.audit import get_audit_logger
 from palatium_ai.domain.mcp.argument_policy import UnsafeToolArgumentError, assert_arguments_safe
 from palatium_ai.domain.mcp.models import MCPToolCall, MCPToolResult
 from palatium_ai.domain.mcp.tool_policy import UnpinnedMcpToolError
+from palatium_ai.domain.policies.actor_scope import actor_scope
 from palatium_ai.domain.policies.memory_namespace import MemoryNamespacePolicy
 from palatium_ai.domain.ports.mcp import McpServerUnavailableError
 
@@ -92,15 +93,18 @@ async def call_mcp_tool(
     except (ValueError, UnsafeToolArgumentError) as exc:
         return _error_outcome(str(exc))
 
+    # The tool implementation runs in this task, so the trusted actor travels by context
+    # instead of leaking into model-visible arguments (the pinned schema forbids extras).
     try:
-        result: MCPToolResult = await registry.call_tool(
-            params.server_name,
-            MCPToolCall(
-                name=params.tool_name,
-                arguments=arguments,
-            ),
-            allow_unpinned=params.allow_unpinned,
-        )
+        with actor_scope(user_id=params.actor_user_id, org_id=params.actor_org_id):
+            result: MCPToolResult = await registry.call_tool(
+                params.server_name,
+                MCPToolCall(
+                    name=params.tool_name,
+                    arguments=arguments,
+                ),
+                allow_unpinned=params.allow_unpinned,
+            )
     except UnpinnedMcpToolError as exc:
         return _error_outcome(str(exc))
     except McpServerUnavailableError as exc:

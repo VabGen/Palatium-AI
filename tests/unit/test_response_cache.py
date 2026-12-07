@@ -114,7 +114,13 @@ def _sample_result() -> FormatterTaskResult:
         title="Hello!",
         blocks=(ParagraphBlock(type="paragraph", text="Hello!"),),
         actions=(),
-        meta=DocumentMeta(confidence=1.0, requires_review=False, source_refs=(), interaction="none"),
+        meta=DocumentMeta(
+            confidence=1.0,
+            requires_review=False,
+            source_refs=(),
+            interaction="none",
+            provenance="verified",
+        ),
     )
     return FormatterTaskResult(
         task_id=str(uuid4()),
@@ -217,6 +223,7 @@ def _formatter_input(response_shape: ResponseShape) -> FormatterInput:
         context_packet=packet,
         worker_summary="prior answer body",
         response_locale="ru",
+        provenance="verified",
     )
 
 

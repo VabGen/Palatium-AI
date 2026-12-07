@@ -77,6 +77,11 @@ _LEGACY_NAME_ASK_RU: tuple[str, ...] = (
     "Тебя зовут {name}?",
 )
 
+#: Same for the location slot: the «ты» form shipped before the tone moved to «вы», so a
+#: thread opened yesterday still holds it. Recognising it keeps a literal answer
+#: («Минск») from being re-read as a fresh intent — the ask loop the resolver exists for.
+_LEGACY_LOCATION_ASK_RU: tuple[str, ...] = ("Где ты живёшь?",)
+
 
 def slot_question_templates(slot: ProfileSlot) -> tuple[str, ...]:
     """Every shipped wording that asks for one slot, in every shipped locale."""
@@ -93,7 +98,7 @@ def name_question_templates() -> tuple[str, ...]:
 
 def location_question_templates() -> tuple[str, ...]:
     """Wording of the location question, all locales — resolver recognition set."""
-    return slot_question_templates("user.location")
+    return (*slot_question_templates("user.location"), *_LEGACY_LOCATION_ASK_RU)
 
 
 def slot_missing_templates(slot: ProfileSlot) -> tuple[str, ...]:

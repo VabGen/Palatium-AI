@@ -13,9 +13,16 @@ from palatium_ai.domain.mcp.models import MCPToolResult
 from palatium_ai.domain.skills.frontmatter import is_safe_skill_name
 from palatium_ai.domain.skills.lint import lint_skill_markdown
 from palatium_ai.domain.skills.select import SkillEntry, rank_skill_entries
+from palatium_ai.domain.skills.user_skill import (
+    merge_skill_summaries,
+    user_skill_reference,
+    user_skill_summary,
+)
 
 if TYPE_CHECKING:
     from palatium_ai.domain.skills.port import SkillCatalogPort, WritableSkillCatalogPort
+    from palatium_ai.domain.skills.types import SkillSummary
+    from palatium_ai.domain.skills.user_skill import UserSkillStorePort
 
 logger = get_logger(__name__)
 
@@ -23,24 +30,57 @@ _VALID_ACTIONS = frozenset({"create", "update", "delete"})
 _FEATURE_DISABLED = "Feature disabled"
 _SEARCH_MAX_LIMIT = 10
 _SEARCH_DEFAULT_LIMIT = 5
+#: Fallback cap for a user skill body when the caller does not pass the configured one.
+_DEFAULT_REFERENCE_CHARS = 12_000
+
+
+async def _user_summaries(
+    user_store: UserSkillStorePort | None,
+    user_id: str,
+) -> tuple[SkillSummary, ...]:
+    """The caller's own skills as cards; empty when no store is wired or no actor."""
+    uid = (user_id or "").strip()
+    if user_store is None or not uid:
+        return ()
+    records = await user_store.list_skills(user_id=uid)
+    return tuple(user_skill_summary(record) for record in records)
 
 
 async def skill_reference(
     catalog: SkillCatalogPort | None,
     arguments: dict[str, object],
+    *,
+    user_store: UserSkillStorePort | None = None,
+    user_id: str = "",
+    reference_max_chars: int = _DEFAULT_REFERENCE_CHARS,
 ) -> MCPToolResult:
-    if catalog is None:
-        return _error_result("skill_reference unavailable: skill catalog not configured")
+    """Load one skill body; a shipped skill wins, the caller's own is the fallback.
+
+    The product catalog is filesystem-backed and global; a user skill is a row scoped to
+    the actor the host published for this call. Product first is deliberate: a stored row
+    may never shadow a shipped skill, so a name resolves to the same body everywhere.
+    """
     name = arguments.get("name")
     if not isinstance(name, str) or not name.strip():
         return _error_result("Invalid params: name is required")
-    doc = catalog.get_reference(name.strip())
+    safe = name.strip()
+    doc = catalog.get_reference(safe) if catalog is not None else None
+    origin = "product"
+    uid = (user_id or "").strip()
+    if doc is None and user_store is not None and uid and is_safe_skill_name(safe):
+        record = await user_store.get_skill(user_id=uid, name=safe)
+        if record is not None:
+            doc = user_skill_reference(record, max_chars=reference_max_chars)
+            origin = "user"
     if doc is None:
-        return _error_result(f"Unknown skill: {name.strip()}")
+        if catalog is None and (user_store is None or not uid):
+            return _error_result("skill_reference unavailable: skill catalog not configured")
+        return _error_result(f"Unknown skill: {safe}")
     payload = {
         "tool": "skill_reference",
         "name": doc.name,
         "kind": doc.kind,
+        "origin": origin,
         "truncated": doc.truncated,
         "content": doc.content,
     }
@@ -53,6 +93,9 @@ async def skill_reference(
 async def skill_search(
     catalog: SkillCatalogPort | None,
     arguments: dict[str, object],
+    *,
+    user_store: UserSkillStorePort | None = None,
+    user_id: str = "",
 ) -> MCPToolResult:
     """Rank every skill by the ask; return only matches that clear the selection floor.
 
@@ -60,14 +103,21 @@ async def skill_search(
     (``rank_skill_entries``): a search that ranked differently would hydrate a skill the
     catalog would never have chosen. Bodies stay behind ``skill_reference`` — this is the
     retrieval half of progressive disclosure, not a second copy of the catalog.
+
+    The caller's own skills are ranked in the same list: a skill that only exists as a
+    row would otherwise be invisible to the one path that reaches skills the catalog
+    compressed away.
     """
-    if catalog is None:
-        return _error_result("skill_search unavailable: skill catalog not configured")
     query = arguments.get("query")
     if not isinstance(query, str) or not query.strip():
         return _error_result("Invalid params: query is required")
+    base: tuple[SkillSummary, ...] = catalog.list_summaries() if catalog is not None else ()
+    own = await _user_summaries(user_store, user_id)
+    summaries = merge_skill_summaries(base, own)
+    if not summaries:
+        return _error_result("skill_search unavailable: skill catalog not configured")
     limit = _parse_search_limit(arguments.get("limit"))
-    summaries = catalog.list_summaries()
+    own_names = {summary.name for summary in own}
     ranked = rank_skill_entries(
         query,
         tuple(SkillEntry(name=s.name, description=s.description, shapes=tuple(s.shapes)) for s in summaries),
@@ -79,6 +129,7 @@ async def skill_search(
             "name": entry.name,
             "description": by_name[entry.name].description,
             "has_reference": by_name[entry.name].has_reference,
+            "origin": "user" if entry.name in own_names else "product",
             "shared": entry.shared,
         }
         for entry in qualified[:limit]

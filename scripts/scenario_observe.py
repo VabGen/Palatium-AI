@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
     from palatium_ai.application.orchestration.state import AgentGraphState
     from palatium_ai.application.services.intent_service import IntentService
+    from palatium_ai.domain.policies.types import ComposerMode
 
 __all__ = [
     "HOP_EVENT",
@@ -358,8 +359,14 @@ async def run_turn(
     scenario_id: str = "",
     turn_index: int = 1,
     attachment_ids: Sequence[UUID] | None = None,
+    composer_mode: ComposerMode | None = None,
 ) -> TurnObservation:
-    """Run one turn through the production SSE path and measure it."""
+    """Run one turn through the production SSE path and measure it.
+
+    ``composer_mode`` is the only source/routing hint the client actually sends
+    (``web/src/api/client.ts``); a harness state that claims the UI "selected a
+    source" must go through this parameter, not around it.
+    """
     resolved_events = events or AnswerEvents()
     fallback_start = time.perf_counter()
     first_lead_ms: int | None = None
@@ -375,6 +382,7 @@ async def run_turn(
         user_id=user_id,
         org_id=org_id,
         attachment_ids=attachment_ids,
+        composer_mode=composer_mode,
     ):
         name = str(event.get("event") or "")
         counts[name] = counts.get(name, 0) + 1

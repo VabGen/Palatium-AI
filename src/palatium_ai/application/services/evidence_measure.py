@@ -41,12 +41,12 @@ from palatium_ai.domain.agents.evidence import (
     Evidence,
     Finding,
     FindingKind,
+    MissingScope,
     WorkerResult,
 )
 from palatium_ai.domain.content.page_markers import strip_page_markers
 from palatium_ai.domain.policies.researcher_observation import ResearcherObservationPolicy
 from palatium_ai.domain.policies.value_grounding import (
-    DEFAULT_REQUISITE_FIELDS,
     FIELD_LABELS_RU,
     ValueGroundingPolicy,
 )
@@ -66,6 +66,8 @@ EVIDENCE_MAX_FINDINGS = 40
 _CLAIM_MAX_CHARS = 240
 #: ``[[page N]]`` / ``[page N]`` — our own addressing vocabulary (``domain/content/page_markers``).
 _PAGE_MARKER = re.compile(r"\[\[?[ \t]*page[ \t]*(\d+)[ \t]*\]\]?", re.IGNORECASE)
+#: Page counting is only lawful for the parser's pagination (PDF / OCR page split).
+_PAGE_UNITS: frozenset[str] = frozenset({"page"})
 #: A list marker on a candidate sentence: notes quote the document behind "- " / "1. ".
 _BULLET_PREFIX = re.compile(r"^(?:[-–—•*]|\d{1,3}[.)])[ \t]+")
 #: Map-step notes may tag a verbatim span with ``[risk]`` / ``[gap]`` / … (document_analysis).
@@ -99,7 +101,12 @@ def findings_from_answer(answer: str, *, attachment_id: UUID, source_text: str) 
     ``ambiguous_quote``, because "somewhere in the file" is not a citation the reader can follow.
     An optional ``[kind]`` prefix on a map-note line is stripped before the quote check and
     becomes the finding's kind when the remainder is verbatim in the source.
+
+    Our own empty-extraction notice is not a document: quoting it back is not evidence, so
+    the notice body mints nothing regardless of what the answer repeats.
     """
+    if ResearcherObservationPolicy.is_extraction_notice(source_text):
+        return ()
     findings: list[Finding] = []
     for sentence in _sentences(answer):
         kind: FindingKind = "fact"
@@ -136,7 +143,33 @@ def coverage_from_answer(
     ``units_total`` counts the document's paragraphs; ``units_read`` counts the ones whose text
     appears in the answer. A long file truncated to a prompt-sized prefix therefore reports
     ``units_read < units_total`` instead of a full-coverage ``1.0`` it never earned.
+
+    For ``unit_kind == "page"`` the counts come from the parser's own ``[[page N]]``
+    addressing instead — a page document must never be measured in paragraphs, and a page
+    number must never be a guess (P7 owner decision 2026-12-06). A body without markers has
+    no measured pagination, so the total stays ``None`` and the renderer paints no ratio.
     """
+    if unit_kind in _PAGE_UNITS:
+        pages = [(number, body) for number, body in _page_segments(source_text) if number is not None]
+        normalized_answer = normalize_for_match(answer)
+        read = sum(
+            1
+            for _number, body in pages
+            if any(normalize_for_match(sentence) in normalized_answer for sentence in _sentences(body))
+        )
+        # Empty body = a *measured* empty document (0), not an unknown size. A non-empty
+        # body without markers has no measured pagination (None): the renderer then paints
+        # no ratio rather than borrowing a denominator.
+        total = 0 if not source_text.strip() else max((number for number, _body in pages), default=None)
+        return Coverage(
+            unit_kind=unit_kind,
+            units_total=total,
+            units_read=min(read, total) if total is not None else 0,
+            findings_total=len(findings),
+            findings_with_evidence=len(findings),
+            requirements_total=0,
+            requirements_met=0,
+        )
     paragraphs = _sentences(source_text)
     normalized_answer = normalize_for_match(answer)
     units_read = sum(1 for paragraph in paragraphs if normalize_for_match(paragraph) in normalized_answer)
@@ -207,7 +240,12 @@ def findings_from_claims(
     This is the same rule ``verify_quotes`` applies, invoked *before* the finding exists, so an
     unverifiable claim never reaches the answer or the confidence arithmetic. ``kind`` is the
     closed analysis label from the wire; without it every claim collapses to ``fact``.
+
+    A body that is our empty-extraction notice proves nothing: a model that echoes the
+    notice verbatim would otherwise turn our own sentence into "evidence".
     """
+    if ResearcherObservationPolicy.is_extraction_notice(source_text):
+        return ()
     findings: list[Finding] = []
     seen: set[str] = set()
     for row in claims:
@@ -255,12 +293,15 @@ def merge_value_grounded_findings(
 
     Quote asks stay on the verbatim sentence path — this returns ``base`` unchanged.
     Invented values that are not contained in ``source_text`` are never minted (N10).
+    An empty-extraction notice contributes no values: it is our copy, not a document.
     """
+    if ResearcherObservationPolicy.is_extraction_notice(source_text):
+        return tuple(_dedupe_findings(base))
     ask_class = ValueGroundingPolicy.classify_ask(user_text)
     if ask_class == "quote_required" or (ask_class != "factual_fields" and not expected_fields):
         return tuple(_dedupe_findings(base))
 
-    fields = tuple(expected_fields) if expected_fields is not None else DEFAULT_REQUISITE_FIELDS
+    fields = tuple(expected_fields) if expected_fields is not None else ValueGroundingPolicy.expected_fields_for_ask(user_text)
     hits = ValueGroundingPolicy.extract_field_hits(source_text, fields=fields)
     # Also accept answer-proposed values that actually appear in the source.
     answer_hits = ValueGroundingPolicy.extract_field_hits(answer, fields=fields)
@@ -282,6 +323,7 @@ def worker_result_from_sources(
     user_text: str = "",
     expected_fields: Sequence[str] | None = None,
     chunks_inspected: int | None = None,
+    read_complete: bool | None = None,
 ) -> WorkerResult:
     """Measured ``WorkerResult`` from two kinds of input, one denominator (SPEC-001 §5/§7).
 
@@ -296,6 +338,8 @@ def worker_result_from_sources(
     P4: factual field asks also mint value-grounded findings (value ⊆ source fragment);
     quote asks keep the verbatim-only path.
     """
+    if ResearcherObservationPolicy.is_extraction_notice(source_text):
+        return _empty_notice_result(unit_kind=unit_kind)
     proposed = tuple(claims)
     candidates = tuple(verified) + findings_from_claims(proposed, attachment_id=attachment_id, source_text=source_text)
     findings = list(
@@ -308,7 +352,7 @@ def worker_result_from_sources(
             expected_fields=expected_fields,
         )
     )
-    fields = tuple(expected_fields) if expected_fields is not None else DEFAULT_REQUISITE_FIELDS
+    fields = tuple(expected_fields) if expected_fields is not None else ValueGroundingPolicy.expected_fields_for_ask(user_text)
     ask_class = ValueGroundingPolicy.classify_ask(user_text)
     pending = (
         ValueGroundingPolicy.pending_fields(expected=fields, findings=tuple(findings))
@@ -341,19 +385,37 @@ def worker_result_from_sources(
             status="partial",
             findings=tuple(findings),
             missing=missing_labels,
+            # A pending field is not a half-written answer: whether we may say it is
+            # *absent from the document* depends on how much of the body we read (H8).
+            missing_scope=_missing_scope(
+                source_text=source_text,
+                chunks_inspected=chunks_inspected,
+                read_complete=read_complete,
+            ),
+            read_complete=read_complete,
             coverage=coverage,
         )
     if findings:
-        return WorkerResult(status="success", findings=tuple(findings), coverage=coverage)
+        return WorkerResult(
+            status="success",
+            findings=tuple(findings),
+            read_complete=read_complete,
+            coverage=coverage,
+        )
     missing = _empty_after_search_missing(
         user_text=user_text,
         fields=fields if (ask_class == "factual_fields" or expected_fields) else (),
-        chunks_inspected=chunks_inspected,
     )
     return WorkerResult(
         status="no_evidence",
         findings=(),
         missing=missing,
+        missing_scope=_missing_scope(
+            source_text=source_text,
+            chunks_inspected=chunks_inspected,
+            read_complete=read_complete,
+        ),
+        read_complete=read_complete,
         coverage=coverage,
     )
 
@@ -364,8 +426,18 @@ def mint_absent_gap_finding(
     source_text: str,
     user_text: str,
     topic: str | None = None,
+    read_complete: bool | None = None,
 ) -> Finding | None:
-    """Honest «не найдено» after search — claim about absence, quote = real inspected fragment."""
+    """Honest «не найдено» after search — claim about absence, quote = real inspected fragment.
+
+    The claim says *where* the search found nothing. «В документе» is only lawful after a
+    full read; a truncated or subset read reports the inspected part (H8).
+
+    A refusal / empty-extraction notice is not a document: minting a finding from it would
+    turn our own notice text into "evidence" that the field is absent, so it is refused.
+    """
+    if ResearcherObservationPolicy.evidence_incomplete(source_text):
+        return None
     fragment = next((frag for frag in ValueGroundingPolicy.fragments_from_source(source_text) if len(frag) >= 8), None)
     if fragment is None:
         return None
@@ -374,8 +446,12 @@ def mint_absent_gap_finding(
         if resolved is None or classify_quote(resolved, source_text) != "verbatim":
             return None
         fragment = resolved
-    label = (topic or _absent_topic(user_text) or "запрошенное условие").strip()
-    claim = f"Просмотрел документ: «{label}» в документе не найдено."
+    label = (topic or ValueGroundingPolicy.absent_topic(user_text) or "запрошенное условие").strip()
+    scope = _missing_scope(source_text=source_text, chunks_inspected=None, read_complete=read_complete)
+    if scope == "document":
+        claim = f"Просмотрел документ целиком: «{label}» в документе не найдено."
+    else:
+        claim = f"Просмотрел часть документа: «{label}» в просмотренной части не найдено."
     return Finding(
         claim=claim[:500],
         kind="gap",
@@ -384,28 +460,55 @@ def mint_absent_gap_finding(
     )
 
 
-def _absent_topic(user_text: str) -> str:
-    folded = (user_text or "").casefold()
-    if "киберстрах" in folded or "cyber" in folded:
-        return "условие о киберстраховании"
-    return "запрошенное условие"
+def _missing_scope(
+    *,
+    source_text: str,
+    chunks_inspected: int | None,
+    read_complete: bool | None = None,
+) -> MissingScope:
+    """How far ``missing`` may reach: whole document, or only the part we inspected (H8).
+
+    Three inputs, in order of authority:
+
+    * ``read_complete`` — the reader's own statement that it inspected every planned slice
+      of this body (``True``) or did not (``False``);
+    * an explicit truncation / empty-extraction marker in the body itself (I7: our cap hit);
+    * a chunk count without a total — a subset was read, so no document-wide absence claim.
+
+    Only ``read_complete is True`` licenses a document-wide absence claim. Everything
+    else — including an unknown read — is partial: silence is not proof of a full read,
+    and a false «в документе не указано» is a claim about a body we cannot prove we saw.
+    """
+    if read_complete is False:
+        return "partial_read"
+    if ResearcherObservationPolicy.evidence_incomplete(source_text):
+        return "partial_read"
+    if read_complete is True:
+        return "document"
+    if chunks_inspected is not None:
+        return "partial_read"
+    # Fail-closed: no statement about read completeness is not a statement of a full read.
+    return "partial_read"
 
 
 def _empty_after_search_missing(
     *,
     user_text: str,
     fields: Sequence[str],
-    chunks_inspected: int | None,
 ) -> tuple[str, ...]:
-    """Reasons for true empty-after-search (FTL placeables + machine codes)."""
+    """Reasons for true empty-after-search (human field labels + machine codes).
+
+    The chunk count is deliberately not encoded here. It used to ride along as
+    ``chunks=all_read`` / ``chunks=4`` and reached the person through the answer's
+    missing-items line, which is a service token, not a sentence (P7-1E). What was read
+    is carried by the coverage axis, which has its own measured copy.
+    """
     if fields:
         labels = ", ".join(FIELD_LABELS_RU.get(fid, fid) for fid in fields)
-        chunk_note = f"chunks={chunks_inspected}" if chunks_inspected is not None else "chunks=all_read"
-        return (f"fields={labels}", chunk_note, MISSING_QUOTES_NOT_VERBATIM)
+        return (f"fields={labels}", MISSING_QUOTES_NOT_VERBATIM)
     if ValueGroundingPolicy.classify_ask(user_text) == "other":
-        topic = _absent_topic(user_text)
-        chunk_note = f"chunks={chunks_inspected}" if chunks_inspected is not None else "chunks=all_read"
-        return (f"absent={topic}", chunk_note, MISSING_QUOTES_NOT_VERBATIM)
+        topic = ValueGroundingPolicy.absent_topic(user_text) or "запрошенное условие"
+        return (f"absent={topic}", MISSING_QUOTES_NOT_VERBATIM)
     return (MISSING_QUOTES_NOT_VERBATIM,)
 
 
@@ -419,6 +522,7 @@ def worker_result_from_multi_sources(
     user_text: str = "",
     expected_fields: Sequence[str] | None = None,
     chunks_inspected: int | None = None,
+    read_complete: bool | None = None,
 ) -> WorkerResult:
     """Measured result over several attachment bodies (plural compare, SPEC-001 §5).
 
@@ -426,7 +530,7 @@ def worker_result_from_multi_sources(
     never to an arbitrary first file id. Coverage uses the concatenated bodies so
     ``units_total`` reflects every file that was actually read.
     """
-    scoped = [(aid, text) for aid, text in sources if text.strip()]
+    scoped = [(aid, text) for aid, text in sources if text.strip() and not ResearcherObservationPolicy.is_extraction_notice(text)]
     if not scoped:
         return _empty_multi_source_result(unit_kind=unit_kind)
     if len(scoped) == 1:
@@ -441,6 +545,7 @@ def worker_result_from_multi_sources(
             user_text=user_text,
             expected_fields=expected_fields,
             chunks_inspected=chunks_inspected,
+            read_complete=read_complete,
         )
     proposed = tuple(claims)
     claim_findings = _findings_from_claims_multi(proposed, sources=scoped)
@@ -460,7 +565,7 @@ def worker_result_from_multi_sources(
         )
     findings = _dedupe_findings(merged)
     joined = "\n\n".join(text for _aid, text in scoped)
-    fields = tuple(expected_fields) if expected_fields is not None else DEFAULT_REQUISITE_FIELDS
+    fields = tuple(expected_fields) if expected_fields is not None else ValueGroundingPolicy.expected_fields_for_ask(user_text)
     ask_class = ValueGroundingPolicy.classify_ask(user_text)
     pending = (
         ValueGroundingPolicy.pending_fields(expected=fields, findings=tuple(findings))
@@ -485,6 +590,7 @@ def worker_result_from_multi_sources(
                     status="no_evidence",
                     findings=(),
                     missing=(MISSING_COMPARE_SIDE,),
+                    read_complete=read_complete,
                     coverage=coverage.model_copy(update={"findings_with_evidence": 0}),
                 )
         if pending and (ask_class == "factual_fields" or expected_fields is not None):
@@ -493,18 +599,59 @@ def worker_result_from_multi_sources(
                 status="partial",
                 findings=tuple(findings),
                 missing=missing_labels,
+                missing_scope=_missing_scope(
+                    source_text=joined,
+                    chunks_inspected=chunks_inspected,
+                    read_complete=read_complete,
+                ),
+                read_complete=read_complete,
                 coverage=coverage,
             )
-        return WorkerResult(status="success", findings=tuple(findings), coverage=coverage)
+        return WorkerResult(
+            status="success",
+            findings=tuple(findings),
+            read_complete=read_complete,
+            coverage=coverage,
+        )
     return WorkerResult(
         status="no_evidence",
         findings=(),
         missing=_empty_after_search_missing(
             user_text=user_text,
             fields=fields if (ask_class == "factual_fields" or expected_fields) else (),
-            chunks_inspected=chunks_inspected,
         ),
+        missing_scope=_missing_scope(
+            source_text=joined,
+            chunks_inspected=chunks_inspected,
+            read_complete=read_complete,
+        ),
+        read_complete=read_complete,
         coverage=coverage,
+    )
+
+
+def _empty_notice_result(*, unit_kind: CoverageUnit) -> WorkerResult:
+    """Measured result for a body that is our own empty-extraction notice.
+
+    ``no_evidence`` with ``partial_read`` scope: nothing was read, so nothing may be
+    claimed absent either (a notice is not a document with zero matches).
+    """
+    return WorkerResult(
+        status="no_evidence",
+        findings=(),
+        missing=(MISSING_QUOTES_NOT_VERBATIM,),
+        missing_scope="partial_read",
+        # Nothing was read: a notice is not a document, so no read limit is reportable.
+        read_complete=False,
+        coverage=Coverage(
+            unit_kind=unit_kind,
+            units_total=0,
+            units_read=0,
+            findings_total=0,
+            findings_with_evidence=0,
+            requirements_total=0,
+            requirements_met=0,
+        ),
     )
 
 
@@ -522,6 +669,7 @@ def _empty_multi_source_result(*, unit_kind: CoverageUnit) -> WorkerResult:
         status="no_evidence",
         findings=(),
         missing=(MISSING_QUOTES_NOT_VERBATIM,),
+        read_complete=False,
         coverage=empty,
     )
 

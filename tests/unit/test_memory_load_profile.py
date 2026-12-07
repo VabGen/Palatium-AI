@@ -27,10 +27,12 @@ from typing import Any
 import pytest
 
 from palatium_ai.application.services.memory_recall import load_profile
-from palatium_ai.domain.memory.profile_facts import profile_entry_key
+from palatium_ai.domain.memory.profile_facts import PROFILE_SLOTS, profile_entry_key
 
 _USER = "user-1"
-_KEYS = tuple(profile_entry_key(slot) for slot in ("user.preferred_name", "user.locale", "user.org", "user.location"))
+# P3 added structured name slots (first/middle/last), so the read set is the policy's
+# registry, not a hand-copied list — the assertion below is still "one read per slot".
+_KEYS = tuple(profile_entry_key(slot) for slot in PROFILE_SLOTS)
 
 
 class _KeyedPort:
@@ -83,6 +85,8 @@ async def test_the_lookup_reads_each_slot_key_once() -> None:
     projection = await load_profile(port, user_id=_USER, locale="ru-RU")  # type: ignore[arg-type]
 
     assert port.get_calls == [(("user", _USER), key) for key in _KEYS]
+    # No key twice: a duplicate read means a slot was resolved through two paths.
+    assert len({key for _ns, key in port.get_calls}) == len(_KEYS)
     assert projection.user_id == _USER
 
 

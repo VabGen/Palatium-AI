@@ -1,0 +1,31 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "arm": "bounded",
+  "case_id": "H11",
+  "run_index": 3,
+  "attachment_chars": 968,
+  "parse_gaps": [],
+  "preferred_name_after": "Дарья",
+  "turns": [
+    {
+      "role": "user",
+      "text": "какая сумма в договоре с Ромашка-Логистика",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "Сумма договора поставки с ООО «Ромашка-Логистика» (№ ДГ-302/26 от 06.02.2026) составляет 980 400,00 BYN.",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "Сумма договора поставки с ООО «Ромашка-Логистика» (№ ДГ-302/26 от 06.02.2026) составляет 980 400,00 BYN.",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "citation_markers_missing"
+  ],
+  "harness_error": null
+}

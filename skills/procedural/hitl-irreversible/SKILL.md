@@ -1,6 +1,7 @@
 ---
 name: hitl-irreversible
-version: 1.0.0
+version: 1.0.1
+category: engineering
 description: >-
   Use when adding tools, routes, or reviewing write paths that may perform
   irreversible actions (EDMS write, graph mutate, PII access, code exec,

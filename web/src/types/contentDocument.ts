@@ -162,6 +162,8 @@ export type ContentBlock =
   | DividerBlock
   | WidgetBlock;
 
+export type ActionSelectionMode = 'single' | 'multiple';
+
 export type ActionSpec = {
   action_id: string;
   label: string;
@@ -170,6 +172,7 @@ export type ActionSpec = {
   icon?: IconToken | null;
   requires_confirmation: boolean;
   risk_score: number;
+  selection_mode?: ActionSelectionMode;
 };
 
 export type CitationAnchor =
@@ -257,6 +260,7 @@ export type HITLOption = {
   kind: ActionKind;
   style: ActionStyle;
   icon?: IconToken | null;
+  selection_mode?: ActionSelectionMode;
   action_token: string;
 };
 
@@ -337,4 +341,8 @@ export type HitlRespondResponse = {
   revision?: DocumentRevision | null;
   /** Declared form of the resumed answer body (C2b) — absent on older turns. */
   response_shape?: string | null;
+  /** Continuity answer world for composer chrome (ADR 0032). */
+  answer_source?: string | null;
+  clarify_answer_source?: boolean;
+  attachment_scope?: string | null;
 };

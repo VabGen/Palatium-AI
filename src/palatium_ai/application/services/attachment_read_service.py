@@ -30,6 +30,7 @@ from palatium_ai.domain.attachments.read import (
     extraction_source_to_extract_status,
     extraction_source_to_ocr_engine,
 )
+from palatium_ai.domain.policies.researcher_observation import EXTRACTION_NOTICE_MARK
 from palatium_ai.domain.ports.blob_store import BlobNotFoundError
 
 from .attachment_read_memo import get_attachment_read_memo, read_memo_key
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
 _USABLE = frozenset({"ready", "indexed"})
 _DERIVED_CONTENT_TYPE = "application/json"
 _EMPTY_NOTICE = (
+    f"{EXTRACTION_NOTICE_MARK}\n"
     "Текст не извлечён: Tesseract и LLM Vision недоступны или не дали результата. "
     "Файл остаётся в хранилище; повторите позже или загрузите текстовую версию."
 )

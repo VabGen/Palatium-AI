@@ -93,10 +93,20 @@ def test_dockerfile_copies_every_file_the_root_build_needs() -> None:
 
 
 def test_install_run_asserts_the_root_package_imports() -> None:
-    """A venv without the root package must fail the build, not the container."""
+    """A venv without the root package must fail the build, not the container.
+
+    Second half (ADR-0039): `import palatium_ai` alone only proves ``__init__`` exists. The
+    lean image (``--no-default-groups``) once passed this assert while
+    ``application.bootstrap`` — the composition root that imports the DOCX exporter at module
+    level — raised ``ModuleNotFoundError: docx`` on the first container start.
+    """
     install = _install_run()
 
     assert "import palatium_ai" in install, "the install step does not assert `import palatium_ai`"
+    assert "import palatium_ai.application.bootstrap" in install, (
+        "the install step asserts only the empty package; a lean venv missing a module-level "
+        "dependency of the composition root would still build a broken image"
+    )
 
 
 def test_graphiti_extra_is_verified_when_requested() -> None:

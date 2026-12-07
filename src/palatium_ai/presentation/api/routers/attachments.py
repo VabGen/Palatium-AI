@@ -20,10 +20,13 @@ from palatium_ai.domain.attachments.errors import (
     AttachmentModeMismatchError,
     AttachmentNotFoundError,
     AttachmentNotUsableError,
+    AttachmentPreviewFailedError,
+    AttachmentPreviewUnsupportedError,
     AttachmentRestoreNotAllowedError,
     AttachmentThreadRequiredError,
     AttachmentUploadTooLargeError,
 )
+from palatium_ai.domain.attachments.preview import PreviewDocument
 from palatium_ai.domain.content.citations import CitationAnchor, CitationLocateOutcome
 from palatium_ai.domain.hitl.cards import HITLCardView
 from palatium_ai.domain.sessions.errors import SessionOwnershipError
@@ -98,6 +101,10 @@ class AttachmentResponse(BaseModel):
     mime_type: str
     size_bytes: int
     mode: Literal["attach", "index"]
+    #: Bytes provenance (ADR-0040): ``uploaded`` / ``generated`` / ``sandbox``.
+    origin: Literal["uploaded", "generated", "sandbox"] = "uploaded"
+    #: ``FormatterTaskResult.task_id`` the file was rendered from (generated only).
+    source_task_id: str | None = None
     status: AttachmentStatus
     page_count: int | None = None
     rejection_reason: str | None = None
@@ -226,6 +233,8 @@ def _to_response(attachment: Attachment) -> AttachmentResponse:
         mime_type=attachment.mime_type,
         size_bytes=attachment.size_bytes,
         mode=attachment.mode,
+        origin=attachment.origin,
+        source_task_id=attachment.source_task_id,
         status=attachment.status,
         page_count=attachment.page_count,
         rejection_reason=attachment.rejection_reason,
@@ -266,6 +275,12 @@ def _error_status(exc: AttachmentError) -> int:
     if isinstance(exc, AttachmentThreadRequiredError):
         # A malformed request rather than a state conflict: an ``attach`` upload has
         # no meaning without the dialog it belongs to (020, P0-A).
+        return status.HTTP_422_UNPROCESSABLE_CONTENT
+    if isinstance(exc, AttachmentPreviewUnsupportedError):
+        # Known file, no projector: the client keeps the download affordance.
+        return status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    if isinstance(exc, AttachmentPreviewFailedError):
+        # The type is supported but the bytes are unreadable (corrupt/encrypted).
         return status.HTTP_422_UNPROCESSABLE_CONTENT
     return status.HTTP_400_BAD_REQUEST
 
@@ -706,6 +721,26 @@ async def download_attachment(attachment_id: UUID, request: Request) -> Attachme
         expires_at=ticket.expires_at,
         size_bytes=ticket.size_bytes,
     )
+
+
+@router.get("/{attachment_id}/preview", response_model=PreviewDocument)
+async def preview_attachment(attachment_id: UUID, request: Request) -> PreviewDocument:
+    """Project DOCX/XLSX/CSV/MD/TXT into typed blocks for the side rail.
+
+    GET carries no document body (unlike citation-locate), so the projection is
+    safe to cache at the proxy level; ownership is enforced by the service before
+    a single byte is read, and foreign ids answer exactly like missing ones.
+    """
+    principal = get_principal(request)
+    service = _attachment_service(request)
+
+    try:
+        return await service.preview_document(
+            attachment_id=attachment_id,
+            user_id=principal.subject,
+        )
+    except AttachmentError as exc:
+        raise HTTPException(status_code=_error_status(exc), detail=str(exc)) from exc
 
 
 @router.post("/{attachment_id}/citation-locate", response_model=CitationLocateResponse)

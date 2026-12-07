@@ -54,6 +54,11 @@
 - Дороже: нужен флаг, per-intent budget, golden N-серии и turn-trace до раскатки.
 - Не меняет: set B tools, actor-bound SED bearer, HITL approval cards.
 - Долг: поэтапный rollout по интентам после P4; откат = выключить флаг.
+- **Реализовано (2026-12-05, P5):** `knowledge_request` за флагом
+  `ORCHESTRATION_BOUNDED_TOOL_SELECTION` (off по умолчанию). Сравнение x5 live:
+  N 55/55 vs 55/55, H 20/100 vs 20/100, новых выдуманных значений/id нет; N6a +1 хоп
+  в пределах потолка. Отчёт — `docs/AGENT_P5_BOUNDED_TOOL_SELECTION.md`.
+  Флаг не включается по умолчанию: выигрыша по качеству на серии пока нет.
 
 ## Связь
 

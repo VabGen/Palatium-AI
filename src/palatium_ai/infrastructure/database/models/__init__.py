@@ -11,8 +11,11 @@ from .memory_extract_job import MemoryExtractJobORM
 from .memory_item import MemoryItemORM
 from .memory_op import MemoryOpORM
 from .message_feedback import MessageFeedbackORM
+from .plugin_connection import PluginConnectionORM
 from .project import ProjectORM
 from .session import SessionORM
+from .skill_optout import SkillOptoutORM
+from .user_skill import UserSkillORM
 
 __all__ = [
     "AttachmentORM",
@@ -25,6 +28,9 @@ __all__ = [
     "MemoryItemORM",
     "MemoryOpORM",
     "MessageFeedbackORM",
+    "PluginConnectionORM",
     "ProjectORM",
     "SessionORM",
+    "SkillOptoutORM",
+    "UserSkillORM",
 ]

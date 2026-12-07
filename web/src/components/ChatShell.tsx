@@ -4,25 +4,37 @@ import toast from 'react-hot-toast';
 import { AttachmentFileIcon, attachmentFileKind } from '../icons/fileTypeIcons';
 import { IconChevronDown, IconLoader, IconX } from '../icons/kimiStroke';
 import { AnswerFileCards } from './AnswerFileCards';
-import { KimiGlyph } from '../icons/kimiNavGlyphs';
+import { KimiAnimatedGlyph } from '../icons/KimiAnimatedGlyph';
 import { ProductChips, type ProductChipItem } from './ProductChips';
 import { ProductShowcase } from './ProductShowcase';
+import { pluginDraftFor, isCarrierPlugin } from '../lib/pluginPrompt';
 import { IconButton } from './ui/IconButton';
 import {
+  INTENT_ATTACHED_SKILL_LIMIT,
   INTENT_TEXT_LIMIT,
   deleteAttachment,
   downloadDocumentDocx,
   downloadDocumentPdf,
+  downloadDocumentXlsx,
   ensureAccessToken,
   fetchDialogTurns,
   archiveSession,
   createProject,
   deleteProject,
+  type DocumentExportFormat,
   listProjects,
   listSessions,
+  listSkills,
   processIntentStream,
   renameProject,
   renameSession,
+  fetchThreadFeedback,
+  fetchThreadAttachments,
+  type AttachmentResponse,
+  requestAttachmentIndex,
+  executeCode,
+  requestCodeExecute,
+  ApiError,
   sendFeedback,
   truncateDialogTurns,
 } from '../api/client';
@@ -51,6 +63,9 @@ import { pendingPhaseForNode } from '../lib/pendingOrb';
 import { useStreamAnnouncer } from '../lib/useStreamAnnouncer';
 import { isArtifactWorthy } from '../lib/artifactDocument';
 import { attachmentMatchesSourceRef, resolveAnswerFiles } from '../lib/answerFiles';
+import { buildThreadFileList, stagedAttachmentKey, type ThreadFileRow } from '../lib/threadFiles';
+import { isThreadAccessDenied } from '../lib/threadAccess';
+import { isActorReady } from '../lib/actorReadiness';
 import {
   buildDialogueNavEntries,
   dialogueTurnDomId,
@@ -88,12 +103,14 @@ import {
   type ReasoningIntensity,
 } from '../lib/composerModel';
 import {
+  clearPinnedThreadIds,
   readPinnedThreadIds,
   togglePinnedThreadId,
   writePinnedThreadIds,
 } from '../lib/pinnedThreads';
 import { cleanHistorySnippet } from '../lib/historyPreview';
 import { scrollContainerTo } from '../lib/scrollContainer';
+import { userFacingErrorText } from '../lib/userFacingError';
 import { mapSessionsToShelf, mergeShelfWithLiveThread } from '../lib/sessionShelf';
 import {
   hashForProject,
@@ -102,7 +119,10 @@ import {
   hashForShellView,
   isChatSurface,
   isHomeView,
+  isSettingsIndexHash,
+  ownsStageHeader,
   projectIdFromHash,
+  SETTINGS_INDEX_HASH,
   settingsSectionFromHash,
   shellViewFromHash,
   type SettingsSectionId,
@@ -123,20 +143,24 @@ import {
   refusalLabel,
   revokeAttachmentPreview,
   revokeAttachmentPreviews,
+  shouldAttachOnSubmit,
   shouldAutoAttachText,
   uploadAttachment,
 } from '../lib/attachments';
 import type { AttachmentDraft } from '../lib/attachments';
+import { resolveMessageFeedbackAction } from '../lib/messageFeedback';
 import { BlockRenderer } from './BlockRenderer';
 import { HitlCards, type HitlResolvedEvent } from './HitlCards';
-import { MemoryActions } from './MemoryActions';
 import { MessageList } from './MessageList';
 import { RevisionNote } from './RevisionNote';
 import { ThinkingIndicator } from './ThinkingIndicator';
+import { ThreadAccessNotice } from './ThreadAccessNotice';
 import { TopBar } from './TopBar';
 import { HistorySidebar, type HistoryThreadItem } from './HistorySidebar';
 import type { ComposerMode } from './ComposerModePills';
-import { Composer } from './Composer';
+import { Composer, type ComposerSkillChip } from './Composer';
+import type { SlashSkillOption } from './SlashPalette';
+import { AnswerSourceStatus } from './AnswerSourceStatus';
 import { FeaturedResearchCases } from './FeaturedResearchCases';
 import {
   AssistantAvatar,
@@ -144,6 +168,8 @@ import {
   UserAttachmentCard,
   UserMessageActions,
 } from './MessageChrome';
+import { resolveAnswerSourceChrome, type AnswerSourceChrome } from '../lib/answerSourceChrome';
+import { addSkillPin, toggleSkillPin } from '../lib/skillPins';
 
 const PluginsPage = lazy(async () => {
   const mod = await import('./PluginsPage');
@@ -207,10 +233,10 @@ const CHIP_VIEWS: Readonly<Record<string, ShellView>> = {
  * sits right after the `+` button.
  */
 const PRODUCT_MODES: Partial<Record<ShellView, { labelKey: MessageKey; icon: ReactElement }>> = {
-  docs: { labelKey: 'nav.docs', icon: <KimiGlyph name="docs" size={18} /> },
-  sheets: { labelKey: 'nav.sheets', icon: <KimiGlyph name="sheets" size={18} /> },
-  slides: { labelKey: 'nav.slides', icon: <KimiGlyph name="slides" size={18} /> },
-  claw: { labelKey: 'nav.claw', icon: <KimiGlyph name="claw" size={18} /> },
+  docs: { labelKey: 'nav.docs', icon: <KimiAnimatedGlyph name="docs" size={18} /> },
+  sheets: { labelKey: 'nav.sheets', icon: <KimiAnimatedGlyph name="sheets" size={18} /> },
+  slides: { labelKey: 'nav.slides', icon: <KimiAnimatedGlyph name="slides" size={18} /> },
+  claw: { labelKey: 'nav.claw', icon: <KimiAnimatedGlyph name="claw" size={18} /> },
 };
 
 /** Wordmark on home + deep-research; other product routes keep the slot empty. */
@@ -227,6 +253,22 @@ const COUNTER_WARN_THRESHOLD = 2_000;
  */
 const TRANSCRIPT_END_SLACK_PX = 8;
 
+/**
+ * Формат ответа → загрузчик и ключ ошибки. Таблица вместо ветвления: новый
+ * формат добавляется одной строкой и не оставляет «забытую» ветку тоста.
+ */
+const EXPORT_DOWNLOADS = {
+  pdf: downloadDocumentPdf,
+  docx: downloadDocumentDocx,
+  xlsx: downloadDocumentXlsx,
+} as const satisfies Record<DocumentExportFormat, unknown>;
+
+const EXPORT_FAILED_TOAST = {
+  pdf: 'toast.pdfFailed',
+  docx: 'toast.docxFailed',
+  xlsx: 'toast.xlsxFailed',
+} as const satisfies Record<DocumentExportFormat, string>;
+
 type AssistantChatMessage = {
   id: string;
   role: 'assistant';
@@ -239,10 +281,19 @@ type AssistantChatMessage = {
   revision?: DocumentRevision | null;
   hitlCards?: HITLCardView[];
   /**
+   * Formatter task that produced this answer (ADR-0040). It travels to the export
+   * endpoint so the generated file is bound to its turn rather than to a title.
+   */
+  taskId?: string | null;
+  /**
    * Declared form of the answer body (C2b), from the server's `result` frame or the
    * persisted turn payload. The artifact affordance reads it; absent = no axis declared.
    */
   responseShape?: string | null;
+  /** Continuity answer world (ADR 0032) for composer chrome — absent on older turns. */
+  answerSource?: string | null;
+  clarifyAnswerSource?: boolean;
+  attachmentScope?: string | null;
   _requiresReview?: boolean;
   _pendingReview?: boolean;
   _feedbackLike?: boolean;
@@ -310,6 +361,9 @@ function parseAssistantPayload(
   hitlCards: HITLCardView[];
   revision: DocumentRevision | null;
   responseShape: string | null;
+  answerSource: string | null;
+  clarifyAnswerSource: boolean;
+  attachmentScope: string | null;
 } {
   if (payload && typeof payload === 'object') {
     const record = payload as Record<string, unknown>;
@@ -318,6 +372,15 @@ function parseAssistantPayload(
     const responseShape =
       typeof record.response_shape === 'string' && record.response_shape.trim()
         ? record.response_shape.trim()
+        : null;
+    const answerSource =
+      typeof record.answer_source === 'string' && record.answer_source.trim()
+        ? record.answer_source.trim()
+        : null;
+    const clarifyAnswerSource = record.clarify_answer_source === true;
+    const attachmentScope =
+      typeof record.attachment_scope === 'string' && record.attachment_scope.trim()
+        ? record.attachment_scope.trim()
         : null;
     const rawCards = Array.isArray(record.hitl_cards)
       ? record.hitl_cards.filter(isHitlCardView)
@@ -330,10 +393,22 @@ function parseAssistantPayload(
         hitlCards: rawCards,
         revision,
         responseShape,
+        answerSource,
+        clarifyAnswerSource,
+        attachmentScope,
       };
     }
     if (isContentDocument(payload)) {
-      return { document: payload, requiresReview, hitlCards: rawCards, revision, responseShape };
+      return {
+        document: payload,
+        requiresReview,
+        hitlCards: rawCards,
+        revision,
+        responseShape,
+        answerSource,
+        clarifyAnswerSource,
+        attachmentScope,
+      };
     }
   }
   return {
@@ -342,6 +417,9 @@ function parseAssistantPayload(
     hitlCards: [],
     revision: null,
     responseShape: null,
+    answerSource: null,
+    clarifyAnswerSource: false,
+    attachmentScope: null,
   };
 }
 
@@ -408,17 +486,59 @@ function buildAssistantMessage(result: FormatterTaskResult, id?: string): Assist
 export function ChatShell() {
   // Идентификаторы приходят из runtime: в embed — из SedContext (`user.id`,
   // `scope.tenantId`), автономно — из in-memory значений сессии. Storage запрещён.
-  const { userId, orgId, threadId, hostStatus, userName, mode } = useAssistantRuntime();
+  const { userId, orgId, threadId, hostStatus, userName, userAvatarUrl, mode } =
+    useAssistantRuntime();
+  /**
+   * Пока рукопожатие не завершено, актор неизвестен: писать в СЭД (ход или файл)
+   * нельзя — иначе строка создаётся под сгенерированным `user-…` (lab dev-mint)
+   * или запрос падает в production-сборке, где минтить некому. См. `lib/actorReadiness`.
+   */
+  const actorReady = isActorReady(hostStatus);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [devMode, setDevMode] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
+  /**
+   * Server-authoritative thread file list (ADR-0040), keyed by thread so switching
+   * dialogs can never show the previous thread's files while the new read is in
+   * flight. `null` items = not read (yet, or the read failed) → the rail falls back
+   * to message-derived rows instead of claiming the thread has no files.
+   */
+  const [fileList, setFileList] = useState<{
+    threadId: string;
+    items: AttachmentResponse[] | null;
+  }>({ threadId: '', items: null });
+  const serverFiles = fileList.threadId === threadId ? fileList.items : null;
+  /** Bumped after an export, because the generated file only exists server-side. */
+  const [threadFilesRefresh, setThreadFilesRefresh] = useState(0);
+  /**
+   * A chip that just got its server row makes the cached list stale: the list was
+   * read before this upload, and the chip leaves the composer on send (staging only),
+   * so the paperclip would otherwise show «файлов нет» for a file it just attached.
+   * The read effect depends on this key, so a new row (or the chip leaving) re-reads.
+   */
+  const stagedServerKey = stagedAttachmentKey(attachments);
+  /**
+   * Thread whose reads the ownership gate refused (403). Keyed by id rather than a
+   * boolean so a switch to another thread cannot inherit the previous barrier and no
+   * state has to be reset synchronously while the new thread's reads are in flight.
+   */
+  const [deniedThreadId, setDeniedThreadId] = useState<string | null>(null);
+  const threadAccessDenied = deniedThreadId !== null && deniedThreadId === threadId;
+  /**
+   * Stage 4: skills pinned to the NEXT turn only. They are cleared when the turn is sent —
+   * a pin is a statement about one ask, not a thread setting (Kimi keeps the chip above
+   * the composer for the same reason: visible, removable, gone after sending).
+   */
+  const [attachedSkills, setAttachedSkills] = useState<readonly ComposerSkillChip[]>([]);
+  /** Catalog behind the `+` → Skills panel; empty until the list is read or if it fails. */
+  const [skillOptions, setSkillOptions] = useState<readonly SlashSkillOption[]>([]);
   const [projectId, setProjectId] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => initialShellDensity().narrow);
   const [isNarrowShell, setIsNarrowShell] = useState(() => initialShellDensity().narrow);
-  /** ≤480px panel (SED right rail) — denser type/padding; driven by shell width. */
+  /** ≤720px panel (SED rail / squeezed host) — denser type/padding; shell width. */
   const [isCompactShell, setIsCompactShell] = useState(() => initialShellDensity().compact);
   const shellRef = useRef<HTMLDivElement>(null);
   const [modeIntent, setModeIntent] = useState<ComposerMode | null>(null);
@@ -431,6 +551,10 @@ export function ChatShell() {
   );
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>(() =>
     typeof window !== 'undefined' ? settingsSectionFromHash(window.location.hash) : 'account'
+  );
+  /** `#/settings` (no tail) — narrow screens show the drill-down list here. */
+  const [settingsAtIndex, setSettingsAtIndex] = useState(() =>
+    typeof window !== 'undefined' ? isSettingsIndexHash(window.location.hash) : true
   );
   /** P1b: durable history shelf from `GET /sessions` (titles; turns hydrate by threadId). */
   const [sessionShelf, setSessionShelf] = useState<HistoryThreadItem[]>([]);
@@ -505,6 +629,7 @@ export function ChatShell() {
       const hash = window.location.hash;
       setShellView(shellViewFromHash(hash));
       setSettingsSection(settingsSectionFromHash(hash));
+      setSettingsAtIndex(isSettingsIndexHash(hash));
       const fromHash = projectIdFromHash(hash);
       if (fromHash) setProjectId(fromHash);
     };
@@ -514,11 +639,20 @@ export function ChatShell() {
 
   const navigateSettings = useCallback((section: SettingsSectionId) => {
     setSettingsSection(section);
+    setSettingsAtIndex(false);
     if (typeof window !== 'undefined') {
       const next = hashForSettingsSection(section);
       if (window.location.hash !== next) {
         window.history.replaceState(null, '', next);
       }
+    }
+  }, []);
+
+  /** Narrow drill-down: leave the section for the settings list (`#/settings`). */
+  const navigateSettingsIndex = useCallback(() => {
+    setSettingsAtIndex(true);
+    if (typeof window !== 'undefined' && window.location.hash !== SETTINGS_INDEX_HASH) {
+      window.history.replaceState(null, '', SETTINGS_INDEX_HASH);
     }
   }, []);
 
@@ -533,6 +667,9 @@ export function ChatShell() {
     (view: ShellView | 'stub', _stubId?: string) => {
       if (view === 'stub') return;
       setShellView(view);
+      /* `#/settings` is the index hash — keep the React state in step with it,
+         otherwise a replaceState (no hashchange) would leave a stale section. */
+      if (view === 'settings') setSettingsAtIndex(true);
       if (typeof window !== 'undefined') {
         const next = view === 'project-create' ? hashForProjectCreate() : hashForShellView(view);
         if (window.location.hash !== next) {
@@ -598,6 +735,69 @@ export function ChatShell() {
     void refreshProjects();
   }, [refreshProjects, refreshSessionShelf]);
 
+  /**
+   * Stage 4: one read of the caller's catalog for the `+` → Skills panel. A failure is not
+   * an error state: the panel then offers «Все навыки» only, which is still a door to the
+   * page — a turn must never be blocked because the picker could not load.
+   */
+  useEffect(() => {
+    const controller = new AbortController();
+    listSkills(200, 0, userId, orgId, controller.signal)
+      .then(page => {
+        if (controller.signal.aborted) return;
+        setSkillOptions(
+          page.items
+            .filter(card => card.installed)
+            .map(card => ({
+              name: card.name,
+              description: card.description,
+              category: card.category ?? null,
+            }))
+        );
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        console.warn('Skill catalog load failed:', err);
+      });
+    return () => controller.abort();
+  }, [orgId, userId]);
+
+  const toggleAttachedSkill = useCallback(
+    (name: string) => {
+      const source = skillOptions.find(candidate => candidate.name === name);
+      const outcome = toggleSkillPin(attachedSkills, name, source, INTENT_ATTACHED_SKILL_LIMIT);
+      if (outcome.status === 'limit') {
+        toast.error(t('composer.skillLimit', { count: INTENT_ATTACHED_SKILL_LIMIT }));
+        return;
+      }
+      setAttachedSkills(outcome.pins);
+    },
+    [attachedSkills, skillOptions]
+  );
+
+  const removeAttachedSkill = useCallback((name: string) => {
+    setAttachedSkills(current => current.filter(skill => skill.name !== name));
+  }, []);
+
+  /**
+   * "Try it" from the skills page: pin the skill for the next message and land on the
+   * composer. It *adds* rather than toggles — the user clicked "use", not "switch" — so a
+   * skill that is already pinned stays pinned and is not silently dropped.
+   */
+  const useSkillFromCatalog = useCallback(
+    (name: string) => {
+      const source = skillOptions.find(candidate => candidate.name === name);
+      const outcome = addSkillPin(attachedSkills, name, source, INTENT_ATTACHED_SKILL_LIMIT);
+      if (outcome.status === 'limit') {
+        toast.error(t('composer.skillLimit', { count: INTENT_ATTACHED_SKILL_LIMIT }));
+        return;
+      }
+      if (outcome.status === 'added') setAttachedSkills(outcome.pins);
+      navigateShell('chat');
+    },
+    [attachedSkills, navigateShell, skillOptions]
+  );
+
   const handleCreateProject = useCallback(
     async (title: string) => {
       try {
@@ -645,11 +845,78 @@ export function ChatShell() {
    * кадр заменяет её документом (A5, layout shift = 0).
    */
   const [pendingLead, setPendingLead] = useState<string | null>(null);
+  /** Continuity world status for composer chrome (ADR 0032) — last finished turn. */
+  const [answerSourceChrome, setAnswerSourceChrome] = useState<AnswerSourceChrome | null>(null);
   /**
    * Канал озвучивания (084, W2). Лента — `role="log"` с `aria-live="off"`, поэтому
    * прогресс объявляется отдельно: ровно один раз на закрытый блок.
    */
   const [a11yAnnouncement, a11y] = useStreamAnnouncer();
+
+  /**
+   * Account switch (exchange me.id / host user.id): drop prior dialog UI + pins.
+   * Server sessions are already scoped by JWT ``sub``; React state is not.
+   *
+   * Сброс состояния живёт в рендере, а не в эффекте: это документированный React
+   * паттерн «adjust state when a prop changes», и он применяется до коммита —
+   * кадр с диалогом прошлого аккаунта не показывается вовсе. Эффект с теми же
+   * `setState` дал бы второй проход и предупреждение `set-state-in-effect` (084);
+   * правило включено и для остальных эффектов остаётся рабочим.
+   *
+   * Побочные действия (тред, пины, перезагрузка полки) — отдельным эффектом
+   * ниже: они не состояние.
+   */
+  const actorId = userId.trim();
+  const [scopedActorId, setScopedActorId] = useState(actorId);
+  /**
+   * Чипы прошлого аккаунта. Снимаются с экрана в рендере, а object URL
+   * освобождаются в эффекте: `revoke` — освобождение ресурса, не состояние,
+   * и в рендере ему не место (React вправе отбросить рендер).
+   */
+  const droppedAttachmentsRef = useRef<readonly AttachmentDraft[]>([]);
+  if (scopedActorId !== actorId) {
+    setScopedActorId(actorId);
+    // Пустой id — идентичность ещё не пришла: аккаунт не менялся, сбрасывать нечего.
+    if (scopedActorId.length > 0 && actorId.length > 0) {
+      droppedAttachmentsRef.current = attachments;
+      setMessages([]);
+      setAnswerSourceChrome(null);
+      setSessionShelf([]);
+      setAttachments([]);
+      setArtifactMessageId(null);
+      setFilesRail(null);
+      setPinnedThreadIds([]);
+    }
+  }
+
+  /**
+   * Account switch vs host handshake. The first host context replaces the
+   * in-memory standalone identity (`user-…`) with the real account; that is a
+   * handshake, not a login switch, so the host thread from that context must
+   * survive. Only a change between two HOST identities (Канцлер login switch,
+   * exchange `me.id`) starts a new thread.
+   */
+  const priorActorRef = useRef({ actorId, mode });
+  useEffect(() => {
+    const prior = priorActorRef.current;
+    priorActorRef.current = { actorId, mode };
+    const bothInHost = prior.mode === 'host' && mode === 'host';
+    if (!bothInHost) return;
+    if (prior.actorId.length === 0 || actorId.length === 0 || prior.actorId === actorId) return;
+    startNewThreadInRuntime();
+    clearPinnedThreadIds();
+    a11y.reset();
+    void refreshSessionShelf();
+    void refreshProjects();
+  }, [a11y, actorId, mode, refreshProjects, refreshSessionShelf]);
+
+  useEffect(() => {
+    const dropped = droppedAttachmentsRef.current;
+    if (dropped.length === 0) return;
+    droppedAttachmentsRef.current = [];
+    revokeAttachmentPreviews(dropped);
+  }, [scopedActorId]);
+
   /** Typed structured preview (`structured_incremental`): title + closed blocks. */
   const [streamTitle, setStreamTitle] = useState<string | null>(null);
   const [streamBlocks, setStreamBlocks] = useState<Array<{ index: number; block: ContentBlock }>>(
@@ -657,6 +924,8 @@ export function ChatShell() {
   );
   /** Attachment filenames for the in-flight turn — cite chips before ``result``. */
   const [streamSourceRefs, setStreamSourceRefs] = useState<string[]>([]);
+  /** Project KB: attachment ids waiting for index HITL mint. */
+  const [indexingAttachmentIds, setIndexingAttachmentIds] = useState(() => new Set<string>());
   /** Preserves bubble height across preview → BlockRenderer to avoid layout jump. */
   const [streamBubbleMinHeight, setStreamBubbleMinHeight] = useState<number | undefined>();
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -664,6 +933,8 @@ export function ChatShell() {
   const showDialogueNav = shouldShowDialogueNav(dialogueNavEntries);
   /** Kimi only floats «scroll to latest» while the reader is above the end. */
   const [isAtThreadEnd, setIsAtThreadEnd] = useState(true);
+  /** Same fact for observers: state is stale inside a long-lived ResizeObserver. */
+  const isAtThreadEndRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
@@ -701,15 +972,29 @@ export function ChatShell() {
     const root = transcriptRef.current;
     if (!root) return;
     const sync = () => {
-      setIsAtThreadEnd(
-        root.scrollHeight - root.clientHeight - root.scrollTop <= TRANSCRIPT_END_SLACK_PX
-      );
+      const atEnd =
+        root.scrollHeight - root.clientHeight - root.scrollTop <= TRANSCRIPT_END_SLACK_PX;
+      isAtThreadEndRef.current = atEnd;
+      setIsAtThreadEnd(atEnd);
     };
     root.addEventListener('scroll', sync, { passive: true });
     // Первый замер — кадром: setState в теле эффекта React 19 не разрешает.
     const frame = window.requestAnimationFrame(sync);
     const observer =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => sync());
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            /*
+             * Лента растёт после плавного scrollTo: высота пузыря разблокируется
+             * кадром позже, HITL-карточка монтируется вместе с ответом. Цель
+             * плавной прокрутки уже посчитана, и низ уезжает из виду. Держим низ,
+             * только если читатель уже был внизу; отведённую вверх ленту не дёргаем.
+             */
+            if (isAtThreadEndRef.current) {
+              scrollContainerTo(root, root.scrollHeight, 'instant');
+            }
+            sync();
+          });
     observer?.observe(root);
     return () => {
       window.cancelAnimationFrame(frame);
@@ -726,6 +1011,29 @@ export function ChatShell() {
       requestAnimationFrame(() => composerInputRef.current?.focus());
     },
     [navigateShell]
+  );
+
+  /**
+   * «Использовать» в каталоге плагинов (ADR-0043 S3).
+   *
+   * Документный инструмент — это не переключатель, а носитель ответа: сервер отдаёт файл,
+   * когда формат назван (A2). Поэтому кнопка кладёт в composer просьбу с тем же глаголом,
+   * который понимает домен, и уводит в чат — пользователь дописывает задачу. Коннектор
+   * просьбы не имеет: его инструменты вызывает модель, и подсказка-шаблон была бы выдумкой,
+   * поэтому там только переход в чат и честное сообщение.
+   */
+  const activatePluginFromCatalog = useCallback(
+    (plugin: { id: string; name: string }) => {
+      const draft = pluginDraftFor(plugin.id, input);
+      navigateShell('chat');
+      if (draft === null) {
+        toast(t('plugins.useInChat', { name: plugin.name }));
+        return;
+      }
+      setInput(draft);
+      requestAnimationFrame(() => composerInputRef.current?.focus());
+    },
+    [input, navigateShell]
   );
 
   /** Same-origin link to this contour — shared by the Invite and Get-app dialogs. */
@@ -861,12 +1169,26 @@ export function ChatShell() {
       chip => chip.status === 'ready' && Boolean(chip.serverId)
     );
     // Send stays blocked while any chip is still uploading or scanning (W1 G04 / W2).
-    return (hasText || hasReadyAttachment) && !busy && !uploading && !overLimit;
-  }, [input, attachments, busy, uploading, overLimit]);
+    // A thread the gate refused cannot accept a turn either: the composer must not
+    // offer an action that can only come back as a 403 toast.
+    return (
+      (hasText || hasReadyAttachment) &&
+      !busy &&
+      !uploading &&
+      !overLimit &&
+      actorReady &&
+      !threadAccessDenied
+    );
+  }, [input, attachments, busy, uploading, overLimit, actorReady, threadAccessDenied]);
 
   const enqueueFiles = useCallback(
     (files: File[], meta: { sourceText?: string; origin?: 'paste' | 'file' } = {}) => {
       if (files.length === 0) return;
+      if (!actorReady) {
+        // Файл создаёт серверную строку под актором — до рукопожатия актора ещё нет.
+        toast(t('error.hostPending'));
+        return;
+      }
       const slots = MAX_ATTACHMENTS_PER_TURN - attachments.length;
       if (slots <= 0) {
         toast.error(t('toast.tooManyFiles', { count: MAX_ATTACHMENTS_PER_TURN }));
@@ -943,7 +1265,7 @@ export function ChatShell() {
             );
             if (failure) toast.error(`${stored.filename}: ${failure}`);
           } catch (err) {
-            const message = err instanceof Error ? err.message : t('toast.uploadFailed');
+            const message = userFacingErrorText(err, t('toast.uploadFailed'));
             setAttachments(prev =>
               prev.map(chip =>
                 chip.localId === localId ? { ...chip, status: 'failed', error: message } : chip
@@ -954,7 +1276,7 @@ export function ChatShell() {
         })();
       }
     },
-    [attachments.length, threadId, userId, orgId, projectId]
+    [attachments.length, threadId, userId, orgId, projectId, actorReady]
   );
 
   const addFiles = useCallback(
@@ -965,19 +1287,20 @@ export function ChatShell() {
   );
 
   const attachPastedText = useCallback(
-    (text: string) => {
+    (text: string): boolean => {
       const slots = MAX_ATTACHMENTS_PER_TURN - attachments.length;
       if (slots <= 0) {
         toast.error(t('composer.pasteSlotFull'));
-        return;
+        return false;
       }
       const file = createPastedTextFile(text);
       if (file === null) {
         toast.error(t('composer.pasteTooLarge', { size: MAX_ATTACHMENT_LABEL }));
-        return;
+        return false;
       }
       enqueueFiles([file], { sourceText: text, origin: 'paste' });
       toast.success(t('composer.pasteConverted'));
+      return true;
     },
     [attachments.length, enqueueFiles]
   );
@@ -986,8 +1309,10 @@ export function ChatShell() {
     (event: ClipboardEvent<HTMLTextAreaElement>) => {
       const pasted = event.clipboardData.getData('text');
       if (!pasted || !shouldAutoAttachText(pasted)) return;
+      // A refused conversion must not swallow the paste: the browser inserts it instead,
+      // so the person keeps their text and reads the toast about why it stayed inline.
+      if (!attachPastedText(pasted)) return;
       event.preventDefault();
-      attachPastedText(pasted);
     },
     [attachPastedText]
   );
@@ -1028,8 +1353,90 @@ export function ChatShell() {
     setFilesRail({ mode: 'list' });
   }, []);
 
+  /** Project KB: HITL index into knowledge.* (never silent — 020). */
+  const indexAttachmentToKnowledge = useCallback(
+    async (attachmentId: string, filename: string) => {
+      setIndexingAttachmentIds(prev => {
+        const next = new Set(prev);
+        next.add(attachmentId);
+        return next;
+      });
+      try {
+        const card = await requestAttachmentIndex(
+          attachmentId,
+          { thread_id: threadId, document_title: filename },
+          userId,
+          orgId
+        );
+        setMessages(prev => {
+          const lastAssistant = [...prev].reverse().find(m => m.role === 'assistant');
+          if (!lastAssistant) {
+            return [
+              ...prev,
+              {
+                id: crypto.randomUUID(),
+                role: 'assistant' as const,
+                document: null,
+                hitlCards: [card],
+                status: 'success' as const,
+              },
+            ];
+          }
+          return prev.map(msg => {
+            if (msg.id !== lastAssistant.id || msg.role !== 'assistant') return msg;
+            const existing = msg.hitlCards ?? [];
+            return { ...msg, hitlCards: [...existing, card] };
+          });
+        });
+        toast.success(t('toast.indexRequested'));
+      } catch (err) {
+        console.warn('Index to knowledge failed:', err);
+        toast.error(t('toast.indexFailed'));
+      } finally {
+        setIndexingAttachmentIds(prev => {
+          const next = new Set(prev);
+          next.delete(attachmentId);
+          return next;
+        });
+      }
+    },
+    [orgId, threadId, userId]
+  );
+
+  /**
+   * Thread files: the server list is authoritative (ADR-0040 §5), the message-derived
+   * rows are only a degraded fallback for when that list cannot be read.
+   *
+   * The list is a snapshot, so it is re-read when the composer gains a new server row
+   * (a file finished uploading after the previous read) and when that row leaves on
+   * send (the chip is staging only; the file must stay in the shelf).
+   */
+  useEffect(() => {
+    const scopedThread = threadId.trim();
+    if (!scopedThread) {
+      return;
+    }
+    let cancelled = false;
+    void fetchThreadAttachments(scopedThread, userId, orgId)
+      .then(list => {
+        if (!cancelled) setFileList({ threadId: scopedThread, items: list.items });
+      })
+      .catch((err: unknown) => {
+        // A failed read must not empty the rail: fall back to what the messages say.
+        if (!cancelled) {
+          setFileList({ threadId: scopedThread, items: null });
+          // 403 = the gate refused us: the rail is empty because the rows are not ours.
+          if (isThreadAccessDenied(err)) setDeniedThreadId(scopedThread);
+        }
+        console.warn('Thread attachments read failed:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [threadId, userId, orgId, threadFilesRefresh, stagedServerKey]);
+
   const threadAttachments = useMemo(() => {
-    const out: { id: string; filename: string; meta: string }[] = [];
+    const fallback: ThreadFileRow[] = [];
     const seen = new Set<string>();
     for (const message of messages) {
       if (message.role !== 'user') continue;
@@ -1041,20 +1448,52 @@ export function ChatShell() {
         if (!id || !name || seen.has(id)) continue;
         seen.add(id);
         const ext = name.includes('.') ? (name.split('.').pop()?.toUpperCase() ?? '') : '';
-        out.push({ id, filename: name, meta: ext });
+        fallback.push({ id, filename: name, meta: ext });
       }
     }
+    const staged: ThreadFileRow[] = [];
     for (const chip of attachments) {
       if (!chip.serverId || seen.has(chip.serverId)) continue;
       seen.add(chip.serverId);
-      out.push({
+      staged.push({
         id: chip.serverId,
         filename: chip.filename,
         meta: attachmentChipMeta(chip.filename, chip.sizeBytes),
       });
     }
-    return out;
-  }, [messages, attachments]);
+    return buildThreadFileList({ serverItems: serverFiles, fallback, staged });
+  }, [messages, attachments, serverFiles]);
+
+  /**
+   * Inline cite chip ``[n]`` → same job as the footer source chip (Kimi dual-pane).
+   * Never ``href="#source-ref-n"``: hash scroll jumped the chat and broke layout.
+   */
+  const handleCiteClick = useCallback(
+    (n: number, label: string) => {
+      const matched = threadAttachments.find(file => attachmentMatchesSourceRef(file, label));
+      if (matched) {
+        openAttachmentPreview(matched.id, matched.filename);
+        return;
+      }
+      const el = document.getElementById(`source-ref-${n}`);
+      if (!el) return;
+      // Тот же закон, что у ленты: двигаем только `.transcript`. `scrollIntoView`
+      // прокрутил бы и документ хоста (СЭД), уводя шапку и композер.
+      const transcript = transcriptRef.current;
+      if (transcript) {
+        const view = transcript.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        if (box.top < view.top || box.bottom > view.bottom) {
+          const maxTop = Math.max(0, transcript.scrollHeight - transcript.clientHeight);
+          const nextTop = transcript.scrollTop + box.top - view.top - TRANSCRIPT_END_SLACK_PX;
+          scrollContainerTo(transcript, Math.max(0, Math.min(maxTop, nextTop)), 'smooth');
+        }
+      }
+      const btn = el.querySelector('button.source-ref-button');
+      if (btn instanceof HTMLButtonElement) btn.click();
+    },
+    [threadAttachments, openAttachmentPreview]
+  );
 
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
@@ -1132,34 +1571,76 @@ export function ChatShell() {
             });
             continue;
           }
-          const { document, requiresReview, hitlCards, revision, responseShape } =
-            parseAssistantPayload(turn.payload, turn.content);
+          const {
+            document,
+            requiresReview,
+            hitlCards,
+            revision,
+            responseShape,
+            answerSource,
+            clarifyAnswerSource,
+            attachmentScope,
+          } = parseAssistantPayload(turn.payload, turn.content);
           const hydratedCards = await hydratePendingHitlCards(hitlCards, userId, orgId);
-          const feedback = (turn.payload as { feedback?: { like?: boolean; dislike?: boolean } })
-            ?.feedback;
           restored.push({
             id: turn.id ?? crypto.randomUUID(),
             role: 'assistant',
             document,
             revision,
+            // The persisted turn id is the formatter task the export binds to.
+            taskId: turn.task_id ?? null,
             responseShape,
+            answerSource,
+            clarifyAnswerSource,
+            attachmentScope,
             hitlCards: hydratedCards,
             _requiresReview: requiresReview,
             _pendingReview: false,
-            _feedbackLike: feedback?.like || false,
-            _feedbackDislike: feedback?.dislike || false,
+            _feedbackLike: false,
+            _feedbackDislike: false,
             status: 'success',
             error: undefined,
           });
         }
+        // Thumbs SoT is message_feedback — never turn.payload.feedback (nothing writes it).
+        try {
+          const ratings = await fetchThreadFeedback(threadId, userId, orgId);
+          for (const msg of restored) {
+            if (msg.role !== 'assistant') continue;
+            const rating = ratings[msg.id];
+            if (rating === 'like') {
+              msg._feedbackLike = true;
+              msg._feedbackDislike = false;
+            } else if (rating === 'dislike') {
+              msg._feedbackLike = false;
+              msg._feedbackDislike = true;
+            }
+          }
+        } catch (feedbackErr) {
+          console.warn('Feedback hydrate failed:', feedbackErr);
+        }
         if (!cancelled) {
           setMessages(restored);
+          const lastAssistant = [...restored]
+            .reverse()
+            .find((msg): msg is AssistantChatMessage => msg.role === 'assistant');
+          setAnswerSourceChrome(
+            lastAssistant?.answerSource
+              ? resolveAnswerSourceChrome({
+                  answerSource: lastAssistant.answerSource,
+                  clarifyAnswerSource: lastAssistant.clarifyAnswerSource,
+                  attachmentScope: lastAssistant.attachmentScope,
+                })
+              : null
+          );
           // Pane is opt-in (user click) — never auto-restore open state (Kimi chat parity).
           setArtifactMessageId(null);
           setFilesRail(null);
           void refreshSessionShelf();
         }
       } catch (err) {
+        // The lenta must not paint as a brand-new chat when the gate refused the thread.
+        if (!cancelled && isThreadAccessDenied(err)) setDeniedThreadId(threadId);
         console.warn('Session hydrate failed:', err);
       }
     })();
@@ -1173,7 +1654,15 @@ export function ChatShell() {
   }, [messages, busy, scrollTranscriptToEnd]);
 
   const handleHitlResolved = useCallback((messageId: string, event: HitlResolvedEvent) => {
-    const { card, resumed, revision, responseShape } = event;
+    const {
+      card,
+      resumed,
+      revision,
+      responseShape,
+      answerSource,
+      clarifyAnswerSource,
+      attachmentScope,
+    } = event;
     setMessages(prev =>
       prev.map(msg => {
         if (msg.id !== messageId || msg.role !== 'assistant') return msg;
@@ -1190,6 +1679,11 @@ export function ChatShell() {
               // C2b: the resumed answer is a new body — judge it by the declared form
               // the envelope carries, not by the form of the answer it replaced.
               responseShape: responseShape ?? null,
+              // A resume runs a new formatter task; the export must bind to that one.
+              taskId: resumed.task_id ?? msg.taskId ?? null,
+              answerSource: answerSource ?? null,
+              clarifyAnswerSource: clarifyAnswerSource === true,
+              attachmentScope: attachmentScope ?? null,
               hitlCards,
               _pendingReview: false,
               _requiresReview: resumed.requires_review,
@@ -1203,30 +1697,90 @@ export function ChatShell() {
             };
       })
     );
+    if (answerSource) {
+      setAnswerSourceChrome(
+        resolveAnswerSourceChrome({
+          answerSource,
+          clarifyAnswerSource,
+          attachmentScope,
+        })
+      );
+    }
     if (resumed?.output) {
       toast.success(t('toast.resuming'));
     }
   }, []);
 
+  const appendApprovalCard = useCallback(
+    async (card: HITLCardView, label: string) => {
+      const hydrated = await hydratePendingHitlCards([card], userId, orgId);
+      setMessages(prev => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          document: textAsDocument(label),
+          hitlCards: hydrated,
+          _requiresReview: true,
+          _pendingReview: false,
+          status: 'partial',
+        },
+      ]);
+    },
+    [userId, orgId]
+  );
+
   const handleMemoryCardCreated = useCallback(
     (card: HITLCardView, label: string) => {
-      void (async () => {
-        const hydrated = await hydratePendingHitlCards([card], userId, orgId);
+      void appendApprovalCard(card, label);
+    },
+    [appendApprovalCard]
+  );
+
+  const handlePythonRun = useCallback(
+    async (sourceText: string) => {
+      try {
+        // ADR 0044: the Run click is the consent — execute and paint the result,
+        // never a second approval card.
+        const result = await executeCode(
+          { thread_id: threadId, source_text: sourceText },
+          userId,
+          orgId
+        );
         setMessages(prev => [
           ...prev,
           {
             id: crypto.randomUUID(),
             role: 'assistant',
-            document: textAsDocument(label),
-            hitlCards: hydrated,
-            _requiresReview: true,
+            document: result.document,
+            _requiresReview: false,
             _pendingReview: false,
-            status: 'partial',
+            status: 'complete',
           },
         ]);
-      })();
+      } catch (err) {
+        // Step-up deployments need MFA re-authentication, which a click cannot
+        // replace: fall back to the approval card instead of silently running.
+        if (err instanceof ApiError && err.status === 409) {
+          try {
+            const card = await requestCodeExecute(
+              { thread_id: threadId, source_text: sourceText },
+              userId,
+              orgId
+            );
+            await appendApprovalCard(card, t('code.runCardLabel'));
+            toast.success(t('toast.codeRunStepUp'));
+          } catch (cardErr) {
+            console.warn('Python Run approval card failed:', cardErr);
+            toast.error(t('toast.codeRunFailed'));
+          }
+          return;
+        }
+        console.warn('Python Run failed:', err);
+        toast.error(t('toast.codeRunFailed'));
+      }
     },
-    [userId, orgId]
+    [appendApprovalCard, orgId, threadId, userId]
   );
 
   async function send() {
@@ -1234,9 +1788,27 @@ export function ChatShell() {
     const outgoing = attachments.filter(chip => chip.status === 'ready' && chip.serverId);
     const attachmentIds = outgoing.map(chip => chip.serverId as string);
     const attachmentNames = outgoing.map(chip => chip.filename);
+    // A pin is a statement about this ask: it is read here and cleared with the input.
+    const pinnedSkillNames = attachedSkills.map(skill => skill.name);
     // Attachment-only send: intent text cannot be empty (API), so use a short default.
     const text = typed || (attachmentIds.length > 0 ? t('composer.pastedDefaultPrompt') : '');
     if (!text || busy || uploading) return;
+    if (!actorReady) {
+      // Ход создаёт сессию под актором: до рукопожатия актор ещё неизвестен.
+      toast(t('error.hostPending'));
+      return;
+    }
+
+    // Сервер отказывает документоразмерному запросу без файла (422
+    // `long_ask_needs_attachment`). Напечатанный текст раньше упирался в этот отказ без
+    // выхода; конвертируем на отправке ровно там же, где конвертируется вставка, — один
+    // порог на оба входа. Дальше человек нажимает отправку уже с файлом (как после paste).
+    // Поле чистим только после успешной конвертации: отказ (нет слота / слишком большой
+    // файл) не должен уничтожать уже напечатанный текст.
+    if (typed && shouldAttachOnSubmit(typed, attachmentIds.length)) {
+      if (attachPastedText(typed)) setInput('');
+      return;
+    }
 
     // Дублируем клиентскую валидацию из `processIntent` — здесь она защищает
     // от случайного сабмита по Enter при вставке слишком длинного текста.
@@ -1256,6 +1828,7 @@ export function ChatShell() {
     const turnStartedAt = markFirstVisualStart();
 
     setInput('');
+    setAttachedSkills([]);
     setBusy(true);
     clearStreamPreview();
     setStreamSourceRefs(attachmentNames);
@@ -1289,10 +1862,14 @@ export function ChatShell() {
       let hasTypedPreview = false;
       let liveRevision: DocumentRevision | null = null;
       let liveResponseShape: string | null = null;
+      let liveAnswerSource: string | null = null;
+      let liveClarifyAnswerSource = false;
+      let liveAttachmentScope: string | null = null;
       const result = await processIntentStream(text, threadId, userId, orgId, attachmentIds, {
         signal: abort.signal,
         composerMode: effectiveComposerMode,
         useMemory: readSettingsPrefs().learnFromChats,
+        attachedSkills: pinnedSkillNames,
         onDocumentTitle: title => {
           hasTypedPreview = true;
           setStreamTitle(title);
@@ -1325,6 +1902,18 @@ export function ChatShell() {
         onResponseShape: shape => {
           liveResponseShape = shape;
         },
+        onAnswerSource: payload => {
+          liveAnswerSource = payload.answerSource;
+          liveClarifyAnswerSource = payload.clarifyAnswerSource;
+          liveAttachmentScope = payload.attachmentScope;
+          setAnswerSourceChrome(
+            resolveAnswerSourceChrome({
+              answerSource: payload.answerSource,
+              clarifyAnswerSource: payload.clarifyAnswerSource,
+              attachmentScope: payload.attachmentScope,
+            })
+          );
+        },
         // Единственный сигнал «что сейчас делает граф» — узел LangGraph.
         onHop: node => setPendingNode(node),
         // Что понято — детерминированная строка сервера, до первого контента.
@@ -1340,6 +1929,9 @@ export function ChatShell() {
         ...buildAssistantMessage({ ...result, hitl_cards: hydratedCards }, assistantId),
         revision: liveRevision,
         responseShape: liveResponseShape,
+        answerSource: liveAnswerSource,
+        clarifyAnswerSource: liveClarifyAnswerSource,
+        attachmentScope: liveAttachmentScope,
       };
       // Document first, then drop preview in the same turn so UI never flashes empty.
       setMessages(prev =>
@@ -1367,8 +1959,9 @@ export function ChatShell() {
         clearStreamPreview();
         return;
       }
-      // Сообщение уже humanized в `errorDetail` (см. client.ts).
-      const message = err instanceof Error ? err.message : t('error.requestFailed');
+      // Текст ошибки уже humanized в `errorDetail`; гейт страхует от служебных
+      // идентификаторов, если их всё же прислал сервер или host.
+      const message = userFacingErrorText(err, t('error.requestFailed'));
       setMessages(prev =>
         prev.map(msg =>
           msg.id === assistantId && msg.role === 'assistant'
@@ -1442,6 +2035,9 @@ export function ChatShell() {
         let hasTextDelta = false;
         let hasTypedPreview = false;
         let liveResponseShape: string | null = null;
+        let liveAnswerSource: string | null = null;
+        let liveClarifyAnswerSource = false;
+        let liveAttachmentScope: string | null = null;
         const result = await processIntentStream(
           userMessage.text,
           threadId,
@@ -1479,6 +2075,18 @@ export function ChatShell() {
             onResponseShape: shape => {
               liveResponseShape = shape;
             },
+            onAnswerSource: payload => {
+              liveAnswerSource = payload.answerSource;
+              liveClarifyAnswerSource = payload.clarifyAnswerSource;
+              liveAttachmentScope = payload.attachmentScope;
+              setAnswerSourceChrome(
+                resolveAnswerSourceChrome({
+                  answerSource: payload.answerSource,
+                  clarifyAnswerSource: payload.clarifyAnswerSource,
+                  attachmentScope: payload.attachmentScope,
+                })
+              );
+            },
           }
         );
         const hydratedCards = await hydratePendingHitlCards(
@@ -1490,6 +2098,9 @@ export function ChatShell() {
         const assistant: AssistantChatMessage = {
           ...buildAssistantMessage({ ...result, hitl_cards: hydratedCards }, placeholderId),
           responseShape: liveResponseShape,
+          answerSource: liveAnswerSource,
+          clarifyAnswerSource: liveClarifyAnswerSource,
+          attachmentScope: liveAttachmentScope,
         };
         setMessages(prev =>
           prev.map(msg => (msg.id === placeholderId && msg.role === 'assistant' ? assistant : msg))
@@ -1516,14 +2127,14 @@ export function ChatShell() {
             msg.id === placeholderId && msg.role === 'assistant'
               ? {
                   ...msg,
-                  error: err instanceof Error ? err.message : t('toast.regenerateFailed'),
+                  error: userFacingErrorText(err, t('toast.regenerateFailed')),
                   _regenerating: false,
                 }
               : msg
           )
         );
         clearStreamPreview();
-        a11y.announceFailure(err instanceof Error ? err.message : t('toast.regenerateFailed'));
+        a11y.announceFailure(userFacingErrorText(err, t('toast.regenerateFailed')));
         toast.error(t('toast.regenerateFailed'));
       } finally {
         if (streamAbortRef.current === abort) {
@@ -1556,24 +2167,27 @@ export function ChatShell() {
       if (!message || message.role !== 'assistant') return;
       if (message._feedbackSending) return;
 
-      const isLike = type === 'like';
-      const isCurrentlyActive = isLike ? message._feedbackLike : message._feedbackDislike;
-      const newActive = !isCurrentlyActive;
+      const current = message._feedbackLike ? 'like' : message._feedbackDislike ? 'dislike' : null;
+      const action = resolveMessageFeedbackAction(current, type);
+      const liked = action === 'like';
+      const disliked = action === 'dislike';
 
       setMessages(prev =>
         prev.map(msg => {
           if (msg.id !== messageId || msg.role !== 'assistant') return msg;
           return {
             ...msg,
-            _feedbackLike: isLike ? newActive : false,
-            _feedbackDislike: isLike ? false : newActive,
+            _feedbackLike: liked,
+            _feedbackDislike: disliked,
             _feedbackSending: true,
           };
         })
       );
 
+      const previousLike = !!message._feedbackLike;
+      const previousDislike = !!message._feedbackDislike;
       try {
-        await sendFeedback(messageId, newActive ? type : 'clear', userId, orgId, threadId);
+        await sendFeedback(messageId, action, userId, orgId, threadId);
         setMessages(prev =>
           prev.map(msg => {
             if (msg.id !== messageId || msg.role !== 'assistant') return msg;
@@ -1582,10 +2196,16 @@ export function ChatShell() {
         );
       } catch (err) {
         console.warn('Feedback not saved on server:', err);
+        // Optimistic UI must roll back — otherwise thumbs look saved while the table is empty.
         setMessages(prev =>
           prev.map(msg => {
             if (msg.id !== messageId || msg.role !== 'assistant') return msg;
-            return { ...msg, _feedbackSending: false };
+            return {
+              ...msg,
+              _feedbackLike: previousLike,
+              _feedbackDislike: previousDislike,
+              _feedbackSending: false,
+            };
           })
         );
         toast.error(t('toast.feedbackFailed'));
@@ -1613,6 +2233,28 @@ export function ChatShell() {
     if (result === 'copied') toast.success(t('action.shareCopied'));
     else if (result === 'failed') toast.error(t('action.shareFailed'));
   }, []);
+
+  /**
+   * Answer export lives with the answer. The artifact pane paints an object, so a
+   * PDF/DOCX button there would hand the user a file of text they cannot see.
+   */
+  const exportMessageDocument = useCallback(
+    (message: ChatMessage, format: DocumentExportFormat) => {
+      if (message.role !== 'assistant' || !message.document) return;
+      const download = EXPORT_DOWNLOADS[format];
+      void download(message.document, threadId, userId, orgId, { taskId: message.taskId })
+        .then(() => {
+          // The server registered the file as a thread attachment (ADR-0040). The
+          // download itself is done; refresh the rail so the new row appears.
+          setThreadFilesRefresh(token => token + 1);
+        })
+        .catch((err: unknown) => {
+          toast.error(t(EXPORT_FAILED_TOAST[format]));
+          console.error(err);
+        });
+    },
+    [threadId, userId, orgId]
+  );
 
   const copyUserMessage = useCallback((message: ChatMessage) => {
     if (message.role !== 'user') return;
@@ -1816,6 +2458,7 @@ export function ChatShell() {
     void refreshSessionShelf();
     startNewThreadInRuntime();
     setMessages([]);
+    setAnswerSourceChrome(null);
     setAttachments(prev => {
       revokeAttachmentPreviews(prev);
       return [];
@@ -1863,6 +2506,7 @@ export function ChatShell() {
       }
       switchThreadInRuntime(id);
       setMessages([]);
+      setAnswerSourceChrome(null);
       setAttachments(prev => {
         revokeAttachmentPreviews(prev);
         return [];
@@ -1898,14 +2542,22 @@ export function ChatShell() {
   /* Home publisher shortcuts — cut products omitted (3D / Build / Design / …). */
   const productChips: ProductChipItem[] = useMemo(
     () => [
-      { id: 'slides', label: t('chip.slides'), icon: <KimiGlyph name="slides" size={18} /> },
+      {
+        id: 'slides',
+        label: t('chip.slides'),
+        icon: <KimiAnimatedGlyph name="slides" size={18} />,
+      },
       {
         id: 'deep',
         label: t('chip.deepResearch'),
-        icon: <KimiGlyph name="deepResearch" size={18} />,
+        icon: <KimiAnimatedGlyph name="deepResearch" size={18} />,
       },
-      { id: 'docs', label: t('chip.docs'), icon: <KimiGlyph name="docs" size={18} /> },
-      { id: 'sheets', label: t('chip.sheets'), icon: <KimiGlyph name="sheets" size={18} /> },
+      { id: 'docs', label: t('chip.docs'), icon: <KimiAnimatedGlyph name="docs" size={18} /> },
+      {
+        id: 'sheets',
+        label: t('chip.sheets'),
+        icon: <KimiAnimatedGlyph name="sheets" size={18} />,
+      },
     ],
     []
   );
@@ -1990,9 +2642,12 @@ export function ChatShell() {
     return (
       <SettingsPage
         section={settingsSection}
+        index={settingsAtIndex}
         onSection={navigateSettings}
+        onIndex={navigateSettingsIndex}
         onBack={() => navigateShell('chat')}
         userName={userName}
+        userAvatarUrl={userAvatarUrl}
         threadId={threadId}
         userId={userId}
         orgId={orgId}
@@ -2004,7 +2659,9 @@ export function ChatShell() {
   return (
     <div
       ref={shellRef}
-      className={`shell${artifactMessage || filesRail ? ' is-artifact-open' : ''}${
+      className={`shell is-view-${shellView}${
+        artifactMessage || filesRail ? ' is-artifact-open' : ''
+      }${
         filesRail?.mode === 'list' ? ' is-files-list' : ''
       }${filesRail?.mode === 'preview' ? ' is-files-preview' : ''}${
         artifactMessage && !filesRail ? ' is-artifact-doc' : ''
@@ -2053,6 +2710,7 @@ export function ChatShell() {
         pinnedThreadIds={pinnedThreadIds}
         onOpenSettings={() => navigateShell('settings')}
         userName={userName}
+        userAvatarUrl={userAvatarUrl}
         offcanvas={isNarrowShell}
         offcanvasHidden={isNarrowShell && sidebarCollapsed}
         labels={{
@@ -2104,9 +2762,11 @@ export function ChatShell() {
       <div className="shell-stage">
         {/*
           Desktop collapsed rail: stage expand control (kimi `.sidebar-main-trigger`).
-          Narrow: TopBar ``showNavToggle`` owns open/close — do not render both.
+          Narrow: the header toggle owns this — except on full-bleed pages, which
+          hide the shell header entirely (the page brings its own), so narrow
+          still needs this floating control or the drawer is unreachable.
         */}
-        {sidebarCollapsed && !isNarrowShell ? (
+        {sidebarCollapsed && (!isNarrowShell || ownsStageHeader(shellView)) ? (
           <span className="sidebar-main-trigger">
             <button
               type="button"
@@ -2115,7 +2775,7 @@ export function ChatShell() {
               aria-keyshortcuts="Control+B"
               onClick={() => setSidebarCollapsed(false)}
             >
-              <KimiGlyph name="toggle" size={20} />
+              <KimiAnimatedGlyph name="toggle" size={20} collapsed />
             </button>
             <span className="history-sidebar__tip" role="tooltip">
               {t('sidebar.expand')}
@@ -2190,11 +2850,13 @@ export function ChatShell() {
                     <PluginsPage
                       activeTab="plugins"
                       onTabChange={tab => navigateShell(tab === 'skills' ? 'skills' : 'plugins')}
+                      onUsePlugin={activatePluginFromCatalog}
                     />
                   ) : (
                     <SkillsPage
                       activeTab="skills"
                       onTabChange={tab => navigateShell(tab === 'skills' ? 'skills' : 'plugins')}
+                      onUseSkill={useSkillFromCatalog}
                     />
                   )}
                 </Suspense>
@@ -2287,7 +2949,26 @@ export function ChatShell() {
                     title={
                       projects.find(p => p.id === projectId)?.title?.trim() || t('sidebar.untitled')
                     }
-                    onAddFiles={files => addFiles(Array.from(files))}
+                    onUploadProjectFile={async file => {
+                      const project = projectId.trim();
+                      if (!project) {
+                        throw new Error(t('project.files.needProject'));
+                      }
+                      const stored = await uploadAttachment(file, {
+                        threadId,
+                        userId,
+                        orgId,
+                        projectId: project,
+                      });
+                      const failure = refusalLabel(stored);
+                      if (failure) {
+                        throw new Error(failure);
+                      }
+                      return {
+                        attachmentId: stored.attachment_id,
+                        filename: stored.filename,
+                      };
+                    }}
                     onRename={() => openRenameProject(projectId)}
                     onPinTop={() => pinProjectTop(projectId)}
                     onDelete={() => {
@@ -2301,6 +2982,14 @@ export function ChatShell() {
               ) : null}
               {isChatSurface(shellView) && !(shellView === 'project' && messages.length === 0) ? (
                 <div className={`transcript-with-nav${showDialogueNav ? ' has-dialogue-nav' : ''}`}>
+                  {threadAccessDenied ? (
+                    <ThreadAccessNotice
+                      title={t('error.sessionForbidden')}
+                      hint={t('thread.accessDeniedHint')}
+                      actionLabel={t('header.newChat')}
+                      onAction={handleNewThread}
+                    />
+                  ) : null}
                   {showDialogueNav ? (
                     <DialogueNav entries={dialogueNavEntries} scrollRootRef={transcriptRef} />
                   ) : null}
@@ -2443,7 +3132,10 @@ export function ChatShell() {
                                 {showStreamPreview ? (
                                   streamDocument ? (
                                     <div className="stream-preview stream-preview--doc">
-                                      <BlockRenderer document={streamDocument} />
+                                      <BlockRenderer
+                                        document={streamDocument}
+                                        onCiteClick={handleCiteClick}
+                                      />
                                     </div>
                                   ) : (
                                     <StreamMarkdownPreview markdown={streamPreview} />
@@ -2459,6 +3151,8 @@ export function ChatShell() {
                                     <BlockRenderer
                                       document={message.document}
                                       revision={devMode ? message.revision : null}
+                                      onCiteClick={handleCiteClick}
+                                      onPythonRun={handlePythonRun}
                                     />
                                     {citationAnchors.length > 0 ? (
                                       <CitationSources
@@ -2521,9 +3215,10 @@ export function ChatShell() {
                                       </ul>
                                     ) : null}
                                     {/*
-                                Anthropic/Kimi: file/artifact pills only under substantial
-                                answers — never under short social/ack (isArtifactWorthy).
-                                Sticky thread attachments alone must not paint cards.
+                                Kimi Work: an artifact card is a pointer to a built object,
+                                never a second copy of the answer. Only a widget document is
+                                artifact-worthy (isArtifactWorthy); prose/table/kv answers stay
+                                inline, and sticky thread attachments alone paint no cards.
                               */}
                                     {documentIsArtifact ? (
                                       <AnswerFileCards
@@ -2572,6 +3267,9 @@ export function ChatShell() {
                                         onRegenerate={() => void regenerateResponse(message.id)}
                                         onLike={() => handleFeedback(message.id, 'like')}
                                         onDislike={() => handleFeedback(message.id, 'dislike')}
+                                        onExportPdf={() => exportMessageDocument(message, 'pdf')}
+                                        onExportDocx={() => exportMessageDocument(message, 'docx')}
+                                        onExportXlsx={() => exportMessageDocument(message, 'xlsx')}
                                         liked={!!message._feedbackLike}
                                         disliked={!!message._feedbackDislike}
                                         regenerating={!!message._regenerating}
@@ -2624,6 +3322,7 @@ export function ChatShell() {
                   </IconButton>
                 ) : null}
                 {messages.length === 0 &&
+                !threadAccessDenied &&
                 (isHomeView(shellView) || shellView === 'deep-research') ? (
                   <div
                     className={`composer-hero${LOGO_VIEWS.has(shellView) ? '' : ' is-logo-hidden'}`}
@@ -2672,6 +3371,10 @@ export function ChatShell() {
                   composerInputRef={composerInputRef}
                   attachmentAccept={ATTACHMENT_ACCEPT}
                   onFilesSelected={files => addFiles(files)}
+                  attachedSkills={attachedSkills}
+                  onRemoveSkill={removeAttachedSkill}
+                  skillOptions={skillOptions}
+                  onToggleSkill={toggleAttachedSkill}
                   projectId={projectId}
                   projects={projects.map(proj => ({ id: proj.id, title: proj.title }))}
                   onProjectChange={id => {
@@ -2691,8 +3394,15 @@ export function ChatShell() {
                     else if (action.kind === 'webSearch') {
                       setWebSearchPref(action.mode);
                       setModeIntent(action.mode === 'auto' ? 'web_search' : null);
-                    } else if (action.kind === 'plugin')
-                      toast(t('plugins.installSoon', { name: action.id }));
+                    } else if (action.kind === 'plugin') {
+                      /* Тот же смысл, что «Использовать» на витрине: носитель → в composer,
+                         коннектор → на страницу плагинов, где сказано, чего не хватает. */
+                      if (isCarrierPlugin(action.id)) {
+                        activatePluginFromCatalog({ id: action.id, name: action.id });
+                      } else {
+                        navigateShell('plugins');
+                      }
+                    }
                   }}
                   productMode={
                     PRODUCT_MODES[shellView]
@@ -2702,9 +3412,9 @@ export function ChatShell() {
                         }
                       : undefined
                   }
-                  showEmptyChrome={messages.length === 0}
+                  showEmptyChrome={messages.length === 0 && !threadAccessDenied}
                   productChips={
-                    messages.length === 0 && shellView === 'chat' ? (
+                    messages.length === 0 && !threadAccessDenied && shellView === 'chat' ? (
                       <ProductChips
                         chips={productChips}
                         onSelect={id => {
@@ -2715,7 +3425,7 @@ export function ChatShell() {
                     ) : null
                   }
                   landingTail={
-                    messages.length === 0 ? (
+                    messages.length === 0 && !threadAccessDenied ? (
                       shellView === 'deep-research' ? (
                         <FeaturedResearchCases
                           onSelect={title => {
@@ -2804,12 +3514,15 @@ export function ChatShell() {
                   toolsSlot={
                     messages.length > 0 ? (
                       <div className="composer-context is-open">
-                        <MemoryActions
-                          threadId={threadId}
-                          userId={userId}
-                          orgId={orgId}
-                          disabled={busy}
-                          onCardCreated={handleMemoryCardCreated}
+                        <AnswerSourceStatus
+                          chrome={answerSourceChrome}
+                          labels={{
+                            group: t('composer.answerSource.group'),
+                            knowledge: t('composer.answerSource.knowledge'),
+                            edms: t('composer.answerSource.edms'),
+                            attachments: t('composer.answerSource.attachments'),
+                            clarify: t('composer.answerSource.clarify'),
+                          }}
                         />
                       </div>
                     ) : null
@@ -2840,43 +3553,21 @@ export function ChatShell() {
               onClose={() => setFilesRail(null)}
               onSelectFile={openAttachmentPreview}
               onShowList={openAttachmentsList}
+              onIndexToKnowledge={
+                projectId.trim()
+                  ? (id, name) => {
+                      void indexAttachmentToKnowledge(id, name);
+                    }
+                  : undefined
+              }
+              indexingAttachmentIds={indexingAttachmentIds}
+              indexRequiresProject={!projectId.trim() && threadAttachments.length > 0}
             />
           ) : artifactMessage?.document ? (
             <ArtifactPane
               document={artifactMessage.document}
-              revision={artifactMessage.revision}
               messageId={artifactMessage.id}
-              userId={userId}
-              orgId={orgId}
-              busy={busy}
-              feedbackLike={artifactMessage._feedbackLike}
-              feedbackDislike={artifactMessage._feedbackDislike}
-              feedbackSending={artifactMessage._feedbackSending}
-              regenerating={artifactMessage._regenerating}
               onClose={() => setArtifactMessageId(null)}
-              onLike={() => handleFeedback(artifactMessage.id, 'like')}
-              onDislike={() => handleFeedback(artifactMessage.id, 'dislike')}
-              onCopy={() => copyMessageContent(artifactMessage)}
-              onShare={() => void shareMessageContent(artifactMessage)}
-              onExportPdf={() => {
-                if (!artifactMessage.document) return;
-                void downloadDocumentPdf(artifactMessage.document, threadId, userId, orgId).catch(
-                  (err: unknown) => {
-                    toast.error(t('toast.pdfFailed'));
-                    console.error(err);
-                  }
-                );
-              }}
-              onExportDocx={() => {
-                if (!artifactMessage.document) return;
-                void downloadDocumentDocx(artifactMessage.document, threadId, userId, orgId).catch(
-                  (err: unknown) => {
-                    toast.error(t('toast.docxFailed'));
-                    console.error(err);
-                  }
-                );
-              }}
-              onRegenerate={() => void regenerateResponse(artifactMessage.id)}
             />
           ) : null}
         </div>

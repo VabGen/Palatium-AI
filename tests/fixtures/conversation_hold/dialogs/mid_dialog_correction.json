@@ -1,0 +1,56 @@
+{
+  "case_id": "ch_mid_dialog_correction",
+  "hold_class": "mid_dialog_correction",
+  "note": "User corrects an earlier fact; writer keeps the correction ask; redact may collapse superseded assistant turns (ideal min_assistant=1).",
+  "turns": [
+    {
+      "role": "user",
+      "content": "срок сдачи — пятница"
+    },
+    {
+      "role": "assistant",
+      "content": "Записал: сдача в пятницу."
+    },
+    {
+      "role": "user",
+      "content": "добавь ещё владельца — Иванова"
+    },
+    {
+      "role": "assistant",
+      "content": "Владелец: Иванова. Срок: пятница."
+    },
+    {
+      "role": "user",
+      "content": "нет, срок — понедельник, пятница была ошибка"
+    },
+    {
+      "role": "assistant",
+      "content": "Исправил: сдача в понедельник."
+    },
+    {
+      "role": "user",
+      "content": "напомни срок"
+    }
+  ],
+  "check_turn_index": 6,
+  "writer": {
+    "task_kind": "social_conversation",
+    "refers_to_prior": true,
+    "user_text": "напомни срок"
+  },
+  "expected": {
+    "min_assistant_messages": 1,
+    "must_retain": [
+      "понедельник"
+    ],
+    "must_absent": []
+  },
+  "ideal": {
+    "min_assistant_messages": 1,
+    "must_retain": [
+      "понедельник",
+      "пятница была ошибка"
+    ],
+    "must_absent": []
+  }
+}

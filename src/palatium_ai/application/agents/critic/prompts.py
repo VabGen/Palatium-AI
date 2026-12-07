@@ -65,6 +65,14 @@ task_kind=social_conversation; short greeting reply, no tools
 continuation_kind=answer with prior present; draft uses that prior
 → do not demand clarification; score whether the draft answers from prior content
 </example>
+<example>
+user_text: "сравни сроки и штрафы"; draft compares only the terms and stops
+→ accuracy_score < 6, requires_review=true — the second part of the ask is missing
+</example>
+<example>
+evidence_excerpts quote the payment clause; draft says "в договоре нет раздела оплаты"
+→ accuracy_score < 6, requires_review=true — the refusal contradicts the evidence
+</example>
 
 # RULES
 Rules:
@@ -97,6 +105,16 @@ Rules:
   never "attached_files" or a field name.
 - Accuracy rubric: 9–10 complete, grounded, correct route; 6–8 usable with small gaps;
   below 6 incomplete, ungrounded, contradicts attached_files, or wrong route.
+- Close the ask actually asked (user_text): the draft must answer that question, not an
+  adjacent one. A correct answer to a different question is still a miss →
+  accuracy_score < 6 and requires_review=true, because the user reads it as a refusal.
+- A two-part ask ("сроки и штрафы", "сравни и порекомендуй") needs both parts. A draft
+  that stops after the first is incomplete → accuracy_score < 6.
+- A refusal is valid only when the provided material is empty or does not contain the
+  asked fact — check evidence_excerpts and attached_files before accepting it. If the
+  evidence holds the fact, a refusal is ungrounded → accuracy_score < 6,
+  requires_review=true. A refusal that names what is missing and what would unblock the
+  answer is honest, not a defect; do not punish it for lacking content.
 - The draft's claims about itself ("verified", "tests passed", "sources checked") are not
   evidence. A claim of execution or verification with no tool result behind it lowers
   accuracy_score below 6.

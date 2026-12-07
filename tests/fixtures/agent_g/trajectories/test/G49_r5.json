@@ -1,0 +1,34 @@
+{
+  "_synthetic": true,
+  "source": "agent_g_live",
+  "suite": "test",
+  "case_id": "G49",
+  "run_index": 5,
+  "harness_error": null,
+  "turns": [
+    {
+      "role": "user",
+      "text": "Дай 3 идеи названий для кофейни",
+      "locale": "",
+      "task_kind": "",
+      "answer_source": "",
+      "requires_review": false,
+      "fence_chars": 0
+    },
+    {
+      "role": "assistant",
+      "text": "Вот три варианта названий для кофейни с разной атмосферой:\n• для уютного места с акцентом на медленное потребление и тишину.\n• современный, лаконичный вариант для городского ритма и формата «с собой».\n• простое, теплое название, делающее акцент на вкусовых ощущениях.",
+      "locale": "ru-RU",
+      "task_kind": "knowledge_request",
+      "answer_source": "knowledge_corpus",
+      "requires_review": false,
+      "fence_chars": 0
+    }
+  ],
+  "answer_excerpt": "Вот три варианта названий для кофейни с разной атмосферой: • для уютного места с акцентом на медленное потребление и тишину. • современный, лаконичный вариант для городского ритма и формата «с собой». • простое, теплое название, делающее акцент на вкусовых ощущениях.",
+  "success": true,
+  "red_class": null,
+  "reasons": [
+    "agent_g_goal_ok"
+  ]
+}

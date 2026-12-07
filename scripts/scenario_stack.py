@@ -66,6 +66,7 @@ from palatium_ai.domain.agents.agent_config import AgentConfig
 from palatium_ai.domain.memory.namespaces import user_namespace
 from palatium_ai.domain.memory.profile_facts import ProfileSlot, profile_entry_key
 from palatium_ai.domain.memory.turns import DialogRole, DialogTurn, DialogTurnWindow
+from palatium_ai.domain.ports.mcp import MCPRegistryPort
 from palatium_ai.domain.ports.turn_state import TurnStateVersionConflictError
 from palatium_ai.domain.sessions.models import SessionRecord
 from palatium_ai.infrastructure.hitl.memory_store import InMemoryHitlCardStore
@@ -78,6 +79,7 @@ if TYPE_CHECKING:
     from langgraph.graph.state import CompiledStateGraph
 
     from palatium_ai.application.services.session_service import SessionService
+    from palatium_ai.domain.hitl.ports import HitlCardStore
     from palatium_ai.domain.mcp.models import MCPToolCall, MCPToolDescriptor, MCPToolResult, MCPToolSummary
     from palatium_ai.domain.ports.llm import LLMPort
 
@@ -112,6 +114,9 @@ class ScenarioStack:
     sessions: InMemorySessionService
     user_id: str
     org_id: str | None
+    #: Runner-only: the store the graph minted its HITL cards into, so a harness can
+    #: count approvals a write tool actually obtained instead of inferring them.
+    hitl_cards: HitlCardStore | None = None
 
 
 class ScenarioLLMFactory(LLMClientFactory):
@@ -369,9 +374,10 @@ async def build_scenario_stack(
     faults: tuple[FaultRule, ...] = (),
     allow_faults: bool = False,
     checkpointer: BaseCheckpointSaver[str] | None = None,
-    mcp_registry: object | None = None,
+    mcp_registry: MCPRegistryPort | None = None,
     attachment_service: object | None = None,
     llm_factory: ScenarioLLMFactory | None = None,
+    hitl_store: HitlCardStore | None = None,
 ) -> ScenarioStack:
     """Assemble the real graph + real LLM clients over in-memory stores.
 
@@ -387,9 +393,7 @@ async def build_scenario_stack(
     # only here — is the stub card the runner bills against; it is an estimate, not an
     # invoice (``cost_source="local_card"`` in the report).
     register_tier_costs()
-    factory = llm_factory or ScenarioLLMFactory(
-        settings, ledger=ledger, faults=faults, allow_faults=allow_faults
-    )
+    factory = llm_factory or ScenarioLLMFactory(settings, ledger=ledger, faults=faults, allow_faults=allow_faults)
     harness = Harness(llm_factory=factory)
     registry = mcp_registry if mcp_registry is not None else OfflineMcpRegistry()
 
@@ -397,7 +401,8 @@ async def build_scenario_stack(
     dialog = InMemoryDialogTurnStore()
     sessions = InMemorySessionService()
     scratchpad = SessionScratchpadService(memory)
-    hitl = HitlService(InMemoryHitlCardStore(), signing_secret=_SCENARIO_HITL_SECRET)
+    cards = hitl_store if hitl_store is not None else InMemoryHitlCardStore()
+    hitl = HitlService(cards, signing_secret=_SCENARIO_HITL_SECRET)
 
     gate = MemoryMutationGate(
         save_service=MemorySaveService(hitl_service=hitl, mcp_registry=registry, scratchpad=scratchpad),
@@ -418,6 +423,9 @@ async def build_scenario_stack(
             RESEARCHER_CONFIG,
             llm=factory.get_client_for_agent(RESEARCHER_CONFIG),
             mcp_registry=registry,
+            # ADR 0033 (P5): same flag the API reads, so the H/N live arms measure the
+            # product's code path rather than a harness-only branch.
+            bounded_tool_selection=settings.orchestration.bounded_tool_selection,
         ),
         critic_agent=CriticAgent(harness, CRITIC_CONFIG),
         formatter_agent=FormatterAgent(harness, formatter_config.FORMATTER_CONFIG),
@@ -462,6 +470,7 @@ async def build_scenario_stack(
         sessions=sessions,
         user_id=user_id,
         org_id=org_id,
+        hitl_cards=cards,
     )
 
 

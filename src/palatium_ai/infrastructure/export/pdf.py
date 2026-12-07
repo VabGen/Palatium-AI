@@ -4,8 +4,7 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
-from pathlib import Path
+from io import BytesIO
 
 from fpdf import FPDF
 from structlog import get_logger
@@ -26,8 +25,40 @@ from palatium_ai.domain.content import (
     TableBlock,
     WidgetBlock,
 )
+from palatium_ai.infrastructure.export.charts import (
+    CHART_PIXEL_HEIGHT,
+    CHART_PIXEL_WIDTH,
+    render_chart_png,
+)
+from palatium_ai.infrastructure.export.fonts import unicode_font_path
 
 logger = get_logger(__name__)
+
+#: Фон врезки по тону — тот важный случай ответа не должен теряться в прозе.
+_CALLOUT_FILL = {
+    "info": (238, 242, 255),
+    "success": (235, 251, 238),
+    "warning": (255, 244, 230),
+    "danger": (255, 240, 240),
+}
+_TABLE_HEADER_FILL = (241, 243, 245)
+_TABLE_ZEBRA_FILL = (250, 251, 252)
+_CODE_FILL = (243, 244, 246)
+_HEADING_RGB = (30, 41, 59)
+_FOOTER_RGB = (110, 118, 129)
+
+
+class _AnswerPdf(FPDF):
+    """PDF ответа: нумерация страниц в подвале (распечатанный ответ не «плывёт»)."""
+
+    footer_font: str = "Helvetica"
+
+    def footer(self) -> None:
+        self.set_y(-12)
+        self.set_font(self.footer_font, size=8)
+        self.set_text_color(*_FOOTER_RGB)
+        self.cell(0, 8, f"{self.page_no()} / {{nb}}", align="R")
+        self.set_text_color(0, 0, 0)
 
 
 class ContentDocumentPdfExporter:
@@ -35,11 +66,13 @@ class ContentDocumentPdfExporter:
 
     def export(self, document: ContentDocument) -> bytes:
         """Сериализует ContentDocument в PDF (Unicode-шрифт)."""
-        pdf = FPDF()
+        pdf = _AnswerPdf()
         pdf.set_auto_page_break(auto=True, margin=16)
+        pdf.alias_nb_pages()
         pdf.add_page()
 
         font_name = _register_unicode_font(pdf)
+        pdf.footer_font = font_name
         pdf.set_font(font_name, size=12)
 
         if document.title:
@@ -96,7 +129,9 @@ def _render_heading(pdf: FPDF, font_name: str, block: object) -> bool:
         return False
     size = {1: 16, 2: 14, 3: 12}[block.level]
     pdf.set_font(font_name, style="B", size=size)
+    pdf.set_text_color(*_HEADING_RGB)
     _write(pdf, block.text, line_height=8)
+    pdf.set_text_color(0, 0, 0)
     pdf.ln(2)
     pdf.set_font(font_name, size=12)
     return True
@@ -133,15 +168,17 @@ def _render_table(pdf: FPDF, font_name: str, block: object) -> bool:
         return False
     col_w = pdf.epw / max(len(block.columns), 1)
     pdf.set_font(font_name, style="B", size=11)
+    pdf.set_fill_color(*_TABLE_HEADER_FILL)
     pdf.set_x(pdf.l_margin)
     for col in block.columns:
-        pdf.cell(col_w, 8, col[:40], border=1)
+        pdf.cell(col_w, 8, col[:40], border=1, fill=True)
     pdf.ln()
     pdf.set_font(font_name, size=10)
-    for row in block.rows:
+    for row_index, row in enumerate(block.rows, start=1):
+        pdf.set_fill_color(*(_TABLE_ZEBRA_FILL if row_index % 2 == 0 else (255, 255, 255)))
         pdf.set_x(pdf.l_margin)
         for cell in row:
-            pdf.cell(col_w, 8, str(cell)[:40], border=1)
+            pdf.cell(col_w, 8, str(cell)[:40], border=1, fill=True)
         pdf.ln()
     pdf.ln(2)
     pdf.set_font(font_name, size=12)
@@ -153,7 +190,10 @@ def _render_callout(pdf: FPDF, font_name: str, block: object) -> bool:
         return False
     title = f"[{block.tone}] {block.title}: " if block.title else f"[{block.tone}] "
     pdf.set_font(font_name, style="B", size=11)
-    _write(pdf, title + block.body)
+    pdf.set_fill_color(*_CALLOUT_FILL.get(block.tone, _CALLOUT_FILL["info"]))
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(0, 6, title + block.body, fill=True, new_x="LMARGIN", new_y="NEXT")
+    pdf.set_fill_color(255, 255, 255)
     pdf.set_font(font_name, size=12)
     pdf.ln(2)
     return True
@@ -163,8 +203,11 @@ def _render_code(pdf: FPDF, font_name: str, block: object) -> bool:
     if not isinstance(block, CodeBlock):
         return False
     pdf.set_font(font_name, size=9)
+    pdf.set_fill_color(*_CODE_FILL)
     label = f"{block.filename} ({block.language})" if block.filename else block.language
-    _write(pdf, f"[{label}]\n{block.content}", line_height=5)
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(0, 5, f"[{label}]\n{block.content}", fill=True, new_x="LMARGIN", new_y="NEXT")
+    pdf.set_fill_color(255, 255, 255)
     pdf.set_font(font_name, size=12)
     pdf.ln(2)
     return True
@@ -210,6 +253,26 @@ def _render_chart(pdf: FPDF, font_name: str, block: object) -> bool:
     _ = font_name
     if not isinstance(block, ChartBlock):
         return False
+    image = render_chart_png(block)
+    if image is not None:
+        _place_chart_image(pdf, image)
+        return True
+    _write_chart_data(pdf, block)
+    return True
+
+
+def _place_chart_image(pdf: FPDF, image: bytes) -> None:
+    """Ставит PNG графика на всю полезную ширину (с переносом страницы при нехватке места)."""
+    width = pdf.epw
+    height = width * CHART_PIXEL_HEIGHT / CHART_PIXEL_WIDTH
+    if pdf.get_y() + height + 8 > pdf.h - pdf.b_margin:
+        pdf.add_page()
+    pdf.image(BytesIO(image), x=pdf.l_margin, w=width)
+    pdf.ln(4)
+
+
+def _write_chart_data(pdf: FPDF, block: ChartBlock) -> None:
+    """Текстовый дамп графика: если картинка невозможна, данные всё равно печатаются."""
     title = block.title or "Chart"
     labels = ", ".join(block.labels)
     _write(pdf, f"{title} [{block.kind}]: {labels}")
@@ -217,7 +280,6 @@ def _render_chart(pdf: FPDF, font_name: str, block: object) -> bool:
         values = ", ".join(str(v) for v in series.values)
         _write(pdf, f"  {series.name}: {values}")
     pdf.ln(2)
-    return True
 
 
 def _render_divider(pdf: FPDF, font_name: str, block: object) -> bool:
@@ -241,27 +303,8 @@ def _render_widget(pdf: FPDF, font_name: str, block: object) -> bool:
 
 
 # ---- Шрифт ----
-@lru_cache(maxsize=1)
-def _font_path() -> Path | None:
-    """Поиск Unicode-шрифта в проекте или системе."""
-    project_font = Path(__file__).resolve().parent / "fonts" / "DejaVuSans.ttf"
-    if project_font.is_file():
-        return project_font
-
-    candidates = [
-        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-        Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
-        Path("C:/Windows/Fonts/arial.ttf"),
-        Path("C:/Windows/Fonts/segoeui.ttf"),
-    ]
-    for path in candidates:
-        if path.is_file():
-            return path
-    return None
-
-
 def _register_unicode_font(pdf: FPDF) -> str:
-    path = _font_path()
+    path = unicode_font_path()
     if path is None:
         logger.warning("Unicode font not found. Using Helvetica (Cyrillic will not render).")
         return "Helvetica"

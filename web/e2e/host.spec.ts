@@ -32,6 +32,30 @@ async function ask(page: Page, text: string): Promise<void> {
 }
 
 /**
+ * Развернуть рейл истории: по умолчанию он свёрнут, и кнопка «Новый чат» не
+ * рендерится вовсе (а не просто невидима). В узком окне раскрытие живёт в
+ * шапке (`.top-bar__nav--expand`), на широкой сцене — отдельный контрол
+ * `.sidebar-main-trigger__button--expand`; берём тот, что отрисован.
+ */
+async function expandSidebar(page: Page): Promise<void> {
+  await page
+    .locator('.top-bar__nav--expand, .sidebar-main-trigger__button--expand')
+    .first()
+    .click();
+}
+
+/** Закрыть узкий drawer: сцена под ним перекрыта `.nav-scrim`, и клик не дойдёт. */
+async function collapseSidebar(page: Page): Promise<void> {
+  const scrim = page.locator('.nav-scrim');
+  if (await scrim.isVisible().catch(() => false)) await scrim.click();
+}
+
+/** Dev-бейджи (включая `автономно`) видны только в dev-режиме: Ctrl+Shift+D. */
+async function enableDevMode(page: Page): Promise<void> {
+  await page.keyboard.press('Control+Shift+D');
+}
+
+/**
  * Пути, по которым виджет просил историю диалога.
  *
  * Порядок фиксации в моке — порядок ПРИХОДА запросов, а не порядок их отправки:
@@ -54,7 +78,9 @@ test.describe('атрибуты хоста', () => {
     await server.install(page);
     await openWidget(page);
 
-    await expect(page.getByRole('button', { name: 'Новый диалог' })).toBeVisible();
+    await expandSidebar(page);
+    await expect(page.getByRole('button', { name: 'Новый чат' })).toBeVisible();
+    await collapseSidebar(page);
     await page.locator('.composer-textarea').fill('Составь письмо');
     await page.getByRole('button', { name: 'Отправить сообщение' }).click();
     await expect(page.locator('.msg.assistant:not(.pending)')).toHaveCount(1);
@@ -65,11 +91,12 @@ test.describe('атрибуты хоста', () => {
       .locator('palatium-assistant')
       .evaluate(element => element.setAttribute('lang', 'en'));
 
+    await expandSidebar(page);
     await expect(page.getByRole('button', { name: 'New chat' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Новый диалог' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Новый чат' })).toHaveCount(0);
     await expect(page.locator('.composer-textarea')).toHaveAttribute(
       'placeholder',
-      'Message Palatium…'
+      'Ask anything. Images work too.'
     );
     // Язык фрагмента меняется вместе с интерфейсом: иначе скринридер читает
     // английский текст русским голосом.
@@ -96,13 +123,14 @@ test.describe('локаль контекста', () => {
     // Стенд (как и любой host) пиннит язык атрибутом; снимаем его, чтобы локаль
     // браузера стала наблюдаемой — иначе `lang` перекрывает контекст.
     await page.locator(ASSISTANT).evaluate(element => element.removeAttribute('lang'));
+    await expandSidebar(page);
     await expect(page.getByRole('button', { name: 'New chat' })).toBeVisible();
 
     // `GE` объявлена в СЭД, но ресурсов для неё нет: их `i18n.js` рендерит RU
     // (`fallbackLng`). Значит и виджет обязан быть русским, хотя браузер — en-US:
     // иначе внутри русской страницы появится англоязычная панель.
     await sendHostContext(page, hostContextForTest({ localization: 'GE' }));
-    await expect(page.getByRole('button', { name: 'Новый диалог' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Новый чат' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'New chat' })).toHaveCount(0);
 
     // Явный `lang` на элементе остаётся рычагом host'а, если ресурсы появятся.
@@ -110,7 +138,7 @@ test.describe('локаль контекста', () => {
     await expect(page.getByRole('button', { name: 'New chat' })).toBeVisible();
   });
 
-  test("форматы даты и числа следуют языку host'а, а не языку браузера", async ({ page }) => {
+  test("дата в HITL-карточке и подпись риска следуют языку host'а", async ({ page }) => {
     const server = defaultApi();
     server.reply('intents.process.stream', {
       json: formatterResult({ output: null, hitl_cards: [toolCard()] }),
@@ -123,53 +151,62 @@ test.describe('локаль контекста', () => {
     // браузера стала наблюдаемой, и отдаём контекст с русской локализацией СЭД.
     await page.locator(ASSISTANT).evaluate(element => element.removeAttribute('lang'));
     await sendHostContext(page, hostContextForTest({ localization: 'RU' }));
-    await expect(page.getByRole('button', { name: 'Новый диалог' })).toBeVisible();
+    await expandSidebar(page);
+    await expect(page.getByRole('button', { name: 'Новый чат' })).toBeVisible();
+    await collapseSidebar(page);
 
     await page.locator('.composer-textarea').fill('Отправь письмо через EDMS');
     await page.getByRole('button', { name: 'Отправить сообщение' }).click();
 
-    const expiry = page.locator('.hitl-meta span').filter({ hasText: 'Истекает' });
-    const risk = page.locator('.hitl-meta span').filter({ hasText: 'Риск' });
+    const expiry = page.locator('.hitl-meta span').filter({ hasText: 'Действует до' });
+    const risk = page.locator('.hitl-risk-chip');
     await expect(expiry).toHaveCount(1);
 
-    // Браузер здесь en-US: 12-часовой формат и точка в дробной части были бы
-    // форматом БРАУЗЕРА внутри русской страницы. Формат задаёт язык интерфейса.
-    await expect(expiry).toHaveText(/^Истекает \d{2}:\d{2}:\d{2}$/);
-    await expect(risk).toHaveText(/^Риск 0,81$/);
+    // Браузер здесь en-US: 12-часовой формат был бы форматом БРАУЗЕРА внутри
+    // русской страницы. Формат задаёт язык интерфейса.
+    await expect(expiry).toHaveText(/^Действует до \d{2}:\d{2}:\d{2}$/);
+    await expect(risk).toHaveText('Повышенный риск');
 
     // Тот же рычаг host'а в обратную сторону: язык сменился — сменился и формат.
     await page.locator(ASSISTANT).evaluate(element => element.setAttribute('lang', 'en'));
-    await expect(page.locator('.hitl-meta span').filter({ hasText: 'Expires' })).toHaveText(
-      /^Expires \d{1,2}:\d{2}:\d{2} (AM|PM)$/
+    await expect(page.locator('.hitl-meta span').filter({ hasText: 'Valid until' })).toHaveText(
+      /^Valid until \d{1,2}:\d{2}:\d{2} (AM|PM)$/
     );
-    await expect(page.locator('.hitl-meta span').filter({ hasText: 'Risk' })).toHaveText(
-      /^Risk 0\.81$/
-    );
+    await expect(page.locator('.hitl-risk-chip')).toHaveText('Elevated risk');
   });
 });
 
 test.describe('персонализация', () => {
-  test("обращение по имени берётся из контекста host'а, а не угадывается", async ({ page }) => {
+  test("имя в профиле берётся из контекста host'а, а не угадывается", async ({ page }) => {
     const server = defaultApi();
     await stubSessionSocket(page);
     await server.install(page);
     await openWidget(page);
+    await expandSidebar(page);
 
-    // Автономно host'а нет — обращаться не по чему; приветствие не выдумывается.
-    await expect(page.locator('.empty-greeting')).toHaveCount(0);
+    // Автономно host'а нет — имя не выдумывается, показывается нейтральная подпись.
+    await expect(page.locator('.history-sidebar__user')).toHaveText('Профиль');
 
     // Без `firstName` полное имя показываем КАК ЕСТЬ: в СЭД это «Фамилия Имя»,
-    // и разбор по позиции дал бы обращение по фамилии.
-    await sendHostContext(page, hostContextForTest({ firstName: undefined }));
-    await expect(page.locator('.empty-greeting')).toHaveText('Здравствуйте, Петров Иван');
+    // и разбор по позиции дал бы обращение по фамилии. Identity приходит через
+    // embed exchange (ADR 0031): host chrome рисуется только после него.
+    await sendHostContext(
+      page,
+      hostContextForTest({ sedToken: 'kancler-access-e2e', firstName: undefined })
+    );
+    await expect(page.locator('.history-sidebar__user')).toHaveText('Петров Иван');
 
-    // `firstName` — явная форма обращения от host'а: приоритет у неё.
-    await sendHostContext(page, hostContextForTest({ firstName: 'Иван' }));
-    await expect(page.locator('.empty-greeting')).toHaveText('Здравствуйте, Иван');
+    // `firstName` — форма ОБРАЩЕНИЯ, а не chrome профиля: сайдбар показывает
+    // `fullName` как есть (контракт `chromeDisplayName`), не склеивая ФИО.
+    await sendHostContext(
+      page,
+      hostContextForTest({ sedToken: 'kancler-access-e2e', firstName: 'Иван' })
+    );
+    await expect(page.locator('.history-sidebar__user')).toHaveText('Петров Иван');
 
-    // Приветствие — часть переводимого интерфейса, а не склейка в разметке.
+    // Имя — собственное, а не строка интерфейса: смена локали его не переводит.
     await page.locator(ASSISTANT).evaluate(element => element.setAttribute('lang', 'en'));
-    await expect(page.locator('.empty-greeting')).toHaveText('Hello, Иван');
+    await expect(page.locator('.history-sidebar__user')).toHaveText('Петров Иван');
     // Подстановка сохраняет имя как есть: это имя человека, а не число с разрядами.
     expect(await visibleStrings(page)).not.toContain('Hello, {name}');
   });
@@ -181,6 +218,7 @@ test.describe('граница доверия контекста', () => {
     await stubSessionSocket(page);
     await server.install(page);
     await openWidget(page);
+    await enableDevMode(page);
 
     // Host молчит → автономный режим (окно 500 мс).
     await expect(page.locator(ASSISTANT).getByText('автономно', { exact: true })).toBeVisible();
@@ -210,6 +248,7 @@ test.describe('граница доверия контекста', () => {
     await stubSessionSocket(page);
     await server.install(page);
     await openWidget(page);
+    await enableDevMode(page);
 
     // dev-токен стенда (`e2e-token`) не JWT: это неизвестность, а не расхождение.
     await sendHostContext(page, hostContextForTest({ tokenOrgId: null }));
@@ -243,8 +282,9 @@ test.describe('непрерывность диалога', () => {
     // запрос автономного треда может прийти позже, чем запрос тредa host'а.
     expect(historyPaths(server)).toContain(`/sessions/${announced[0]}/turns`);
 
-    // «Новый диалог» — новый тред, и host узнаёт о нём тем же событием.
-    await page.getByRole('button', { name: 'Новый диалог' }).click();
+    // «Новый чат» — новый тред, и host узнаёт о нём тем же событием.
+    await expandSidebar(page);
+    await page.getByRole('button', { name: 'Новый чат' }).click();
     await expect
       .poll(async () => (await announcedThreads(page)).length, {
         message: 'объявление нового треда',
@@ -253,7 +293,7 @@ test.describe('непрерывность диалога', () => {
     const afterNewChat = await announcedThreads(page);
     expect(afterNewChat[1]).not.toBe(afterNewChat[0]);
     expect(historyPaths(server)).toContain(`/sessions/${afterNewChat[1]}/turns`);
-    // Старый тред host'у больше не объявляется: «новый диалог» — одно событие.
+    // Старый тред host'у больше не объявляется: «Новый чат» — одно событие.
     expect(afterNewChat.filter(thread => thread === afterNewChat[0])).toHaveLength(1);
   });
 
@@ -298,8 +338,9 @@ test.describe('непрерывность диалога', () => {
     await page.waitForTimeout(700);
     expect(await announcedThreads(page)).not.toContain(restored);
 
-    // А новый диалог host'а уже касается — он получает новый id тем же событием.
-    await page.getByRole('button', { name: 'Новый диалог' }).click();
+    // А Новый чат host'а уже касается — он получает новый id тем же событием.
+    await expandSidebar(page);
+    await page.getByRole('button', { name: 'Новый чат' }).click();
     await expect
       .poll(async () => (await announcedThreads(page)).length, {
         message: 'объявление нового треда',

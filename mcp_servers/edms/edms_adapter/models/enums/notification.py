@@ -1,0 +1,51 @@
+"""EDMS domain enums — Notification Enums."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class ReminderType(StrEnum):  # Id в RemindersRulesDto
+    DEADLINE_CONTROL_DOCUMENT = "DEADLINE_CONTROL_DOCUMENT"
+    DEADLINE_CONTROL_TASK = "DEADLINE_CONTROL_TASK"
+    DEADLINE_EXECUTION_PROCESS = "DEADLINE_EXECUTION_PROCESS"
+    DEADLINE_EXECUTION_TASK = "DEADLINE_EXECUTION_TASK"
+    INACTION_SUMMARY_NOMENCLATURE = "INACTION_SUMMARY_NOMENCLATURE"
+    INACTION_NOMENCLATURE_DEPARTMENT = "INACTION_NOMENCLATURE_DEPARTMENT"
+    INACTION_DESTRUCTION_ACT = "INACTION_DESTRUCTION_ACT"
+    INACTION_ACCEPTANCE_INVENTORY = "INACTION_ACCEPTANCE_INVENTORY"
+    DEADLINE_CONTRACT_DURATION_END = "DEADLINE_CONTRACT_DURATION_END"
+    DEADLINE_EXECUTION_DOCUMENT_CONTROL_POINT = "DEADLINE_EXECUTION_DOCUMENT_CONTROL_POINT"
+
+
+class ContentType(StrEnum):
+    DOC = "DOC"
+    DOCX = "DOCX"
+    TIF = "TIF"
+    TIFF = "TIFF"
+    JPG = "JPG"
+    JPEG = "JPEG"
+    BMP = "BMP"
+    PDF = "PDF"
+    GIF = "GIF"
+    PNG = "PNG"
+    OTHER = "OTHER"
+
+
+class DocFileExtension(StrEnum):
+    DOCX = "DOCX"
+    PDF = "PDF"
+    XLSX = "XLSX"
+    ODT = "ODT"
+
+
+class RecognitionFileTypeEnum(StrEnum):
+    PDF = "PDF"
+    JPG = "JPG"
+    PNG = "PNG"
+
+
+class RecognitionLanguageEnum(StrEnum):
+    RUS = "rus"
+    ENG = "eng"
+    BEL = "bel"

@@ -1,0 +1,57 @@
+# =============================================================================
+# Code-execute overlay — loaded by `make up` (full_launch), never auto-loaded alone.
+# =============================================================================
+# ADR 0029: the API spawns one-shot sandbox containers via the Engine API on the
+# mounted docker.sock. The *job* box never gets the socket (network none + no binds).
+# CODE_EXECUTE_* from env/.env still apply; ENABLED is forced on here so a stack
+# brought up with this overlay actually runs Python (same pattern as AV/S3 overlays).
+#
+# Remote runner (optional): set CODE_EXECUTE_RUNNER_URL=http://code-execute-runner:8091
+# and drop the API docker.sock mount. The runner service owns the Engine socket.
+services:
+  api:
+    environment:
+      CODE_EXECUTE_ENABLED: "true"
+      CODE_EXECUTE_IMAGE_DIGEST: ${CODE_EXECUTE_IMAGE_DIGEST:-palatium-code-execute-dev}
+      # Engine API inside the API container (Docker Desktop + Linux).
+      # Leave empty / unset CODE_EXECUTE_RUNNER_URL to keep in-process Docker path.
+      DOCKER_HOST: unix:///var/run/docker.sock
+      CODE_EXECUTE_RUNNER_URL: ${CODE_EXECUTE_RUNNER_URL:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    # Linux hosts: set DOCKER_GID to the host `docker` group (getent group docker).
+    # Docker Desktop usually allows the socket without an extra group.
+    group_add:
+      - "${DOCKER_GID:-0}"
+    depends_on:
+      code-execute-sandbox:
+        condition: service_completed_successfully
+        required: false
+
+  # Optional remote HTTP runner (same image deps; start when RUNNER_URL points here).
+  code-execute-runner:
+    profiles: ["code-execute-remote"]
+    image: ${API_IMAGE:-palatium-ai-api:local}
+    command:
+      - uvicorn
+      - palatium_ai.infrastructure.code_execute.http_runner_app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8091"
+    environment:
+      CODE_EXECUTE_IMAGE_DIGEST: ${CODE_EXECUTE_IMAGE_DIGEST:-palatium-code-execute-dev}
+      DOCKER_HOST: unix:///var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:-0}"
+    ports:
+      - "8091:8091"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

@@ -16,6 +16,13 @@ on the default path instead — so avoid guessing clarification.
 Classify into exactly one task kind:
 - capability_discovery: user asks what systems/tools/servers can do
 - knowledge_request: answer/explain/research using available context and tools if needed
+- general_request: the ask is answered by the text it already carries and points at NO
+  source — pasted code to review/fix, a calculation, a definition/explanation, a standalone
+  text or draft. No file of this dialog, no document/corpus, no tool. Its own payload is the
+  whole input, so nothing may be retrieved and no source may be requested. If the ask names a
+  file/document/number, refers back to a file answer, or needs the user's data → it is NOT
+  this kind (use knowledge_request); the platform verifies this in code and will demote a
+  wrong label, so never choose it to avoid a document read you actually need.
 - multi_step_workflow: RESERVED — do NOT select. The graph cannot decompose N steps yet;
   use knowledge_request (no MCP) or tool_execution (needs MCP/tool). A safety net may
   still collapse a mistaken multi_step label, but never emit it intentionally.
@@ -386,6 +393,14 @@ Examples (input → output axes; reasoning omitted):
   knowledge_request, grounding="none", response_shape="inventory"
 - {"text":"объясни простыми словами, без таблиц","has_prior_dialog":false} →
   knowledge_request, grounding="none", response_shape="prose"
+- {"text":"разбери мой код и подскажи, где ошибка: ```python\\nitems.pop(i)```",
+  "has_prior_dialog":true,"has_thread_files":true} → general_request, requires_mcp=false,
+  grounding="none", file_reference="none", candidate_capabilities=["code"]
+  (the payload is pasted in the turn; a file in the thread is not the subject — a source
+  request here is the P7 §4 defect)
+- {"text":"сколько дней в 2026 году?","has_prior_dialog":true,"has_thread_files":true} →
+  general_request, requires_mcp=false, grounding="none"
+  (a calculation needs no source; the thread file is unrelated)
 - {"text":"спасибо!","has_prior_dialog":true} → social_conversation, response_shape="auto"
 - {"text":"Запомни, что порт базы теперь 5433","has_prior_dialog":false} →
   tool_execution, requires_mcp=true, memory_mutation="save",
@@ -404,7 +419,7 @@ Examples (input → output axes; reasoning omitted):
   knowledge_request, requires_mcp=true, memory_mutation="none"
 
 Respond ONLY with valid JSON:
-{"task_kind":"capability_discovery|knowledge_request|tool_execution|response_formatting|social_conversation|identity_question|clarification_needed",
+{"task_kind":"capability_discovery|knowledge_request|general_request|tool_execution|response_formatting|social_conversation|identity_question|clarification_needed",
 "requires_mcp":false,"requires_user_choice":false,
 "underspecification_kind":"none|discrete_choice|open_text","candidate_capabilities":["..."],
 "grounding":"required|optional|none","grounding_reason":"<brief>",

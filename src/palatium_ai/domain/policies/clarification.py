@@ -46,14 +46,28 @@ class ClarificationGatePolicy:
         has_prior_dialog: bool = False,
         has_attachment_context: bool = False,
         user_text: str = "",
+        explicit_source_signal: bool = True,
+        dialog_holds_files: bool = False,
     ) -> IntentClassifierOutput:
-        """Return ``output`` unchanged, or demoted to the default answer path."""
+        """Return ``output`` unchanged, or demoted to the default answer path.
+
+        ``explicit_source_signal`` / ``dialog_holds_files`` (P7 owner 2026-12-06): when
+        the dialog already holds a file, the fail-closed raise of an empty-thread fact
+        ask is allowed only if the turn points at a source (a file/document mention, a
+        referential turn over a file-bound prior, an explicit «only from the source»
+        request). The requested *lexicon* alone — «какая сумма налога…», «срок оплаты в
+        Европе» — is not consent to force retrieval over a document that merely sits in
+        the thread (A2: presence is not consent). With no file in the dialog the W10 3b
+        raise stands: nothing there could answer the ask.
+        """
         if output.task_kind == "knowledge_request":
             return cls._require_evidence_for_empty_thread_fact(
                 output,
                 has_prior_dialog=has_prior_dialog,
                 has_attachment_context=has_attachment_context,
                 user_text=user_text,
+                explicit_source_signal=explicit_source_signal,
+                dialog_holds_files=dialog_holds_files,
             )
         if output.task_kind != "clarification_needed":
             return output
@@ -89,11 +103,20 @@ class ClarificationGatePolicy:
         has_prior_dialog: bool,
         has_attachment_context: bool,
         user_text: str,
+        explicit_source_signal: bool = True,
+        dialog_holds_files: bool = False,
     ) -> IntentClassifierOutput:
         """Bump optional grounding → required when an empty thread asks a fact question.
 
         Compose/draft/none stays untouched (jokes, generation). Optional fact asks with
         no prior/attachments must retrieve then refuse — not invent (W10 3b).
+
+        P7 owner 2026-12-06: the raise is a *source* decision, so when the dialog already
+        holds a file it needs a source signal in the turn. Without one the Intent's
+        ``optional`` stays optional — the adaptive-grounding licence to answer a general
+        question from the model's own knowledge — instead of turning the question into a
+        refusal over a file that merely sits in the thread (A2: presence is not consent).
+        An empty dialog keeps the W10 3b raise: nothing there could answer the ask.
         """
         if has_prior_dialog or has_attachment_context:
             return output
@@ -105,6 +128,8 @@ class ClarificationGatePolicy:
             return output
         caps = {c.strip().lower() for c in output.candidate_capabilities}
         if caps & {"compose", "draft", "format", "expand", "shorten", "rewrite"}:
+            return output
+        if dialog_holds_files and not explicit_source_signal:
             return output
         reason = f"{output.reasoning}; clarification_gate → grounding=required (empty_thread_fact)"
         return output.model_copy(

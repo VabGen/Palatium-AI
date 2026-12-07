@@ -52,6 +52,7 @@
 | **[formatter-schema-first.md](formatter-schema-first.md)** | Formatter: schema_first-контракт, two-key canary `FORMATTER_ROLLOUT_PCT`, метрики A/B, откат, backtest правил lint, few-shot по форме, бюджет длины и серверный diff ревизии (2026-10-16, W5–W7 — 2026-10-24) |
 | **[internal-vocabulary.md](internal-vocabulary.md)** | Служебные имена полей (`attachment_context`, `prior_context`, …) не попадают в ответ и HITL-карточку: две линии защиты, точки применения, как добавить термин (2026-10-16) |
 | **[source-citation-highlight.md](source-citation-highlight.md)** | W3b-2: подсветка места в тексте источника — `CitationRef.source_id`, координатное пространство `safe_text`, quote-first локатор, `POST …/citation-locate`, UI `SourcePanel` (реализовано 2026-10-24) |
+| **[design/file-preview-projection.md](design/file-preview-projection.md)** | Kimi-parity правая панель: DOCX/XLSX/CSV/MD/TXT как проекция `ContentBlock` на сервере (`GET /api/attachments/{id}/preview`), коды `notes`, 415/422 → скачивание; срезы B–E (2026-12-07) |
 | **[../.cursor/plans/file-reread.md](../.cursor/plans/file-reread.md)** | План: ось `file_reference=thread_file` + детерминированный резолв файла из треда, rollout `ATTACHMENTS_FILE_REREAD_PCT` (2026-10-16) |
 | **[audit/latency-audit.md](audit/latency-audit.md)** | Аудит скорости ответа: карта `/intents/process`, узкие места, план P0–P2 (актуально на 2026-10-01) |
 | **[audit/m5-verification.md](audit/m5-verification.md)** | Верификация M5 против Graphiti: таблица гарантий bi-temporal, находки F1–F6 с классификацией (2026-10-20, live-аддендум 2026-10-21) |
@@ -78,6 +79,18 @@
 | **[adr/0031-edms-embed-token-exchange.md](adr/0031-edms-embed-token-exchange.md)** | ADR: embed auth exchange Канцлер→Palatium + server SED bearer (2026-12-03) |
 | **[adr/0032-answer-source-routing.md](adr/0032-answer-source-routing.md)** | ADR: ось `answer_source` — мир ответа; SPEC-008 / W0–W5 (2026-12-03) |
 | **[adr/0033-bounded-model-driven-tool-selection.md](adr/0033-bounded-model-driven-tool-selection.md)** | ADR: bounded model-driven tools в Worker; граф = safety scaffold (supersedes 0009 in part, 2026-12-04) |
+| **[adr/0034-answer-channel-vs-turn-metadata.md](adr/0034-answer-channel-vs-turn-metadata.md)** | ADR: ответ пользователю = `blocks`, метаданные (`findings`, `confidence`) = отдельный канал `turn_meta` (proposed, 2026-12-04) |
+| **[adr/0035-skills-catalog-single-source.md](adr/0035-skills-catalog-single-source.md)** | ADR: каталог навыков = `skills/procedural` + read-only `GET /api/skills`; reject browser-mock (2026-12-05) |
+| **[adr/0036-skill-catalog-budget-and-russian-descriptions.md](adr/0036-skill-catalog-budget-and-russian-descriptions.md)** | ADR: 81 навык — бюджет каталога 8000, русское описание как контракт маршрутизации, скрипты паков копируются (2026-12-05) |
+| **[adr/0037-skill-reference-body-then-reference.md](adr/0037-skill-reference-body-then-reference.md)** | ADR: `skill_reference` отдаёт тело `SKILL.md`, затем `reference.md` — правила не выпадают из окна гидратации (2026-12-05) |
+| **[adr/0038-vendored-skill-scripts-lint-scope.md](adr/0038-vendored-skill-scripts-lint-scope.md)** | ADR: скрипты skill-паков — вендорный код, исключён из стилевого линта и закрыт провенанс/compile/syntax-гейтом (2026-12-05) |
+| **[adr/0039-runtime-dependency-closure.md](adr/0039-runtime-dependency-closure.md)** | ADR: замыкание runtime-зависимостей — module-level импорт в `src/` обязан быть core-зависимостью; `check_declared_deps` в CI (2026-12-05) |
+| **[adr/0040-generated-document-attachments.md](adr/0040-generated-document-attachments.md)** | ADR: экспортированный PDF/DOCX — вложение треда (`origin`, `source_task_id`), список файлов читается с сервера (2026-12-07) |
+| **[adr/0041-xlsx-export-and-chart-raster.md](adr/0041-xlsx-export-and-chart-raster.md)** | ADR: XLSX — третий носитель, `ChartBlock` → PNG без matplotlib, `openpyxl` в core (2026-12-07) |
+| **[adr/0042-deterministic-general-request-routing.md](adr/0042-deterministic-general-request-routing.md)** | ADR: детерминированная маршрутизация general-запроса (proposed) |
+| **[adr/0043-document-tools-vs-connectors.md](adr/0043-document-tools-vs-connectors.md)** | ADR: документные инструменты (PDF/Excel/Word) — своя функция; Gmail/Calendar/Drive/Outlook/Email — коннекторы за OAuth, пинами и HITL (proposed) |
+| **[PROMPT_SUITE_AUDIT.md](PROMPT_SUITE_AUDIT.md)** | Аудит промптов (Фаза 0, `dev`@`e6db1fa`): замеры и доли блоков, матрица владельцев, путь стриминга, подтверждение F1–F12, новые N1–N6, статус фаз 1–2 и решения владельца |
+| **[style/PROMPT_STYLE_SPEC.md](style/PROMPT_STYLE_SPEC.md)** | Спека подачи ответа (Kimi-анатомия, скелеты, иконки, длина, запрещённые формы) + маппинг на код и тесты; образцы — `style/kimi_samples/` |
 | **[specs/SPEC-008.md](specs/SPEC-008.md)** | SPEC: Answer Source Routing — матрица S1–S10, волны cutover |
 | **[frontend/FRONTEND_AUDIT.md](frontend/FRONTEND_AUDIT.md)** | Аудит `web/` vs канон `web-embed-assistant`: Track I закрыт; ложные gap’ы (MF/WS→SSE/HITL-via-event) отведены (актуально на 2026-11-03) |
 | **[frontend/kimi-brand.md](frontend/kimi-brand.md)** | Kimi Brand Book + agent SoT; план редизайна [`.cursor/plans/kimi-full-redesign.md`](../.cursor/plans/kimi-full-redesign.md) (актуально на 2026-11-06) |

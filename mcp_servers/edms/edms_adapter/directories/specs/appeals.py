@@ -1,0 +1,121 @@
+# mcp_servers/edms/edms_adapter/directories/specs/appeals.py
+
+"""Appeals / geo directories (citizen types, subjects, regions…)."""
+
+from __future__ import annotations
+
+from mcp_servers.edms.edms_adapter.directories.types import (
+    DirectoryCategory,
+    DirectoryId,
+    DirectorySpec,
+)
+
+SPECS: tuple[DirectorySpec, ...] = (
+    DirectorySpec(
+        id=DirectoryId.CITIZEN_TYPE,
+        category=DirectoryCategory.APPEALS,
+        title="Виды обращений",
+        path="/api/citizen-type",
+        when_to_use=("Нужен вид обращения граждан для РКК APPEAL; точное имя — match_mode=fts."),
+        do_not_use_for="Не темы обращений — subject_parents; не результаты рассмотрения — solution_result.",
+        returns="id + name",
+        cite="CitizenTypeController api/citizen-type (+ /fts-name)",
+        related_tools=("search_directory", "search_documents"),
+        supports_fts_name=True,
+    ),
+    DirectorySpec(
+        id=DirectoryId.SOLUTION_RESULT,
+        category=DirectoryCategory.APPEALS,
+        title="Результаты рассмотрения",
+        path="/api/solution-result",
+        when_to_use="Нужен код/название итога рассмотрения обращения.",
+        do_not_use_for="Не виды обращений — citizen_type; не поиск документов.",
+        returns="id + name",
+        cite="SolutionResultController api/solution-result",
+        related_tools=("search_directory",),
+    ),
+    DirectorySpec(
+        id=DirectoryId.SUBJECT_PARENTS,
+        category=DirectoryCategory.APPEALS,
+        title="Темы обращений (корни)",
+        path="/api/subject/parents",
+        when_to_use=(
+            "Нужны корневые тематики обращений для классификации APPEAL; "
+            "дочерние — search_directory(subject_parents, parent_id=hit.id)."
+        ),
+        do_not_use_for="Не виды обращений — citizen_type; не география — region/city.",
+        returns="id + name + code",
+        cite="SubjectController api/subject/parents (+ /parent/{id})",
+        related_tools=("search_directory",),
+    ),
+    DirectorySpec(
+        id=DirectoryId.REGION,
+        category=DirectoryCategory.APPEALS,
+        title="Регионы / области",
+        path="/api/region",
+        when_to_use=("Нужен регион/область для адреса; точное имя — match_mode=fts (один endpoint api/region)."),
+        do_not_use_for="Не район — district; не город — city; не страна — country.",
+        returns="id + nameRegion/codeRegion",
+        cite="RegionController api/region (+ /fts-name)",
+        related_tools=("search_directory",),
+        supports_fts_name=True,
+    ),
+    DirectorySpec(
+        id=DirectoryId.DISTRICT,
+        category=DirectoryCategory.APPEALS,
+        title="Районы",
+        path="/api/district",
+        when_to_use="Нужен район в иерархии адреса (после региона); точное имя — match_mode=fts.",
+        do_not_use_for="Не городской район — city_district; не регион — region.",
+        returns="id + name",
+        cite="DistrictController api/district (+ /fts-name)",
+        related_tools=("search_directory",),
+        supports_fts_name=True,
+    ),
+    DirectorySpec(
+        id=DirectoryId.CITY,
+        category=DirectoryCategory.APPEALS,
+        title="Города",
+        path="/api/city",
+        when_to_use="Нужен населённый пункт/город; точное имя — match_mode=fts.",
+        do_not_use_for="Не район области — district; не улица — street.",
+        returns="id + name",
+        cite="CityController api/city (+ /fts-name)",
+        related_tools=("search_directory",),
+        supports_fts_name=True,
+    ),
+    DirectorySpec(
+        id=DirectoryId.CITY_DISTRICT,
+        category=DirectoryCategory.APPEALS,
+        title="Городские районы",
+        path="/api/citydistrict",
+        when_to_use="Нужен район внутри города (не район области).",
+        do_not_use_for="Не district области; не улица — street.",
+        returns="id + name",
+        cite="CityDistrictController api/citydistrict",
+        related_tools=("search_directory",),
+    ),
+    DirectorySpec(
+        id=DirectoryId.STREET,
+        category=DirectoryCategory.APPEALS,
+        title="Улицы",
+        path="/api/street",
+        when_to_use="Нужна улица для точного адреса заявителя/объекта.",
+        do_not_use_for="Не город/район без уточнения — сначала city/district.",
+        returns="id + name",
+        cite="StreetController api/street",
+        related_tools=("search_directory",),
+    ),
+    DirectorySpec(
+        id=DirectoryId.COUNTRY,
+        category=DirectoryCategory.APPEALS,
+        title="Страны",
+        path="/api/country",
+        when_to_use="Нужна страна для адреса/гражданства; точное имя — match_mode=fts.",
+        do_not_use_for="Не регионы внутри РБ — region.",
+        returns="id + name",
+        cite="CountryController api/country (+ /fts-name)",
+        related_tools=("search_directory",),
+        supports_fts_name=True,
+    ),
+)

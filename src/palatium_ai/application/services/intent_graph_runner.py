@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 from palatium_ai.application.orchestration.policy import shipped_policy_version
 from palatium_ai.application.orchestration.run_config import build_graph_run_config
 from palatium_ai.application.orchestration.state import AgentGraphState
+from palatium_ai.application.services.document_export_service import ExportFormatUnavailableError
 from palatium_ai.application.services.intent_turn_helpers import (
     FinalizedTurn,
     assistant_turn_content,
@@ -39,6 +40,10 @@ from palatium_ai.core.observability.gen_ai import turn_span
 from palatium_ai.core.observability.hop_timings import turn_hop_timings
 from palatium_ai.core.observability.llm_negotiation import turn_llm_negotiation
 from palatium_ai.core.observability.metrics import agent_metrics
+from palatium_ai.core.observability.tool_selection_trace import (
+    tool_selection_trace_fields,
+    tool_selection_trace_scope,
+)
 from palatium_ai.core.observability.trace_context import resolve_trace_id
 from palatium_ai.core.observability.turn_tokens import turn_token_usage
 from palatium_ai.core.observability.turn_tool_ledger import turn_tool_ledger_scope
@@ -51,6 +56,7 @@ from palatium_ai.core.observability.turn_trace import (
 from palatium_ai.domain.agents.formatter import FormatterTaskResult
 from palatium_ai.domain.agents.intent import IntentTaskResult
 from palatium_ai.domain.attachments.context import AttachmentTurnContext
+from palatium_ai.domain.attachments.errors import AttachmentError
 from palatium_ai.domain.content import ContentDocument, DocumentMeta, HeadingBlock, ParagraphBlock
 from palatium_ai.domain.hitl.file_choice import FileChoiceCardPolicy
 from palatium_ai.domain.llm.models import DocumentPart, ImagePart
@@ -71,6 +77,7 @@ from palatium_ai.domain.turn.task_state import TaskStatePolicy
 if TYPE_CHECKING:
     from langgraph.graph.state import CompiledStateGraph
 
+    from palatium_ai.application.services.answer_export_service import AnswerExportService
     from palatium_ai.application.services.attachment_reference_resolver import (
         AttachmentReferenceResolver,
     )
@@ -262,6 +269,7 @@ class IntentGraphRunner:
         vision_images: VisionImageService | None = None,
         origin_ceiling: bool = True,
         link_prose_mode: ProseMode = "enforce",
+        answer_exporter: AnswerExportService | None = None,
     ) -> None:
         self._graph = graph
         self._session_service = session_service
@@ -282,6 +290,7 @@ class IntentGraphRunner:
         self._file_reference_resolver = file_reference_resolver
         self._vision_images = vision_images
         self._origin_ceiling = origin_ceiling
+        self._answer_exporter = answer_exporter
         # V2/D1: bound per turn together with the allowlist. Unbound code paths stay
         # ``enforce`` (the ContextVar default), so a missing binding cannot relax prose.
         # Explicit annotation: an unannotated assignment widens a ``Literal`` parameter
@@ -349,6 +358,9 @@ class IntentGraphRunner:
             turn_hop_timings(budget_ms=self._turn_hop_budget_ms) as hops,
             turn_token_usage() as tokens,
             turn_tool_ledger_scope(),
+            # ADR 0033: the bounded loop's stop reason is recorded inside the Worker and
+            # read here when the turn trace is emitted (one turn = one record).
+            tool_selection_trace_scope(),
             # SPEC-007 §3 п.2: the guard's clock starts where the hop clock starts. The slot
             # is empty until the classifier binds the policy row — before that there is no
             # ceiling to enforce, and a guessed one would be worse than none.
@@ -422,6 +434,9 @@ class IntentGraphRunner:
             turn_hop_timings(budget_ms=self._turn_hop_budget_ms) as hops,
             turn_token_usage() as tokens,
             turn_tool_ledger_scope(),
+            # ADR 0033: the bounded loop's stop reason is recorded inside the Worker and
+            # read here when the turn trace is emitted (one turn = one record).
+            tool_selection_trace_scope(),
             # SPEC-007 §3 п.2: same clock origin as the hop collector, streaming path included
             # — otherwise a streamed turn would be guarded by a different wall than the one
             # the SLO measures (and «стрим не обрывается молча» covers this path too).
@@ -1366,6 +1381,43 @@ class IntentGraphRunner:
         if pending != state.pending_file_choice:
             final_state["turn_state"] = state.model_copy(update={"pending_file_choice": pending})
 
+    async def _export_answer_on_request(
+        self,
+        formatted: FormatterTaskResult,
+        *,
+        text: str,
+        thread_id: str,
+        task_id: str,
+        user_id: str | None,
+    ) -> None:
+        """ADR-0043 A2: назвал носитель — получил файл в треде.
+
+        Только успешный финальный ответ: неоднозначность, отказ и «на проверку» файла
+        не порождают. Ошибка экспорта не имеет права съесть ответ, поэтому это
+        граница побочного эффекта: пишем warn и продолжаем ход.
+        """
+        exporter = self._answer_exporter
+        if exporter is None or user_id is None:
+            return
+        if formatted.status != "success" or formatted.requires_review or formatted.output is None:
+            return
+        try:
+            await exporter.export_requested(
+                user_text=text,
+                document=formatted.output,
+                thread_id=thread_id,
+                task_id=task_id,
+                user_id=user_id,
+            )
+        except (AttachmentError, ExportFormatUnavailableError, OSError, RuntimeError, ValueError) as exc:
+            logger.warning(
+                "answer_export.failed",
+                thread_id=thread_id,
+                turn_id=task_id,
+                exc_type=type(exc).__name__,
+                reason=str(exc)[:200],
+            )
+
     def _emit_turn_trace(
         self,
         final_state: AgentGraphState,
@@ -1393,6 +1445,9 @@ class IntentGraphRunner:
                 refusal_ftl_key=refusal,
                 topic_verdict=topic,
                 user_text=text,
+                # ADR 0033: which bounded-loop arm ran and why it stopped. Empty when the
+                # loop never ran — the pipeline turn keeps its trace shape.
+                extra=tool_selection_trace_fields(),
             )
             emit_turn_trace(payload, thread_id=thread_id, turn_id=task_id)
         except Exception:  # noqa: BLE001 — observability never fails the turn
@@ -1762,6 +1817,13 @@ class IntentGraphRunner:
                     has_thread_files=has_thread_files,
                 )
                 self._record_pending_file_choice(final_state, formatted)
+                await self._export_answer_on_request(
+                    formatted,
+                    text=text,
+                    thread_id=thread_id,
+                    task_id=task_id,
+                    user_id=user_id,
+                )
             logger.info(
                 "agent.turn.reasoning",
                 thread_id=thread_id,

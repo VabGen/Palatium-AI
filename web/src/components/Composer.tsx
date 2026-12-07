@@ -17,10 +17,18 @@ import type { ContextLength, ReasoningIntensity } from '../lib/composerModel';
 import { ModelIntensityMenu } from './ModelIntensityMenu';
 import { PluginsPopover } from './PluginsPopover';
 import { ProjectMenu } from './ProjectMenu';
-import { SlashPalette, type SlashAction } from './SlashPalette';
+import { SlashPalette, type SlashAction, type SlashSkillOption } from './SlashPalette';
 import { IconButton } from './ui/IconButton';
+import { SkillAreaIcon } from './ui/SkillAreaIcon';
 
 export type ComposerAttachmentSlot = ReactNode;
+
+/** A skill pinned to this turn (stage 4): label is the card name, area picks the glyph. */
+export type ComposerSkillChip = {
+  name: string;
+  label: string;
+  category?: string | null;
+};
 
 /**
  * kimi.ai `.chat-input-editor-container`: 48px minimum (two 24px lines of the
@@ -52,6 +60,12 @@ export type ComposerProps = {
   attachmentAccept: string;
   onFilesSelected: (files: File[]) => void;
   attachmentSlot?: ComposerAttachmentSlot;
+  /** Skills pinned to this turn; one chip per skill, dismissed with X (stage 4). */
+  attachedSkills?: readonly ComposerSkillChip[];
+  onRemoveSkill?: (name: string) => void;
+  /** Catalog behind the nested `Skills` panel of the `+` menu. */
+  skillOptions?: readonly SlashSkillOption[];
+  onToggleSkill?: (name: string) => void;
   /** Extra tools panel (memory etc.) */
   toolsSlot?: ReactNode;
   projectId: string;
@@ -115,6 +129,10 @@ export function Composer({
   attachmentAccept,
   onFilesSelected,
   attachmentSlot,
+  attachedSkills,
+  onRemoveSkill,
+  skillOptions,
+  onToggleSkill,
   toolsSlot,
   projectId,
   projects,
@@ -202,6 +220,12 @@ export function Composer({
       onInputChange(input.replace(/^\s*\/\S*/, '').trimStart());
       return;
     }
+    if (action.kind === 'skill') {
+      /* A pin is not a command: the panel stays open so several skills can be attached
+         in one visit, and the caret keeps whatever the user typed. */
+      onToggleSkill?.(action.name);
+      return;
+    }
     closeTools();
     onInputChange(input.replace(/^\s*\/\S*/, '').trimStart());
     if (action.kind === 'attach') {
@@ -237,6 +261,24 @@ export function Composer({
             }}
           />
           {/* kimi.ai: file cards live inside the white editor card, above the textarea. */}
+          {attachedSkills && attachedSkills.length > 0 ? (
+            <ul className="attached-skill-chips" aria-label={t('composer.attachedSkills')}>
+              {attachedSkills.map(skill => (
+                <li key={skill.name} className="attached-skill-chip">
+                  <SkillAreaIcon area={skill.category ?? 'other'} size={16} />
+                  <span className="attached-skill-chip__label">{skill.label}</span>
+                  <button
+                    type="button"
+                    className="attached-skill-chip__close"
+                    aria-label={t('composer.removeSkill', { name: skill.label })}
+                    onClick={() => onRemoveSkill?.(skill.name)}
+                  >
+                    <IconX size={12} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {attachmentSlot}
           <textarea
             ref={composerInputRef}
@@ -352,12 +394,19 @@ export function Composer({
           onDismiss={closeTools}
           variant={hasMessages ? 'chat' : 'home'}
           webSearchMode={webSearchMode}
+          skillOptions={skillOptions}
+          attachedSkillNames={attachedSkills?.map(skill => skill.name) ?? []}
+          onToggleSkill={onToggleSkill}
           labels={{
             addFiles: t('slash.addFiles'),
             plugins: t('slash.plugins'),
             pluginsDesc: t('slash.pluginsDesc'),
             skills: t('slash.skills'),
             skillsDesc: t('slash.skillsDesc'),
+            skillsBack: t('slash.skillsBack'),
+            skillsAll: t('slash.skillsAll'),
+            skillsEmpty: t('slash.skillsEmpty'),
+            skillsPinned: t('slash.skillsPinned'),
             goal: t('slash.goal'),
             goalDesc: t('slash.goalDesc'),
             webSearch: t('slash.webSearch'),
@@ -384,7 +433,11 @@ export function Composer({
               onRequestCreate={onRequestCreateProject}
               disabled={busy}
             />
-            <PluginsPopover onManage={onOpenPluginsPage} disabled={busy} />
+            <PluginsPopover
+              onManage={onOpenPluginsPage}
+              onUsePlugin={id => onSlashAction({ kind: 'plugin', id })}
+              disabled={busy}
+            />
           </div>
         ) : null}
       </div>

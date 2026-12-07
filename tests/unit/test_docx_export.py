@@ -8,6 +8,7 @@ import zipfile
 import pytest
 
 from defusedxml import ElementTree
+from docx import Document as DocxDocument
 
 from palatium_ai.application.services.document_export_service import (
     DocumentExportService,
@@ -112,6 +113,41 @@ def test_docx_steps_omit_absent_status() -> None:
     xml = _document_xml(ContentDocumentDocxExporter().export(_every_block_document()))
 
     assert "(None)" not in xml
+
+
+def test_docx_embeds_a_faithful_chart_as_a_picture() -> None:
+    """График печатается картинкой; данные описанием уже не дублируются."""
+    payload = ContentDocumentDocxExporter().export(_every_block_document())
+    document = DocxDocument(io.BytesIO(payload))
+
+    assert len(document.inline_shapes) == 1
+    xml = _document_xml(payload)
+    assert "[bar]" not in xml  # старый текстовый дамп не остаётся рядом с картинкой
+    assert "Выручка" not in xml  # легенда живёт в картинке, а не в абзацах
+
+
+def test_docx_falls_back_to_chart_data_when_a_picture_is_impossible() -> None:
+    """Круговой график по двум сериям: картинку не рисуем, данные не теряем."""
+    document = ContentDocument(
+        locale="ru-RU",
+        blocks=(
+            ChartBlock(
+                kind="pie",
+                labels=("a", "b"),
+                series=(
+                    ChartSeries(name="one", values=(1.0, 2.0)),
+                    ChartSeries(name="two", values=(3.0, 4.0)),
+                ),
+            ),
+        ),
+        meta=DocumentMeta(confidence=0.9),
+    )
+    payload = ContentDocumentDocxExporter().export(document)
+
+    assert len(DocxDocument(io.BytesIO(payload)).inline_shapes) == 0
+    text = _document_text(payload)
+    assert "one: 1.0, 2.0" in text
+    assert "two: 3.0, 4.0" in text
 
 
 class _PdfOnlyExporter:

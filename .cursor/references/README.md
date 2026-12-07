@@ -9,8 +9,20 @@ runtime-токены — [`web/src/tokens.css`](../../web/src/tokens.css).
 | [`kimi-brand-book.md`](kimi-brand-book.md) | Курируемый текстовый экстракт Brand Book + маппинг на токены Palatium | да |
 | [`kimi-widget-design-system.md`](kimi-widget-design-system.md) | Vendored visual discipline из `kimi-widget` (B/W first, accents last) | да |
 | [`kimi-widget-icon-system.md`](kimi-widget-icon-system.md) | Vendored правила иконок `kimi-widget` (SVG-библиотека — в клоне) | да |
-| [`awesome-kimi-k3-frontend-prompt/`](awesome-kimi-k3-frontend-prompt/) | Демо / промпты / ZIP-артефакты Kimi K3 — **inspiration only** | нет (gitignore) |
-| [`../skills/kimi-skills/`](../skills/kimi-skills/) | Полная коллекция agent-skills Kimi (в т.ч. SVG icons) | нет (gitignore) |
+| [`awesome-kimi-k3-frontend-prompt/`](awesome-kimi-k3-frontend-prompt/) | Демо / промпты / ZIP-артефакты Kimi K3 — **inspiration only** | **удалён из рабочей копии** 2026-12-05 (нет лицензии, извлечённые промпты); путь остаётся в `.gitignore` |
+| [`../skills/kimi-skills/`](../skills/kimi-skills/) | Полная коллекция agent-skills Kimi (в т.ч. SVG icons) | **удалён из рабочей копии** 2026-12-05 (нет лицензии); путь остаётся в `.gitignore` |
+| [`kimi-cli/`](kimi-cli/) | Вендоренный системный промпт официального `MoonshotAI/kimi-cli` (Apache-2.0, SHA в `SOURCE.md`) — **reference only** | да (пока untracked: `git status` показывает `?? .cursor/references/kimi-cli/`; коммит — за владельцем) |
+
+## Лицензионная политика каталога
+
+Вендорить в Git можно только материал с **явной лицензией и пином** (`kimi-cli/`:
+Apache-2.0 + SHA в `SOURCE.md`). Всё, что попало как «вдохновение» без лицензии или
+с извлечёнными системными промптами, удаляется из рабочей копии; путь остаётся в
+`.gitignore`. Строки для `.cursorignore` (те же два пути + `**/extracted-prompts/`,
+`**/node_modules/`, `.cursor/tmp_*`, `.tmp_*`) подготовлены, но сам `.cursorignore`
+защищён permission-конфигом агента — добавление за владельцем.
+Проверка: `git status --ignored -- .cursor/references` не должен показывать каталогов
+с чужими промптами.
 
 ## Иерархия источников (жёсткий порядок)
 
@@ -19,6 +31,13 @@ runtime-токены — [`web/src/tokens.css`](../../web/src/tokens.css).
 3. **`web/src/tokens.css`** — единственные значения в коде.
 4. **`kimi-widget-design-system.md`** (+ icon-system) — визуальная дисциплина виджетов; имена `--kimi-color-*` из iframe **маппить** на `tokens.css`, не копировать сырьём в SPA.
 5. **`awesome-kimi-k3-frontend-prompt/`** — только идея/паттерн взаимодействия; UI в `web/` не копировать без сверки с п.1–3.
+
+**Промпты агентов — отдельный слой, не дизайн.** [`kimi-cli/`](kimi-cli/) — вендоренная
+копия системного промпта официального CLI Kimi (Apache-2.0, коммит зафиксирован в
+[`kimi-cli/SOURCE.md`](kimi-cli/SOURCE.md)). Это **не** SoT наших промптов: они живут в
+`src/palatium_ai/application/agents/**/prompts.py`, пины — в
+`application/agents/evals/prompt_revisions.py`. Любое заимствование текста = изменение
+поведения агента ⇒ golden-кейс + пин + запись в `docs/slo.md` (AGENTS.md).
 
 **Windows / MCP:** `kimi-docs` стартует через `.cursor/scripts/kimi-docs-mcp.cmd`
 (подставляет `C:\nvm4w\nodejs` и др., затем `npx … server-filesystem`). После правки

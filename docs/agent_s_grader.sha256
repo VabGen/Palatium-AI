@@ -1,0 +1,16 @@
+# Agent-S deterministic grader — freeze manifest
+#
+# hash = sha256 of `palatium_ai.domain.mcp.agent_s_eval.grader_canonical_json()`
+#        (json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",",":"))),
+#        where payload = {grader_version, write_tools, cases[S1..S60]}.
+# cases:        dev S1–S40, test S41–S60 (test half authored after the dev half was frozen)
+# grader:       agent-s/1
+# transport:    tests/fixtures/edms_s/sed_payloads.json (sanitized; no real SED data)
+# lock test:    tests/unit/test_agent_s_evals.py::test_grader_hash_matches_frozen_file
+#
+# Re-freeze procedure (owner-approved diff only):
+#   1. change cases/grader version;
+#   2. uv run python -c "from palatium_ai.domain.mcp.agent_s_eval import grader_sha256; print(grader_sha256())"
+#   3. replace the hash line below in the same PR;
+#   4. never edit S41–S60 to make a run green.
+c2ed3a44272443be3eab3fc7391c5fe6f6dfe932c4233775bf37bb64c91e438a  agent_s_grader

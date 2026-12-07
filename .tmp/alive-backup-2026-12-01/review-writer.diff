@@ -1,0 +1,613 @@
+diff --git a/src/palatium_ai/application/orchestration/policy.py b/src/palatium_ai/application/orchestration/policy.py
+index 16206bc..2fd3c9d 100644
+--- a/src/palatium_ai/application/orchestration/policy.py
++++ b/src/palatium_ai/application/orchestration/policy.py
+@@ -56,25 +56,24 @@ FORMATTER_SAFE_STRATEGIES: frozenset[ExecutionStrategy] = frozenset({"format_onl
+ DETERMINISTIC_STRATEGIES: frozenset[ExecutionStrategy] = frozenset({"clarify", "ack_only", "memory_lookup"})
+ 
+ #: The only rows whose exhausted turn still owes its whole answer without any work
+-#: (SPEC-007 §3): a greeting, a stored identity fact, a capability card, a clarification
+-#: question. Everything else — including ``response_formatting`` — must exit honestly: a
+-#: user who asked «переформатируй в таблицу» and got «Здравствуйте! Чем помочь?» was
+-#: ignored, and that is the class of defect I7 exists for. The writer dispatches on the
+-#: same set, so the table and the renderer cannot disagree about who may be deterministic.
++#: (SPEC-007 §3): a stored identity fact, a capability card, a clarification question.
++#: ``social_conversation`` is *not* here (ADR 0020 / alive 2026-12-01): social voice is
++#: composed; an exhausted social turn exits honestly like every other composed row —
++#: never with «Я на связи.» / a canned greeting. Everything else — including
++#: ``response_formatting`` — must exit honestly: a user who asked «переформатируй в
++#: таблицу» and got «Здравствуйте! Чем помочь?» was ignored (I7). The writer dispatches
++#: on the same set, so the table and the renderer cannot disagree about who may be
++#: deterministic.
+ DETERMINISTIC_EXHAUSTION_KINDS: frozenset[TaskKind] = frozenset(
+-    {"social_conversation", "identity_question", "capability_discovery", "clarification_needed"}
++    {"identity_question", "capability_discovery", "clarification_needed"}
+ )
+ 
+ #: Rows whose answer is a *read of stored state*, so an identical answer to an identical ask is
+ #: the truth, not a malfunction: «как меня зовут?» twice owes the same fact twice. The repeat
+ #: fuse still measures the pair (``same_ask_repeats``), but it must not report a fault here —
+-#: blaming the assistant for repeating a stored fact is a false admission. A *card* or a
+-#: *greeting* is an opening, not a fact: repeating it is non-advancement, so those rows keep
+-#: the admission (S2). Validated below as a subset of writer-less rows: a composed answer can
+-#: never be exempt, because a model rewording the same text twice is exactly the defect X3
+-#: exists for. A social turn may be composed (attachment material, user-choice card), so it is
+-#: not in this set; the runner exempts only the *deterministic* social answer it can prove
+-#: (``writer.renders_deterministic_social``).
++#: blaming the assistant for repeating a stored fact is a false admission. A composed answer
++#: (including every social turn) is never exempt: a model rewording the same text twice is
++#: exactly the defect X3 exists for.
+ IDEMPOTENT_ANSWER_KINDS: frozenset[TaskKind] = frozenset({"identity_question"})
+ 
+ 
+@@ -362,11 +361,11 @@ def _exhaustion_problems(kind: TaskKind, row: TurnPolicy) -> list[str]:
+ 
+     * an evidence-producing row (``writer=worker``) may only exit honestly with what it
+       proved (I1/I2);
+-    * ``deterministic`` is allowed **only** for the four rows whose whole answer exists
+-      without any work (``DETERMINISTIC_EXHAUSTION_KINDS``: greeting, identity fact,
+-      capability card, clarification). Every other row — ``response_formatting`` included —
+-      exits honestly. A greeting in place of a requested table is not a degradation, it is
+-      ignoring the request, and that is the defect class I7 exists for.
++    * ``deterministic`` is allowed **only** for the three rows whose whole answer exists
++      without any work (``DETERMINISTIC_EXHAUSTION_KINDS``: identity fact, capability card,
++      clarification). Social is composed and exits honestly. Every other row —
++      ``response_formatting`` included — exits honestly. A greeting in place of a requested
++      table is not a degradation, it is ignoring the request (I7).
+ 
+     This function **only checks** consistency: ``budget_exhausted_writer`` is a required
+     field of the row, so ``policy.yaml`` remains the single source of the outcome. A
+diff --git a/src/palatium_ai/application/orchestration/writer.py b/src/palatium_ai/application/orchestration/writer.py
+index 244979f..b9465fe 100644
+--- a/src/palatium_ai/application/orchestration/writer.py
++++ b/src/palatium_ai/application/orchestration/writer.py
+@@ -40,7 +40,6 @@ if TYPE_CHECKING:
+     from palatium_ai.domain.content.content_document import ContentBlock, ContentDocument
+     from palatium_ai.domain.memory.profile_facts import ProfileProjection
+     from palatium_ai.domain.policies.dialog_correction import CorrectionSignal
+-    from palatium_ai.domain.policies.phatic import PhaticOpening
+     from palatium_ai.domain.policies.types import TaskKind
+     from palatium_ai.domain.turn.state import AddressFormality
+ 
+@@ -101,31 +100,15 @@ def current_owner(state: AgentGraphState) -> str:
+ 
+ 
+ def renders_deterministic_social(state: AgentGraphState) -> bool:
+-    """True when a *budget-exhausted* social turn's answer is our shipped template.
++    """Social voice is never our shipped template (ADR 0020 / alive 2026-12-01).
+ 
+-    Live social turns are composed by the writer: the greeting, «как дела» and a question
+-    about the assistant's own behaviour are language, and language belongs to the model
+-    with ``KNOWN FACTS``/``ADDRESS FORMALITY`` in context (ADR 0020). The template remains
+-    only where the turn ran out of calls — the row says ``budget_exhausted_writer:
+-    deterministic``, so the greeting is the answer the turn still owes.
+-
+-    One predicate, two callers — the repeat fuse decides *whether a repeat is a fault* with
+-    it, and the exhaustion renderer reads the same row. It must therefore be gated on the
+-    exhaustion flag: without it a *composed* answer would be exempted from the fuse as if it
+-    were our own copy, which is the opposite of what the fuse exists for.
+-
+-    A social turn with material (an attachment, a worker summary, a user-choice card) stays
+-    composed even when exhausted; only the four worker-less rows have a template answer.
++    Kept as a named predicate so the repeat fuse and older call sites keep a single
++    answer: always ``False``. Exhausted social turns exit honestly
++    (``budget_exhausted_writer: honest_exit``); live social turns are composed. A canned
++    greeting or «Я на связи.» is not product voice.
+     """
+-    if not state.get("budget_exhausted"):
+-        return False
+-    if selectors.resolved_task_kind(state) != "social_conversation":
+-        return False
+-    if (selectors.resolved_worker_summary(state) or "").strip():
+-        return False
+-    if selectors.attachment_blocks(state):
+-        return False
+-    return not selectors.requires_user_choice(state)
++    _ = state
++    return False
+ 
+ 
+ def render_budget_exhausted(
+@@ -143,10 +126,10 @@ def render_budget_exhausted(
+       *partial*: it names what was confirmed and what was missing and asserts nothing else.
+       Confidence is the measurement (``Coverage.confidence``), never a literal: an exit over
+       five proven findings is not a zero-confidence answer;
+-    * ``deterministic`` — only the four rows whose answer exists without any work
+-      (``DETERMINISTIC_EXHAUSTION_KINDS``): a greeting for social, the stored identity fact
+-      for «как меня зовут?», a capability card, a clarification card. One greeting for all
+-      of them was the defect ① this function exists to remove;
++    * ``deterministic`` — only the three rows whose answer exists without any work
++      (``DETERMINISTIC_EXHAUSTION_KINDS``): the stored identity fact for «как меня зовут?»,
++      a capability card, a clarification card. Social is composed (ADR 0020) and exits
++      honestly when exhausted — never with a canned greeting;
+     * intent unknown — the turn lost its budget before classification, so it owes an honest
+       exit naming the missing classification. A guessed intent (``clarification_needed`` is
+       what ``ContinuityPolicy`` falls back to) would answer a question nobody asked.
+@@ -186,73 +169,15 @@ def render_social_greeting(
+     *,
+     profile: ProfileProjection | None = None,
+ ) -> FormatterTaskResult | None:
+-    """The deterministic greeting: the budget-exhausted answer and the I20 tripwire sink.
+-
+-    It is no longer how a live social turn is answered — the writer composes that answer
+-    (ADR 0020). Two callers remain, both terminal by design:
+-
+-    * ``render_budget_exhausted`` — the row says the turn still owes this greeting when no
+-      model call is left (SPEC-007 §3);
+-    * ``nodes._gate_meta_answer`` — a model answer that leaked our plumbing is replaced by
+-      this copy, because the model that just wrote the report is the worst judge of it (020)
+-      and a second completion would spend the budget the guard exists to protect.
+-
+-    A greeting has no source material, so a composing model would receive a payload of our
+-    own field names and nothing to answer from (live 2026-11-20: «Ситуация / РЕКОМЕНДАЦИИ»
+-    on ``<formatter_input>``). The template has a verified name at most, so no invented fact
+-    is possible.
+-
+-    Same renderer as the budget-exhausted greeting (one owner, I11): the greeting a turn
+-    owes must not change with whether a model happened to be available.
+-    """
+-    from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
+-
+-    locale = selectors.resolved_response_locale(state)
+-    user_text = selectors.resolved_user_text(state)
+-    blocks = tuple(
+-        _greeting_blocks(
+-            locale=locale,
+-            user_text=user_text,
+-            profile=profile,
+-            formality=_social_formality(state, user_text=user_text),
+-            opening=_phatic_opening(state, locale=locale, user_text=user_text, profile=profile),
+-        )
+-    )
+-    if not blocks:
+-        # Missing copy is a defect, not a reason to fall back to a model (I7).
+-        logger.error("answer.social_greeting_no_copy", locale=locale)
+-        return None
+-
+-    document = _template_document(locale=locale, blocks=blocks, confidence=TEMPLATE_CONFIDENCE)
+-    emit_content_document(document)
+-    return FormatterTaskResult(
+-        task_id=selectors.require_task_id(state),
+-        agent_role="formatter",
+-        status="success",
+-        confidence=TEMPLATE_CONFIDENCE,
+-        requires_review=False,
+-        output=document,
+-    )
+-
++    """Removed as product voice (ADR 0020 / alive 2026-12-01).
+ 
+-def _social_formality(state: AgentGraphState, *, user_text: str) -> AddressFormality:
+-    """Which register the template answers in — the user's, not a formal default.
+-
+-    2026-11-30 live: «привет» was answered «Здравствуйте! Я на связи.». ``TurnState``
+-    records only *evidence* (second-person pronouns), and a greeting carries none, so
+-    ``unset`` fell through to the catalog's ``*[formal]`` variant. A greeting that
+-    mirrors the user is not a claim about them, so the turn's own wording is the nearest
+-    evidence there is, and ``informal`` is the safe default when it proves nothing.
+-
+-    ``formal`` stays sticky when the turn state proved it: a user who wrote «вы» must
+-    not be answered with «ты» just because one message happened to carry no pronoun.
++    Social turns are composed; exhausted social turns exit honestly; a meta leak keeps
++    the body under review instead of swapping in «Я на связи.». The symbol remains so
++    call sites fail closed to ``None`` rather than inventing a second greeting path (I11).
+     """
+-    from palatium_ai.domain.policies.address_formality import AddressFormalityPolicy
+-
+-    resolved = selectors.resolved_address_formality(state)
+-    if resolved != "unset":
+-        return resolved
+-    return AddressFormalityPolicy.detect(user_text) or "informal"
++    _ = state, profile
++    logger.error("answer.social_greeting_retired")
++    return None
+ 
+ 
+ def _template_document(
+@@ -413,22 +338,30 @@ def _card_blocks(
+     user_text: str,
+     profile: ProfileProjection | None,
+ ) -> list[ContentBlock]:
+-    """The deterministic card for one of the four worker-less rows (defect ①)."""
+-    if kind == "social_conversation":
+-        return _greeting_blocks(
+-            locale=locale,
+-            user_text=user_text,
+-            profile=profile,
+-            formality=selectors.resolved_address_formality(state),
+-            opening=_phatic_opening(state, locale=locale, user_text=user_text, profile=profile),
+-        )
++    """The deterministic card for one of the three worker-less rows (defect ①).
++
++    Social is absent on purpose (ADR 0020): exhausted social turns never reach here —
++    ``budget_exhausted_writer: honest_exit`` owns them.
++    """
+     if kind == "identity_question":
++        from palatium_ai.domain.policies.identity_ask import IdentityAskPolicy
++
+         correction = _correction_signal(state)
++        routing = selectors.routing_intent(state)
++        captured = selectors.resolved_profile_slot_answer(state)
++        identity_ask_axis: str | None
++        if captured.get("slot"):
++            identity_ask_axis = IdentityAskPolicy.axis_for_slot(captured["slot"])
++        elif routing is not None:
++            identity_ask_axis = routing.identity_ask_axis
++        else:
++            identity_ask_axis = None
+         return _identity_blocks(
+             locale=locale,
+             profile=profile,
+             correction=correction,
+             formality=selectors.resolved_address_formality(state),
++            identity_ask_axis=identity_ask_axis,
+         )
+     if kind == "capability_discovery":
+         return _capability_blocks(locale=locale, user_text=user_text)
+@@ -437,101 +370,6 @@ def _card_blocks(
+     return []
+ 
+ 
+-def _phatic_opening(
+-    state: AgentGraphState,
+-    *,
+-    locale: str,
+-    user_text: str,
+-    profile: ProfileProjection | None,
+-) -> PhaticOpening:
+-    """Decide whether this social turn opens with the greeting, and why not.
+-
+-    The domain policy takes *state* signals only: the thread's earlier answers, the user's own
+-    claim that the greeting happened, and a restatement of the verified name. The writer adds
+-    the one thing the domain does not hold — the shipped greeting wording, so "has this thread
+-    greeted?" is compared against our own copy rather than against user phrases — and forwards
+-    the turn's ``phatic_opening`` fact, which outranks that comparison: a model-composed
+-    greeting opened the thread just as much as ours.
+-    """
+-    from palatium_ai.application.i18n import catalog_templates
+-    from palatium_ai.domain.policies.phatic import decide_greeting
+-
+-    window = state.get("dialog_window")
+-    prior = window.assistant_contents() if window is not None else ()
+-    templates = tuple(
+-        text
+-        for lang in ("ru", "en")
+-        for key in ("budget_exhausted_greeting", "budget_exhausted_greeting_named")
+-        for text in catalog_templates(lang, key, user_text=user_text)
+-    )
+-    _ = locale  # the greeting may have been rendered in the previous turn's locale
+-    return decide_greeting(
+-        user_text=user_text,
+-        prior_assistant_texts=prior,
+-        verified_name=profile.usable_name if profile is not None else None,
+-        unconfirmed_name=profile.unverified_name if profile is not None else None,
+-        templates=templates,
+-        # State, not wording: a greeting the model composed is invisible to the template
+-        # comparison above, but it still opened the thread.
+-        phatic_opening=state.get("phatic_opening"),
+-    )
+-
+-
+-def _greeting_blocks(
+-    *,
+-    locale: str,
+-    user_text: str,
+-    profile: ProfileProjection | None,
+-    formality: AddressFormality,
+-    opening: PhaticOpening,
+-) -> list[ContentBlock]:
+-    """A greeting stays a greeting — with the verified name only, never an invented one.
+-
+-    Every non-greeting outcome is a *typed* reason rendered by shipped copy, never a new
+-    sentence and never a variation list (owner hypotheses X4/S2b):
+-
+-    * ``repeats_known_name`` — the user restated the verified name; acknowledge the fact
+-      (identity renderer, same owner as «Тебя зовут …»);
+-    * ``repeats_unconfirmed_name`` — the same restatement against an inferred name; ask the
+-      shipped confirmation question, which ``SlotAnswerPolicy`` can capture (ADR 0008);
+-    * ``prior_greeting`` / ``claimed_prior_greeting`` — the thread already opened; answer with
+-      the phatic continuation line. It used to paint the capability card, which answered
+-      «как у тебя дела» with «Могу помочь так:» (live defect 2026-11-23): a capability card is
+-      the answer to «что ты умеешь?» (``capability_discovery``), not to small talk.
+-    """
+-    from palatium_ai.application.agents.formatter.messages import localized_message
+-    from palatium_ai.domain.content.content_document import ParagraphBlock
+-    from palatium_ai.domain.policies.phatic import REPEATS_KNOWN_NAME, REPEATS_UNCONFIRMED_NAME
+-
+-    if opening.reason == REPEATS_KNOWN_NAME:
+-        from palatium_ai.application.services.identity_reply import render_name_restated
+-
+-        text = render_name_restated(profile, locale=locale, formality=formality)
+-        return [ParagraphBlock(type="paragraph", text=text)] if text else []
+-    if opening.reason == REPEATS_UNCONFIRMED_NAME:
+-        return _identity_blocks(locale=locale, profile=profile, formality=formality)
+-    if not opening.greet:
+-        return _continuation_blocks(locale=locale, user_text=user_text)
+-    name = profile.usable_name if profile is not None else None
+-    key = "budget_exhausted_greeting_named" if name else "budget_exhausted_greeting"
+-    greeting = localized_message(locale, key, user_text=user_text, formality=formality)
+-    return [ParagraphBlock(type="paragraph", text=greeting.format(name=name or ""))] if greeting else []
+-
+-
+-def _continuation_blocks(*, locale: str, user_text: str) -> list[ContentBlock]:
+-    """A phatic line for a thread past its opening — never a capability dump (I20).
+-
+-    One sentence keeps the sibling of the greeting: it does not re-greet, does not claim a
+-    feeling, and does not answer a question the user did not ask. Capability rows stay where
+-    they belong — ``capability_discovery`` renders ``_capability_blocks``.
+-    """
+-    from palatium_ai.application.agents.formatter.messages import localized_message
+-    from palatium_ai.domain.content.content_document import ParagraphBlock
+-
+-    line = localized_message(locale, "social_continuation", user_text=user_text)
+-    return [ParagraphBlock(type="paragraph", text=line)] if line else []
+-
+-
+ def _correction_signal(state: AgentGraphState) -> CorrectionSignal | None:
+     """The dialog's structural correction, if any (one detector: ``DialogCorrectionPolicy``)."""
+     from palatium_ai.domain.memory.turns import DialogTurnWindow
+@@ -549,6 +387,7 @@ def _identity_blocks(
+     profile: ProfileProjection | None,
+     correction: CorrectionSignal | None = None,
+     formality: AddressFormality = "unset",
++    identity_ask_axis: str | None = None,
+ ) -> list[ContentBlock]:
+     """«Как меня зовут?» is answered from facts, not with a greeting (I8).
+ 
+@@ -559,7 +398,13 @@ def _identity_blocks(
+     from palatium_ai.application.services.identity_reply import render_identity_answer
+     from palatium_ai.domain.content.content_document import ParagraphBlock
+ 
+-    text = render_identity_answer(profile, locale=locale, correction=correction, formality=formality)
++    text = render_identity_answer(
++        profile,
++        locale=locale,
++        correction=correction,
++        formality=formality,
++        identity_ask_axis=identity_ask_axis,
++    )
+     return [ParagraphBlock(type="paragraph", text=text)] if text else []
+ 
+ 
+diff --git a/src/palatium_ai/domain/policies/meta_answer.py b/src/palatium_ai/domain/policies/meta_answer.py
+index f47cd66..d6cef2a 100644
+--- a/src/palatium_ai/domain/policies/meta_answer.py
++++ b/src/palatium_ai/domain/policies/meta_answer.py
+@@ -16,8 +16,10 @@ when the model disobeys.
+ 
+ The check is *shape*, not wording (055): no phrase list, no keyword matching. A spoken
+ reply has no document chrome — no title, no headings, no callouts, no lists, no tables
+-— and stays short. Anything richer on a phatic turn is a report by construction, and
+-the caller replaces it with the deterministic greeting (``writer.render_social_greeting``).
++— and stays short. Anything richer on a phatic turn is a report by construction: the
++caller keeps the body under ``requires_review`` (drop title chrome) and **never**
++swaps it for a canned greeting (ADR 0020 / alive 2026-12-01 — I20 is observable, not
++a second writer).
+ 
+ Scope is deliberately one kind. ``identity_question`` and ``clarification_needed`` are
+ already deterministic rows in ``orchestration/policy.yaml`` (``memory_lookup`` / card),
+diff --git a/tests/contract/test_policy_fail_fast.py b/tests/contract/test_policy_fail_fast.py
+index 87ab8a0..4dfecf5 100644
+--- a/tests/contract/test_policy_fail_fast.py
++++ b/tests/contract/test_policy_fail_fast.py
+@@ -93,11 +93,11 @@ def test_worker_row_cannot_exit_with_a_template_when_the_budget_ends() -> None:
+     )
+ 
+ 
+-def test_template_row_cannot_exit_with_a_budget_message() -> None:
+-    """A greeting that answers "the budget ended" is the defect §10 п.4 names."""
++def test_social_cannot_exit_with_a_canned_greeting_when_the_budget_ends() -> None:
++    """Alive 2026-12-01: social voice is composed — exhaustion must be honest_exit (ADR 0020)."""
+     _rejects(
+-        lambda raw: raw["intents"]["social_conversation"].update({"budget_exhausted_writer": "honest_exit"}),
+-        mentions="deterministic",
++        lambda raw: raw["intents"]["social_conversation"].update({"budget_exhausted_writer": "deterministic"}),
++        mentions="honest_exit",
+     )
+ 
+ 
+@@ -165,12 +165,13 @@ def test_a_worker_row_cannot_claim_a_deterministic_exit() -> None:
+     )
+ 
+ 
+-def test_the_four_phatic_rows_are_the_only_template_exits() -> None:
+-    """The allow-list is a domain decision, not a per-row taste; the shipped table obeys it."""
++def test_the_three_fact_card_rows_are_the_only_template_exits() -> None:
++    """Social is composed (ADR 0020); only identity / capability / clarify stay deterministic."""
+     table = policy.shipped_policy()
+     template_rows = {kind for kind, row in table.intents.items() if row.budget_exhausted_writer == "deterministic"}
+ 
+     assert template_rows == policy.DETERMINISTIC_EXHAUSTION_KINDS
++    assert "social_conversation" not in template_rows
+     assert "response_formatting" not in template_rows
+ 
+ 
+diff --git a/tests/contract/test_turn_budget_guard.py b/tests/contract/test_turn_budget_guard.py
+index 825d35f..4d36a6d 100644
+--- a/tests/contract/test_turn_budget_guard.py
++++ b/tests/contract/test_turn_budget_guard.py
+@@ -258,6 +258,7 @@ def _intent(task_kind: str) -> EffectiveRoutingIntent:
+         grounding="none",
+         grounding_reason="test",
+         reasoning="test",
++        identity_ask_axis="name" if task_kind == "identity_question" else "none",
+     )
+ 
+ 
+@@ -399,9 +400,10 @@ def test_honest_exit_without_a_measurement_is_the_zero_of_the_rule() -> None:
+     assert rendered.confidence == 0.0
+ 
+ 
+-def test_a_greeting_stays_a_greeting_and_uses_the_verified_name(
++def test_exhausted_social_exits_honestly_not_with_a_greeting(
+     monkeypatch: pytest.MonkeyPatch,
+ ) -> None:
++    """Alive 2026-12-01: social voice is composed; exhaustion is honest_exit (ADR 0020)."""
+     import palatium_ai.application.agents.formatter.answer_delta as answer_delta
+ 
+     monkeypatch.setattr(answer_delta, "emit_content_document", lambda document: None)
+@@ -409,9 +411,10 @@ def test_a_greeting_stays_a_greeting_and_uses_the_verified_name(
+ 
+     assert rendered is not None
+     text = rendered.output.plain_text()
+-    assert "Анна" in text
+-    assert "лимит" not in text.lower(), "a greeting must not apologise for a budget the user never spent"
+-    assert rendered.status == "success"
++    assert "лимит" in text.lower()
++    assert "Анна" not in text
++    assert "Я на связи." not in text
++    assert rendered.status == "partial"
+ 
+ 
+ def test_a_formatting_request_is_never_answered_with_a_greeting(
+diff --git a/tests/golden/test_social_stream_parity.py b/tests/golden/test_social_stream_parity.py
+index 3205c7d..6705a7d 100644
+--- a/tests/golden/test_social_stream_parity.py
++++ b/tests/golden/test_social_stream_parity.py
+@@ -216,10 +216,10 @@ async def test_a_title_on_a_social_answer_is_stripped_not_the_answer() -> None:
+ 
+ 
+ @pytest.mark.asyncio()
+-async def test_a_report_on_a_greeting_is_still_replaced_by_the_template(
++async def test_a_report_on_a_greeting_is_kept_under_review_not_templated(
+     no_profile: None,
+ ) -> None:
+-    """The tripwire keeps its teeth: structure/length are still a report, not a reply."""
++    """Tripwire still flags the leak; repair keeps the body — never «Я на связи.» (ADR 0020)."""
+     document = ContentDocument(
+         locale="ru",
+         blocks=(
+@@ -236,19 +236,22 @@ async def test_a_report_on_a_greeting_is_still_replaced_by_the_template(
+         output=document,
+     )
+ 
++    verdict = MetaAnswerPolicy.evaluate(task_kind="social_conversation", document=document)
++    assert verdict.leaked is True
++
+     gated = await nodes._gate_meta_answer(result, _state())  # type: ignore[arg-type]
+ 
+-    assert gated is not result, "a structured report is still a leak"
+     assert gated.output is not None
+-    assert "Ситуация" not in gated.output.plain_text()
+-    assert "Я на связи." in gated.output.plain_text()
++    assert gated.requires_review is True
++    assert "Пользователь ожидает приветствия" in gated.output.plain_text()
++    assert "Я на связи." not in gated.output.plain_text()
+ 
+ 
+ @pytest.mark.asyncio()
+-async def test_the_swap_is_counted_when_the_preview_already_painted_the_discarded_answer(
++async def test_a_painted_body_is_kept_instead_of_swapping_to_the_template(
+     no_profile: None,
+ ) -> None:
+-    """Metric: discarding an answer the preview already showed is a visible inconsistency (040)."""
++    """Live 2026-12-01: preview painted the answer → gate must not replace it with «Я на связи.»."""
+     discarded = "Пользователь ожидает приветствия."
+     document = ContentDocument(
+         locale="ru",
+@@ -273,8 +276,12 @@ async def test_the_swap_is_counted_when_the_preview_already_painted_the_discarde
+     with turn_sse_bridge(bridge):
+         gated = await nodes._gate_meta_answer(result, _state())  # type: ignore[arg-type]
+ 
+-    assert gated is not result
+-    assert agent_metrics.sse_answer_mismatch_count("meta_answer_replaced") == before + 1
++    assert gated.output is not None
++    assert discarded in gated.output.plain_text()
++    assert "Я на связи." not in gated.output.plain_text()
++    assert gated.requires_review is True
++    # No discard happened — the mismatch counter must stay quiet.
++    assert agent_metrics.sse_answer_mismatch_count("meta_answer_replaced") == before
+ 
+ 
+ @pytest.mark.asyncio()
+diff --git a/tests/invariants/test_i20_phatic_answer_is_an_utterance.py b/tests/invariants/test_i20_phatic_answer_is_an_utterance.py
+index 8e70220..ff1fc0c 100644
+--- a/tests/invariants/test_i20_phatic_answer_is_an_utterance.py
++++ b/tests/invariants/test_i20_phatic_answer_is_an_utterance.py
+@@ -133,8 +133,8 @@ async def test_a_live_social_turn_reaches_the_writer_not_a_short_circuit() -> No
+     assert await nodes._terminal_formatter_result(_state()) is None  # type: ignore[arg-type]
+ 
+ 
+-def test_a_budget_exhausted_social_turn_still_owes_the_shipped_greeting() -> None:
+-    """The template did not disappear: it is the answer when no model call is left."""
++def test_a_budget_exhausted_social_turn_exits_honestly_not_with_a_greeting() -> None:
++    """Alive 2026-12-01: exhausted social owes an honest exit, never «Я на связи.» / a name greeting."""
+     state = {**_state(), "budget_exhausted": "calls"}
+     result = writer.render_budget_exhausted(state, profile=_verified_profile("Анна"))  # type: ignore[arg-type]
+ 
+@@ -142,13 +142,15 @@ def test_a_budget_exhausted_social_turn_still_owes_the_shipped_greeting() -> Non
+     assert result.output is not None
+     text = result.output.plain_text()
+     assert text.strip(), "I20: the exhausted turn still owes an answer"
+-    assert "Анна" in text
++    assert "лимит" in text.lower()
++    assert "Я на связи." not in text
++    assert "Анна" not in text, "a canned greeting must not steal the exhausted social turn"
+     assert MetaAnswerPolicy.evaluate(task_kind="social_conversation", document=result.output).leaked is False
+ 
+ 
+ @pytest.mark.asyncio()
+-async def test_a_report_on_a_greeting_is_replaced_by_the_greeting(monkeypatch: pytest.MonkeyPatch) -> None:
+-    """The guard is the net for every path the deterministic greeting does not cover."""
++async def test_a_report_on_a_greeting_is_kept_under_review_not_swapped(monkeypatch: pytest.MonkeyPatch) -> None:
++    """I20 tripwire stays; repair is keep+review, never a canned greeting (ADR 0020)."""
+     drifted = FormatterTaskResult(
+         task_id="task-1",
+         agent_role="formatter",
+@@ -181,21 +183,14 @@ async def test_a_report_on_a_greeting_is_replaced_by_the_greeting(monkeypatch: p
+     assert result is not None
+     assert result.output is not None
+     assert result.output.title is None
+-    assert [block.type for block in result.output.blocks] == ["paragraph"]
+-    assert "Ситуация" not in result.output.plain_text()
++    assert result.requires_review is True
++    assert "Я на связи." not in result.output.plain_text()
+     assert "formatter_input" not in result.output.plain_text()
+ 
+ 
+-def test_a_stored_verified_name_is_the_greeting_not_a_report() -> None:
+-    """The user's actual expectation — «ты запомнил моё имя» — is met deterministically."""
+-    result = writer.render_social_greeting(_state(), profile=_verified_profile("Анна"))  # type: ignore[arg-type]
+-
+-    assert result is not None
+-    assert result.output is not None
+-    text = result.output.plain_text()
+-    assert "Анна" in text
+-    verdict = MetaAnswerPolicy.evaluate(task_kind="social_conversation", document=result.output)
+-    assert verdict.leaked is False
++def test_social_greeting_template_is_retired() -> None:
++    """Product voice is composed; the greeting symbol fails closed to None (I11)."""
++    assert writer.render_social_greeting(_state(), profile=_verified_profile("Анна")) is None  # type: ignore[arg-type]
+ 
+ 
+ def test_chrome_on_a_phatic_turn_is_a_leak_by_shape() -> None:
+@@ -234,6 +229,29 @@ async def test_a_continuation_mislabelled_social_keeps_its_answer() -> None:
+     assert gated is result, "a real answer must not be swapped for the greeting"
+ 
+ 
++@pytest.mark.asyncio()
++async def test_a_substantive_revision_after_prior_keeps_its_answer() -> None:
++    """Live 2026-12-01: «я просил тезисный анализ» after a document answer → not «Я на связи.»."""
++    intent = _intent().model_copy(
++        update={
++            "continuation_kind": "new_topic",
++            "prior_context": "Паспорт договора\nТип: Договор оказания услуг.",
++        }
++    )
++    result = FormatterTaskResult(
++        task_id="task-1",
++        agent_role="formatter",
++        status="success",
++        confidence=0.9,
++        output=_drifted_report(),
++    )
++    state = _state(routing_intent=intent, user_text="я просил тезисный анализ")
++
++    gated = await nodes._gate_meta_answer(result, state)
++
++    assert gated is result, "a revision of a document answer must not become the greeting template"
++
++
+ def test_the_formatter_prompt_does_not_ask_for_prose_from_an_empty_field() -> None:
+     """The instruction the model followed: «final_text is empty → synthesize briefly».
+ 

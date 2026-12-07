@@ -24,7 +24,7 @@ from palatium_ai.domain.policies.types import (
     AttachmentScope,
     FileReferenceKind,
     GroundingMode,
-    IdentityAskAxisKind,
+    IdentityAskAxis,
     MemoryMutationKind,
     TransformationKind,
 )
@@ -38,6 +38,11 @@ _VALID_TASK_KINDS: frozenset[str] = frozenset(
     {
         "capability_discovery",
         "knowledge_request",
+        # P7 step 3: accepted on the wire so a model that emits the documented label is not
+        # silently defaulted. Continuity still owns the verdict — a source signal demotes
+        # the label back to ``knowledge_request`` (``GeneralTaskPolicy``), so accepting it
+        # here only makes the parser honest about the documented closed set.
+        "general_request",
         "multi_step_workflow",
         "tool_execution",
         "response_formatting",
@@ -131,7 +136,7 @@ def parse_classifier_output(raw_content: str, *, has_thread_files: bool = False)
     )
 
 
-def _coerce_identity_ask_axis(value: object) -> IdentityAskAxisKind:
+def _coerce_identity_ask_axis(value: object) -> IdentityAskAxis:
     if not isinstance(value, str):
         return "none"
     raw = value.strip()

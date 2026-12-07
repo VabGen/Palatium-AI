@@ -8,7 +8,8 @@ export type CreateProjectPageProps = {
 
 /**
  * Folder silhouette for ``/project/create`` — kimi.ai ``project-create-file`` shape
- * (tabbed folder, 210×183 artboard). Brand mark is product name, not KIMI.
+ * (tabbed folder, 210×183 artboard). Brand mark is the product name from i18n —
+ * a hardcoded vendor wordmark must never reach the canvas.
  */
 function ProjectFolderArt({ mark }: { mark?: string }) {
   return (
@@ -41,7 +42,7 @@ function ProjectFolderArt({ mark }: { mark?: string }) {
           y="148"
           fill="color-mix(in srgb, var(--kimi-ink, var(--text)) 28%, transparent)"
           fontFamily="var(--font-display), system-ui, sans-serif"
-          fontSize="14"
+          fontSize="13"
           fontWeight="600"
           letterSpacing="1.2"
         >
@@ -87,7 +88,7 @@ export function CreateProjectPage({ busy = false, onCreate }: CreateProjectPageP
           </div>
         ))}
         <div className="project-create__folder is-hero">
-          <ProjectFolderArt mark="PALATIUM" />
+          <ProjectFolderArt mark={t('brand.name').toUpperCase()} />
         </div>
       </div>
 

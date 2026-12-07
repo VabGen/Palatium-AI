@@ -50,6 +50,10 @@ def _orm(**overrides: object) -> AttachmentORM:
         "size_bytes": 1024,
         "blob_key": "attachments/abc",
         "mode": "attach",
+        # Schema default; spelled out so a fake row cannot stand in for a NULL the
+        # database would never hold (ADR-0040).
+        "origin": "uploaded",
+        "source_task_id": None,
         "status": "ready",
         "page_count": 3,
         "derived_text_key": None,

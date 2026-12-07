@@ -120,6 +120,10 @@ COPY alembic ./alembic
 # The import assertions below are not decoration. A failed root install used to be
 # swallowed by a trailing `|| true` — the image built while shipping a venv without
 # `palatium_ai`. Asserting imports converts that into a build failure (035).
+# The second assertion is the composition root, not just the package: `--no-default-groups`
+# drops extras and `application/bootstrap.py` imports the DOCX exporter at module level, so
+# `import palatium_ai` alone missed a lean image that could not boot (ADR-0039). It cannot be
+# `palatium_ai.main`: that calls `get_settings()` at import and the build has no environment.
 # Pinned by tests/unit/test_dockerfile_build_contract.py.
 RUN --mount=type=cache,target=/tmp/uv_cache \
     set -- --frozen --no-default-groups \
@@ -132,7 +136,8 @@ RUN --mount=type=cache,target=/tmp/uv_cache \
     && if [ "${WITH_GRAPHITI}" = "1" ]; then \
          /app/.venv/bin/python -c "import graphiti_core"; \
        fi \
-    && /app/.venv/bin/python -c "import palatium_ai; print('palatium_ai ->', palatium_ai.__file__)"
+    && /app/.venv/bin/python -c "import palatium_ai; print('palatium_ai ->', palatium_ai.__file__)" \
+    && /app/.venv/bin/python -c "import palatium_ai.application.bootstrap as _b; print('bootstrap ->', _b.__file__)"
 
 # Best-effort cleanup, deliberately its own step: a stray __pycache__ must never be able to
 # fail the build, and — the other half of the same bug — its `|| true` must never be able to

@@ -1,6 +1,7 @@
 ---
 name: memory-os-write
-version: 1.0.0
+version: 1.0.1
+category: engineering
 description: >-
   Use when implementing or reviewing durable memory Write/Compress paths:
   gated MemoryWriteService / MCP save_memory only (secret scan + PII + audit).

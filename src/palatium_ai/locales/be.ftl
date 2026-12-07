@@ -36,3 +36,8 @@ assumption_based_on = Адказ заснаваны на дапушчэнні.
 assumption_basis_optional_retrieval_empty = Пошук па даступных крыніцах нічога не знайшоў.
 assumption_basis_grounding_none_empty = Праверка па знешніх крыніцах для гэтага пытання не выконвалася.
 assumption_basis_clarify_demoted_unjustified = Адказ дадзены без удакладняльнага пытання.
+clarification_source_required = Для адказу патрэбна крыніца: далучыце файл або ўкажыце дакумент, дзе гэта пацверджана.
+
+coverage_read_pages = Прагледжана: { $read } з { $total } старонак.
+
+coverage_partial_document = Прагледжана частка дакумента.

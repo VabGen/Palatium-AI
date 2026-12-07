@@ -10,9 +10,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  citationHasSourcePosition,
   citationKey,
   citationPosition,
   groupCitations,
+  groupHasSourcePosition,
   safeSourceHref,
 } from '../../src/lib/citations';
 import type { CitationRef } from '../../src/types/contentDocument';
@@ -128,5 +130,23 @@ describe('citationKey', () => {
     expect(citationKey(base)).not.toBe(
       citationKey(citation({ quote: 'Текст', page: 2, anchor: 'page_location' }))
     );
+  });
+});
+
+describe('citationHasSourcePosition / groupHasSourcePosition', () => {
+  it('treats page and char range as locate-able and quote-only as not', () => {
+    expect(citationHasSourcePosition(citation({ page: 2 }))).toBe(true);
+    expect(citationHasSourcePosition(citation({ source_range: [1, 8] }))).toBe(true);
+    expect(citationHasSourcePosition(citation({ quote: 'без якоря' }))).toBe(false);
+  });
+
+  it('marks a group expandable only when at least one citation has a position', () => {
+    const [unanchored] = groupCitations([citation({ quote: 'только текст' })]);
+    const [anchored] = groupCitations([
+      citation({ quote: 'без якоря' }),
+      citation({ quote: 'со страницей', page: 3 }),
+    ]);
+    expect(unanchored && groupHasSourcePosition(unanchored)).toBe(false);
+    expect(anchored && groupHasSourcePosition(anchored)).toBe(true);
   });
 });

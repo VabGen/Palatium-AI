@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { fetchHitlStepUpChallenge, respondHitlCard } from '../api/client';
 import { formatHitlError } from '../lib/hitl';
 import { formatDateTime, t } from '../i18n';
@@ -51,6 +51,10 @@ export type HitlResolvedEvent = {
   revision?: DocumentRevision | null;
   /** Declared form of the resumed answer body (C2b) — same axis as the SSE frame. */
   responseShape?: string | null;
+  /** Continuity answer world for composer chrome (ADR 0032). */
+  answerSource?: string | null;
+  clarifyAnswerSource?: boolean;
+  attachmentScope?: string | null;
 };
 
 type HitlCardsProps = {
@@ -148,12 +152,18 @@ function HitlCard({
   // «Переработать» without a reason is a re-roll: the graph re-ran with no new information
   // and returned the same answer (live 2026-11-23). The note is the human's channel into
   // ``revision_feedback``; it stays optional so a plain re-roll is still possible.
+  // Kimi: no second composer under the answer — reveal the note only on rework intent.
   const [reviewNote, setReviewNote] = useState('');
+  const [reviewNoteOpen, setReviewNoteOpen] = useState(false);
+  const [multiSelected, setMultiSelected] = useState<string[]>([]);
+  const reviewNoteRef = useRef<HTMLTextAreaElement>(null);
 
   const pending = local.status === 'pending';
   const isChoice = local.purpose === 'user_choice';
   const isTool = local.purpose === 'mcp_tool_approval';
   const isReview = local.purpose === 'quality_review';
+  const isMultiChoice =
+    isChoice && local.options.some(option => option.selection_mode === 'multiple');
   // Official Kimi filled glyphs (widget icon system) — not Lucide stroke chrome.
   const Mark = isChoice ? GlyphTodo : isTool ? GlyphSafe : GlyphExclamation;
   const mayNeedStepUp = isTool;
@@ -178,7 +188,8 @@ function HitlCard({
       actionId: string,
       actionToken: string,
       assertion: string | null,
-      feedback: string | null
+      feedback: string | null,
+      actionIds?: string[] | null
     ) => {
       const idempotencyKey = `ui-${local.card_id}-${actionId}`;
       const result = await respondHitlCard(
@@ -189,7 +200,8 @@ function HitlCard({
         userId,
         orgId,
         assertion,
-        feedback
+        feedback,
+        actionIds
       );
       setLocal(result.resolve.card);
       setStepUpPending(null);
@@ -199,6 +211,9 @@ function HitlCard({
         resumed: result.resumed,
         revision: result.revision,
         responseShape: result.response_shape ?? null,
+        answerSource: result.answer_source ?? null,
+        clarifyAnswerSource: result.clarify_answer_source === true,
+        attachmentScope: result.attachment_scope ?? null,
       });
     },
     [local.card_id, userId, orgId, onResolved]
@@ -240,6 +255,22 @@ function HitlCard({
 
   async function choose(actionId: string, actionToken: string) {
     if (!pending || busyAction || stepUpPending) return;
+    const option = local.options.find(item => item.action_id === actionId);
+    // Multi-select toggles stay local until confirm; single-click options (e.g. «Все файлы») submit now.
+    if (isMultiChoice && option?.selection_mode === 'multiple') {
+      setMultiSelected(prev =>
+        prev.includes(actionId) ? prev.filter(id => id !== actionId) : [...prev, actionId]
+      );
+      setError(null);
+      return;
+    }
+    // First «Переработать»: open the note (Kimi — no orphan input). Second click submits.
+    if (isReview && actionId === 'reject' && !reviewNoteOpen) {
+      setReviewNoteOpen(true);
+      setError(null);
+      queueMicrotask(() => reviewNoteRef.current?.focus());
+      return;
+    }
     setBusyAction(actionId);
     setError(null);
     try {
@@ -261,6 +292,37 @@ function HitlCard({
         }
       }
       await completeRespond(actionId, actionToken, assertion, reviewFeedbackFor(actionId));
+    } catch (err) {
+      setError(formatHitlError(err));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function confirmMultiSelection() {
+    if (!pending || busyAction || stepUpPending) return;
+    // Zero toggles → explicit «Без файлов» (filesel_none) when the card minted it.
+    if (multiSelected.length === 0) {
+      const noneOpt = local.options.find(option => option.action_id === 'filesel_none');
+      if (!noneOpt) return;
+      setBusyAction(noneOpt.action_id);
+      setError(null);
+      try {
+        await completeRespond(noneOpt.action_id, noneOpt.action_token, null, null);
+      } catch (err) {
+        setError(formatHitlError(err));
+      } finally {
+        setBusyAction(null);
+      }
+      return;
+    }
+    const primaryId = multiSelected[0];
+    const primary = local.options.find(option => option.action_id === primaryId);
+    if (!primary) return;
+    setBusyAction(primaryId);
+    setError(null);
+    try {
+      await completeRespond(primaryId, primary.action_token, null, null, multiSelected);
     } catch (err) {
       setError(formatHitlError(err));
     } finally {
@@ -329,7 +391,7 @@ function HitlCard({
           {showKicker ? (
             <p className="hitl-kicker">
               {isChoice
-                ? t('hitl.kicker.choice')
+                ? t(isMultiChoice ? 'hitl.kicker.choiceMulti' : 'hitl.kicker.choice')
                 : isTool
                   ? t('hitl.kicker.tool')
                   : t('hitl.kicker.review')}
@@ -345,7 +407,7 @@ function HitlCard({
           ))}
           {isChoice && pending ? (
             <p id={choiceHintId} className="sr-only">
-              {t('hitl.choiceHint')}
+              {t(isMultiChoice ? 'hitl.choiceHintMulti' : 'hitl.choiceHint')}
             </p>
           ) : null}
         </div>
@@ -418,11 +480,12 @@ function HitlCard({
         </div>
       ) : pending ? (
         <>
-          {isReview ? (
+          {isReview && reviewNoteOpen ? (
             <label className="hitl-review-note">
-              <span className="sr-only">{t('hitl.reviewNoteLabel')}</span>
+              <span className="hitl-review-note__label">{t('hitl.reviewNoteLabel')}</span>
               <textarea
-                className="hitl-step-up-input"
+                ref={reviewNoteRef}
+                className="hitl-review-note__input"
                 rows={2}
                 value={reviewNote}
                 onChange={event => setReviewNote(event.target.value)}
@@ -433,33 +496,66 @@ function HitlCard({
           ) : null}
           <div
             className={`hitl-options${isChoice ? ' hitl-options-choice' : ''}`}
-            role={isChoice ? 'radiogroup' : 'group'}
+            role={isChoice ? (isMultiChoice ? 'group' : 'radiogroup') : 'group'}
             aria-label={isChoice ? t('hitl.choicesLabel') : t('hitl.actionsLabel')}
             aria-describedby={choiceHintId}
           >
-            {local.options.map(option => (
+            {local.options.map(option => {
+              const toggled = multiSelected.includes(option.action_id);
+              return (
+                <button
+                  key={option.action_id}
+                  type="button"
+                  role={
+                    isChoice
+                      ? option.selection_mode === 'multiple'
+                        ? 'checkbox'
+                        : 'radio'
+                      : undefined
+                  }
+                  aria-checked={
+                    isChoice
+                      ? option.selection_mode === 'multiple'
+                        ? toggled
+                        : busyAction === option.action_id
+                      : undefined
+                  }
+                  className={`action-card action-${option.style}${isChoice ? ' action-choice' : ''}${
+                    busyAction === option.action_id ? ' is-busy' : ''
+                  }${toggled ? ' is-selected' : ''}`}
+                  disabled={busyAction !== null}
+                  onClick={() => void choose(option.action_id, option.action_token)}
+                >
+                  {optionLeading(option)}
+                  <span className="action-choice-label">
+                    {busyAction === option.action_id ? (
+                      hitlBusyLabel(local.purpose, stepUpPending !== null)
+                    ) : (
+                      <InlineMarkdown text={option.label} />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {isMultiChoice && pending ? (
+            <div className="hitl-options hitl-options-confirm">
               <button
-                key={option.action_id}
                 type="button"
-                role={isChoice ? 'radio' : undefined}
-                aria-checked={isChoice ? busyAction === option.action_id : undefined}
-                className={`action-card action-${option.style}${isChoice ? ' action-choice' : ''}${
-                  busyAction === option.action_id ? ' is-busy' : ''
-                }`}
+                className="action-card action-primary"
                 disabled={busyAction !== null}
-                onClick={() => void choose(option.action_id, option.action_token)}
+                onClick={() => void confirmMultiSelection()}
               >
-                {optionLeading(option)}
-                <span className="action-choice-label">
-                  {busyAction === option.action_id ? (
-                    hitlBusyLabel(local.purpose, stepUpPending !== null)
-                  ) : (
-                    <InlineMarkdown text={option.label} />
-                  )}
+                <span>
+                  {busyAction
+                    ? hitlBusyLabel(local.purpose, stepUpPending !== null)
+                    : multiSelected.length === 0
+                      ? t('hitl.confirmNone')
+                      : t('hitl.confirmSelection', { count: multiSelected.length })}
                 </span>
               </button>
-            ))}
-          </div>
+            </div>
+          ) : null}
         </>
       ) : (
         <p className="hitl-resolved">{resolvedLabel(local.resolved_action_id, local.status)}</p>

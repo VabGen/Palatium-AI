@@ -73,8 +73,11 @@ class HitlInteractionPolicy:
     #: capability or small-talk enumeration is content, not an exclusive menu:
     #: promoting it to a required card swallowed the answer the user asked for
     #: (live UI: «Что ты умеешь?» became "choose one of 5 capabilities").
+    #: ``general_request`` (P7 step 3) is here for the same reason one step further: a code
+    #: review or a three-item text is a *body*, and a menu-shaped render of it must never
+    #: replace that body with a picker.
     _INFORMATIONAL_TASK_KINDS: frozenset[str] = frozenset(
-        {"capability_discovery", "social_conversation", "identity_question"},
+        {"capability_discovery", "social_conversation", "identity_question", "general_request"},
     )
     #: Explicit ``response_shape`` whose structure *is* the answer body (W10 p1_list).
     #: A catalogue ListBlock must not be rewritten into exclusive HITL options —

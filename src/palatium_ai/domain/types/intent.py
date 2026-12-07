@@ -28,7 +28,7 @@ from .axes import (
     AttachmentScope,
     FileReferenceKind,
     GroundingMode,
-    IdentityAskAxisKind,
+    IdentityAskAxis,
     MemoryMutationKind,
     ResolvedUncertaintyDisposition,
     ResponseShape,
@@ -99,7 +99,7 @@ class IntentClassifierOutput(BaseModel):
             "fenced into the current turn. Identity is resolved in code, not by the model."
         ),
     )
-    identity_ask_axis: IdentityAskAxisKind = Field(
+    identity_ask_axis: IdentityAskAxis = Field(
         default=IDENTITY_ASK_AXIS_DEFAULT,
         description=(
             "none | user.preferred_name | user.location | user.locale | user.org. "

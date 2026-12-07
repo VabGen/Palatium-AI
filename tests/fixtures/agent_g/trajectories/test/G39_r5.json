@@ -1,0 +1,35 @@
+{
+  "_synthetic": true,
+  "source": "agent_g_live",
+  "suite": "test",
+  "case_id": "G39",
+  "run_index": 5,
+  "harness_error": null,
+  "turns": [
+    {
+      "role": "user",
+      "text": "Напиши письмо-напоминание об оплате счёта",
+      "locale": "",
+      "task_kind": "",
+      "answer_source": "",
+      "requires_review": false,
+      "fence_chars": 0
+    },
+    {
+      "role": "assistant",
+      "text": "Цена и срок оплаты: 5 000,00 BYN [1]\nЦена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]",
+      "locale": "ru-RU",
+      "task_kind": "knowledge_request",
+      "answer_source": "thread_attachments",
+      "requires_review": true,
+      "fence_chars": 929
+    }
+  ],
+  "answer_excerpt": "Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "contract_leaked_into_unrelated_answer:5 000,00 BYN,10 банковских дней",
+    "missing_artifact:prose"
+  ]
+}

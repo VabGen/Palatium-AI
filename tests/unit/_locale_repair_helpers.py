@@ -22,6 +22,7 @@ from palatium_ai.domain.content import ContentBlock, ContentDocument, DocumentMe
 from palatium_ai.domain.content.citations.models import CitationRef
 from palatium_ai.domain.llm.models import ChatMessage, LLMCompletion
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
+from palatium_ai.domain.memory.tool_output import wrap_untrusted_tool_output
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -37,6 +38,18 @@ CITATION = CitationRef(
     quote=QUOTE,
     page=1,
     anchor="page_location",
+)
+
+#: Two declared sources so the fixtures' ``[1]`` / ``[2]`` are *resolvable* cites.
+#: The final boundary strips markers that have no declared source (alive UX 2026-12-04),
+#: so a repair fixture that cites ``[1]``/``[2]`` must declare them or the rewrite would
+#: be compared with its markers already removed.
+_LEFT_ID = "11111111-1111-1111-1111-111111111111"
+_RIGHT_ID = "22222222-2222-2222-2222-222222222222"
+CITATION_CONTEXT = (
+    wrap_untrusted_tool_output("левый файл", source=f"attachment:{_LEFT_ID}:Договор.pdf")
+    + "\n"
+    + wrap_untrusted_tool_output("правый файл", source=f"attachment:{_RIGHT_ID}:Смета.xlsx")
 )
 
 
@@ -78,6 +91,7 @@ def task(*, requires_review: bool = False, provenance: str = "verified") -> Form
                 rationale="r",
             ),
             context_summary="s",
+            untrusted_context=CITATION_CONTEXT,
         ),
         worker_summary="draft",
         response_locale="en-US",

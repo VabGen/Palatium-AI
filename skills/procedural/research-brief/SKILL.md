@@ -1,6 +1,7 @@
 ---
 name: research-brief
-version: 1.0.0
+version: 1.0.1
+category: analysis
 description: >-
   Research brief with sources and limits. Триггеры: исследование, обзор рынка,
   конкуренты, бенчмарк, brief, источник, литература, что известно, тренды.

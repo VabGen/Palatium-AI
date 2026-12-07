@@ -19,6 +19,7 @@ from palatium_ai.domain.attachments.errors import (
 from palatium_ai.domain.attachments.read import AttachmentReadRequest
 from palatium_ai.domain.knowledge.types import IngestDocumentCommand, SearchKnowledgeQuery
 from palatium_ai.domain.mcp.models import MCPToolResult
+from palatium_ai.domain.policies.actor_scope import current_actor
 from palatium_ai.infrastructure.mcp.code_execute_tool_ops import code_execute
 from palatium_ai.infrastructure.mcp.graph_web_tool_ops import graph_query, web_fallback
 from palatium_ai.infrastructure.mcp.memory_tool_ops import (
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from palatium_ai.domain.memory.ports import MemoryPort
     from palatium_ai.domain.ports.attachment_read import AttachmentReadPort
     from palatium_ai.domain.skills.port import SkillCatalogPort
+    from palatium_ai.domain.skills.user_skill import UserSkillStorePort
     from palatium_ai.domain.web.port import WebSearchPort
 
 
@@ -64,6 +66,8 @@ class PlatformToolHandler:
         graph_write: GraphWritePort | None = None,
         web_search_port: WebSearchPort | None = None,
         skill_catalog: SkillCatalogPort | None = None,
+        user_skill_store: UserSkillStorePort | None = None,
+        skill_reference_max_chars: int = 12_000,
         attachment_read: AttachmentReadPort | None = None,
         skills_self_authored_enabled: bool = False,
         code_runner: CodeSandboxRunnerPort | None = None,
@@ -76,6 +80,8 @@ class PlatformToolHandler:
         self._graph_write = graph_write
         self._web_search = web_search_port
         self._skills = skill_catalog
+        self._user_skills = user_skill_store
+        self._skill_reference_max_chars = max(500, int(skill_reference_max_chars))
         self._attachment_read = attachment_read
         self._skills_self_authored_enabled = bool(skills_self_authored_enabled)
         self._code_runner = code_runner
@@ -113,10 +119,23 @@ class PlatformToolHandler:
         return await graph_query(self._graph, arguments)
 
     async def _skill_reference(self, arguments: dict[str, object]) -> MCPToolResult:
-        return await skill_reference(self._skills, arguments)
+        actor = current_actor()
+        return await skill_reference(
+            self._skills,
+            arguments,
+            user_store=self._user_skills,
+            user_id=actor.user_id,
+            reference_max_chars=self._skill_reference_max_chars,
+        )
 
     async def _skill_search(self, arguments: dict[str, object]) -> MCPToolResult:
-        return await skill_search(self._skills, arguments)
+        actor = current_actor()
+        return await skill_search(
+            self._skills,
+            arguments,
+            user_store=self._user_skills,
+            user_id=actor.user_id,
+        )
 
     async def _skill_manage(self, arguments: dict[str, object]) -> MCPToolResult:
         return await skill_manage(

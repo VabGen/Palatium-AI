@@ -126,6 +126,21 @@ _MATRIX: dict[TaskKind, _Row] = {
         latency_budget_ms=15000,
         budget_exhausted_writer="honest_exit",
     ),
+    "general_request": _Row(
+        node=NODE_CONTEXT_ENRICHER_CONTINUATION,
+        route="researcher",
+        # P7 step 3: an ask that carries its own payload and names no source. There is
+        # nothing to retrieve, so the planner answers `reason_only` — the same strategy the
+        # capability row uses for a turn that reasons over its own text.
+        planner_strategy="reason_only",
+        writer="worker",
+        # I11: code, a calculation or an explanation is authored work, so the worker writes
+        # it; the Formatter only paints it. Ceilings are the base KR shape (label + worker,
+        # with room for one judge and one writer) — no retrieval hop exists to spend.
+        max_llm_calls=4,
+        latency_budget_ms=15000,
+        budget_exhausted_writer="honest_exit",
+    ),
     "multi_step_workflow": _Row(
         node=NODE_CONTEXT_ENRICHER_CONTINUATION,
         route="researcher",
@@ -198,6 +213,11 @@ _EFFECTIVE: dict[TaskKind, TaskKind] = {kind: _effective_kind(kind) for kind in 
 def test_the_matrix_covers_every_closed_list_kind() -> None:
     """A new kind without a row is a route nobody decided — the matrix must notice."""
     assert set(_MATRIX) == set(_TABLE.intents), "matrix rows and closed-list kinds disagree"
+    # A remap lands the turn on a *different* kind; that row is what the assertions above
+    # read, so a remap onto a kind without a matrix row would be a route nobody decided.
+    assert set(_EFFECTIVE.values()) <= set(_MATRIX), (
+        f"remapped turns land on a kind without a matrix row: {sorted(set(_EFFECTIVE.values()) - set(_MATRIX))}"
+    )
 
 
 @pytest.mark.parametrize("kind", sorted(_MATRIX))
@@ -230,9 +250,15 @@ async def test_supervisor_and_planner_agree_with_the_matrix(kind: TaskKind) -> N
         ),
     )
     assert supervisor.output is not None
-    assert supervisor.output.route == _MATRIX[kind].route
+    # The matrix is keyed by the declared kind, but route and strategy answer for the
+    # *effective* one: Continuity remaps (`clarification_needed` → `knowledge_request`,
+    # and P7 step 3 demotes a source-less `knowledge_request` → `general_request`), so
+    # asserting the declared row's strategy would demand retrieval from a turn that has
+    # nothing to retrieve. ``_MATRIX`` therefore carries a row for every reachable
+    # effective kind, and a missing one fails here instead of being waived.
+    assert supervisor.output.route == _MATRIX[effective].route
 
-    if _MATRIX[kind].planner_strategy is None:
+    if _MATRIX[effective].planner_strategy is None:
         # The fast path ends before weaving, so the strategy is not the planner's output:
         # the selector reads it from the table row (a "reason_only" label here would tell
         # HITL and metrics the worker reasoned over evidence it never had).
@@ -250,14 +276,22 @@ async def test_supervisor_and_planner_agree_with_the_matrix(kind: TaskKind) -> N
             candidate_capabilities=(),
         )
     )
-    assert bundle.selected_strategy == _MATRIX[kind].planner_strategy
+    assert bundle.selected_strategy == _MATRIX[effective].planner_strategy
 
 
 @pytest.mark.parametrize("kind", sorted(_MATRIX))
 def test_the_table_row_matches_the_matrix(kind: TaskKind) -> None:
-    """Writer and ceilings come from the table — the edit point this test protects."""
-    row = _TABLE.intents[_EFFECTIVE[kind]]
-    expected = _MATRIX[kind]
+    """Writer and ceilings come from the table — the edit point this test protects.
+
+    Compared on the effective kind, exactly like the routing axis above: a remapped turn
+    is governed by the row it lands on, so pairing ``_TABLE[effective]`` with
+    ``_MATRIX[declared]`` would pin one row's numbers to another row's name. The
+    ``clarification_needed`` case is what keeps the raw ``knowledge_request`` row honest
+    now that a source-less knowledge ask is demoted to ``general_request``.
+    """
+    effective = _EFFECTIVE[kind]
+    row = _TABLE.intents[effective]
+    expected = _MATRIX[effective]
 
     assert row.writer == expected.writer
     assert row.max_llm_calls == expected.max_llm_calls

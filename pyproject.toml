@@ -24,8 +24,6 @@ dependencies = [
     "asyncpg (>=0.30.0,<0.40.0)",
     "cryptography (>=50.0.0,<51.0.0)",
     "fastapi (>=0.140.0,<0.150.0)",
-    # Exact pin: MCP surface is a contract (070). 4.1.3 carries the GHSA-7xgj-8392-5q4r /
-    # GHSA-vqqp-x5qm-5qp4 fixes; 4.0.x is no longer acceptable for pip-audit.
     "fastmcp (==4.1.3)",
     "fluent-runtime>=0.4.0",
     "fpdf2 (>=2.8.8,<3.0.0)",
@@ -39,16 +37,21 @@ dependencies = [
     "minio (>=7.2.0,<8.0.0)",
     "neo4j (>=5.28.0,<6.0.0)",
     "openai (>=2.20.0,<3.0.0)",
+    "openpyxl (>=3.1.5,<4.0.0)",
     "opentelemetry-api (>=1.29.0,<2.0.0)",
     "opentelemetry-exporter-otlp-proto-http (>=1.29.0,<2.0.0)",
     "opentelemetry-sdk (>=1.29.0,<2.0.0)",
     "pgvector (>=0.3.6,<0.4.0)",
+    "pillow (>=13.0.0,<14.0.0)",
     "prometheus-client (>=0.21.0,<1.0.0)",
     "psycopg[binary,pool] (>=3.2.0,<4.0.0)",
     "py-consul (>=1.7.1,<2.0.0)",
     "pydantic (>=2.13.0,<3.0.0)",
     "pydantic-settings (>=2.15.0,<3.0.0)",
     "pyjwt (>=2.9.0,<3.0.0)",
+    "python-docx (>=1.1.0,<2.0.0)",
+    "python-multipart (>=0.0.20,<0.1.0)",
+    "pyyaml (>=6.0.0,<7.0.0)",
     "redis (>=8.0.0,<9.0.0)",
     "sqlalchemy[asyncio] (>=2.0.50,<3.0.0)",
     "starlette (>=1.7.0,<2.0.0)",
@@ -64,14 +67,10 @@ pgsql = ["psycopg2 (>=2.9,<3.0)"]
 graphiti = ["graphiti-core (>=0.11.0,<1.0.0)"]
 attachments = [
     "argon2-cffi (>=25.1.0,<26.0.0)",
-    "lxml (>=6.1.3,<7.0.0)",
-    "pillow (>=13.0.0,<14.0.0)",
     "pycryptodome (>=3.23.0,<4.0.0)",
     "pymupdf (>=1.24.0,<2.0.0)",
     "pypdf (>=6.0.0,<7.0.0)",
     "pytesseract (>=0.3.13,<1.0.0)",
-    "python-docx (>=1.1.0,<2.0.0)",
-    "openpyxl (>=3.1.5,<4.0.0)",
 ]
 
 [project.urls]
@@ -85,7 +84,6 @@ test = [
     "pytest (>=9.0.3,<10.0.0)",
     "pytest-asyncio (>=1.0.0,<2.0.0)",
     "pytest-cov (>=6.0.0,<9.0.0)",
-    "pyyaml (>=6.0.0,<7.0.0)",
 ]
 lint = ["ruff (>=0.16.0,<0.17.0)"]
 type-check = [
@@ -125,12 +123,13 @@ line-length = 130
 target-version = "py314"
 exclude = [
     "mcp_servers/edms/edms-ai-assistant",
-    # Hardening package is a proposal pack (MASTER_PLAN + appendices), not product code.
-    # Ruff formats python blocks inside Markdown; reformatting a draft appendix rewrites
-    # its prose examples and makes review diffs unreadable (086: docs are not code).
     "docs/hardening/**",
+    "skills/procedural/*/scripts/**",
+    "skills/procedural/*/bin/**",
     ".tmp-*.py",
     ".tmp*.py",
+    "scratch_*.py",
+    "scratch_*/**",
 ]
 
 [tool.ruff.lint]
@@ -237,8 +236,6 @@ warn_required_dynamic_aliases = true
 pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
-# "." so open mcp_servers/* resolve `mcp_servers.*` (same as Docker PYTHONPATH=/app).
-# Full mcp_servers tree stays excluded (JavaEdms / legacy); type stubs via mcp_servers/mypy.ini.
 extraPaths = ["src", ".", ".cursor/hooks"]
 include = ["src", "scripts"]
 exclude = ["**/node_modules", "**/__pycache__", ".venv", "mcp_servers", "tests"]
@@ -262,11 +259,6 @@ filterwarnings = [
     "ignore::DeprecationWarning:neo4j.*",
     "ignore:.*asyncio\\.(get|set)_event_loop_policy.*:DeprecationWarning",
     "ignore:.*asyncio\\.(AbstractEventLoopPolicy|WindowsSelectorEventLoopPolicy|DefaultEventLoopPolicy).*:DeprecationWarning",
-    # litellm builds a `ReadOnly` TypedDict for its GitHub Copilot authenticator at
-    # import time (lazy provider registry, hit by any provider dispatch). The
-    # pydantic notice about not protecting ReadOnly items is emitted from vendored
-    # code we do not own and cannot change — 017 triage: exclude the vendor path,
-    # keep the global "error" policy for everything we write.
     "ignore:(Item|Extra items).* on TypedDict class .* using the `ReadOnly` qualifier:UserWarning",
 ]
 markers = [

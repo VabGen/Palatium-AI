@@ -1,6 +1,7 @@
 ---
 name: business-correspondence
-version: 1.0.0
+version: 1.0.1
+category: documents
 description: >-
   Business letters and replies. Триггеры: письмо, ответ, обращение, клиент,
   партнёр, претензия, рекламация, уведомление, напоминание, деловая переписка,

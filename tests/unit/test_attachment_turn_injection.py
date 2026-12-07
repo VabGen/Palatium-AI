@@ -139,6 +139,17 @@ def _last_user_payload(llm: FakeLLMPort) -> dict[str, object]:
     return payload
 
 
+def _last_tool_contents(llm: FakeLLMPort) -> str:
+    """Concatenated ``role=tool`` text of the latest call.
+
+    I4: file bodies are tool-derived content, so they travel as ``role=tool`` messages
+    (``tool_contents``), never inside the ``role=user`` JSON payload. Asserting here is
+    what keeps the fence on the tool side if a future refactor moves it back.
+    """
+    assert llm.calls, "LLM was never called"
+    return "\n".join(message.content for message in llm.calls[-1] if message.role == "tool")
+
+
 async def test_turn_without_attachment_ids_keeps_context_empty() -> None:
     service = _intent_service(object())
     assert await service._turn_untrusted_context(None, thread_id="t", user_id="u") == ""
@@ -239,6 +250,7 @@ async def test_fenced_attachment_reaches_critic_payload() -> None:
     """End-to-end: the critic grounds on the same fence, and only via the packet."""
     llm_intent = FakeLLMPort(
         '{"task_kind": "knowledge_request", "requires_mcp": false, "candidate_capabilities": ["summarize"], '
+        '"attachment_focus": "current_uploads", '
         '"confidence": 0.95, "reasoning": "Question about an attached document"}',
     )
     llm_researcher = FakeLLMPort(
@@ -327,8 +339,12 @@ async def test_researcher_payload_carries_fenced_attachment_context() -> None:
     await harness.execute_with_guardrails(agent, agent_input)
 
     payload = _last_user_payload(llm)
-    assert str(payload["attached_files"]).startswith(_FENCE_START)
-    assert "Договор поставки №42" in str(payload["attached_files"])
+    # P4/I4: the fenced body is tool-derived, so it must ride a role=tool message — the
+    # user payload may only carry the user's own words plus code-owned fields.
+    tool_contents = _last_tool_contents(llm)
+    assert _FENCE_START in tool_contents
+    assert "Договор поставки №42" in tool_contents
+    assert _FENCE_START not in json.dumps(payload, ensure_ascii=False)
     assert payload["user_text"] == "What are the delivery terms?"
 
 
@@ -366,9 +382,13 @@ async def test_turn_without_attachments_sends_an_empty_context_slot() -> None:
     )
 
     assert result.status == "success"
-    # Reviewer and formatter always run for this route, so they prove the slot exists
-    # (and is empty) even when no attachment was sent.
-    assert _last_user_payload(llm_critic)["attached_files"] == ""
-    # Formatter uses a minimal hot payload (no attachment slot at all):
-    # no non-empty fence must leak when no file was sent.
-    assert not str(_last_user_payload(llm_formatter).get("attached_files", "")).strip()
+    # P7 step 3: «Explain the process» carries no source signal, so it is a neutral task —
+    # Critic/Formatter may legitimately be deterministic here (and the Researcher's prose
+    # call goes through the shared harness). What must hold regardless of who was called:
+    # the turn sent no file, so no model may receive a fenced *block* — the persona prompt
+    # names the opening marker when it explains skill packs, so the closing marker is what
+    # distinguishes a real block from that explanation.
+    for llm in (llm_intent, llm_researcher, llm_critic, llm_formatter):
+        for call in llm.calls:
+            for message in call:
+                assert _FENCE_END not in message.content

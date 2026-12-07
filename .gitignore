@@ -96,6 +96,7 @@ web/dist-widget/
 # Playwright (E2E виджета): отчёты и трейсы — артефакты прогона, не исходники
 web/playwright-report/
 web/test-results/
+web/test-results-embed/
 web/.playwright/
 # Кадры визуальной сверки тем (`npm run test:shots`) — материал для глаз, не артефакт релиза
 web/.shots/
@@ -137,3 +138,5 @@ scenarios/**/dialogue.md
 .tmp_*.py
 .tmp-*.png
 .tmp*.png
+scratch_*.py
+scratch_*/

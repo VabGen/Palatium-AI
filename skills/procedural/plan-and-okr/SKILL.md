@@ -1,6 +1,7 @@
 ---
 name: plan-and-okr
-version: 1.0.0
+version: 1.0.1
+category: planning
 description: >-
   Plans, roadmaps and OKR. Триггеры: план, этапы, дорожная карта, roadmap,
   спринт, бэклог, OKR, цели, сроки, зависимости, график, Gantt.

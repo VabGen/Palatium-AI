@@ -50,6 +50,24 @@ export function answerDocument(text = 'Готово: черновик письм
 }
 
 /**
+ * Turn that points at a built object: a ``WidgetBlock`` is the only artifact
+ * signal (ADR 0006), while the prose around it stays in the transcript.
+ */
+export function widgetDocument(): ContentDocument {
+  return {
+    schema_version: 1,
+    locale: 'ru-RU',
+    title: 'Дашборд входящих',
+    blocks: [
+      { type: 'paragraph', text: 'Собрал сводку по входящим обращениям.' },
+      { type: 'widget', kind: 'dashboard', ref_id: 'dash-incoming', title: 'Входящие' },
+    ],
+    actions: [],
+    meta: { confidence: 0.92, requires_review: false, source_refs: [] },
+  };
+}
+
+/**
  * Документ с провайдерскими якорями (W3b).
  *
  * Две цитаты одного источника: так проверяется и группировка в один чип, и то,
@@ -145,6 +163,11 @@ export function stubPastedTextUpload(server: MockServer, text: string, filename?
   server.reply('attachments.content', { json: uploaded });
   server.reply('attachments.complete', {
     json: { ...uploaded, status: 'ready', page_count: 1 },
+  });
+  // Сервер — истина для списка файлов треда (ADR-0040): загруженный файл обязан
+  // появиться и в `GET /attachments`, иначе стан описывал бы мир, которого нет.
+  server.reply('attachments.list', {
+    json: { thread_id: 'thread-e2e', items: [{ ...uploaded, status: 'ready', page_count: 1 }] },
   });
   return name;
 }
@@ -296,10 +319,28 @@ export function dialogTurn(
 export function defaultApi(): MockServer {
   const server = new MockServer();
   server.always('auth.dev-token', { json: { access_token: 'e2e-token' } });
+  // ADR 0031: embed exchange (Канцлер sedToken → Palatium JWT). Lab mock host may
+  // still use legacy `token` without hitting this route.
+  server.always('auth.edms-exchange', {
+    json: {
+      access_token: 'e2e-palatium-after-exchange',
+      expires_in: 1800,
+      user: { id: 'e2e-user', orgId: 'org-e2e' },
+    },
+  });
   server.always('sessions.turns', { json: { items: [] } });
+  // Оболочка читает список чатов, проектов и каталог навыков при монтировании:
+  // пустой список — валидный ответ («пока ничего нет»), а не отсутствие мока.
+  server.always('sessions.list', { json: { items: [] } });
+  server.always('projects.list', { json: { items: [] } });
+  server.always('skills.list', { json: { items: [], count: 0 } });
+  server.always('feedback.read', { json: { items: [] } });
   // Виджет спрашивает источники вложений при монтировании: пустой список —
   // валидный ответ («источников нет»), а не отсутствие мока.
   server.always('attachments.connectors', { json: { sources: [] } });
+  // Список файлов треда — серверный (ADR-0040): пустой список значит «файлов нет»,
+  // и это валидный ответ для сценариев, которые файлы не загружают.
+  server.always('attachments.list', { json: { thread_id: 'thread-e2e', items: [] } });
   return server;
 }
 
@@ -361,7 +402,12 @@ export async function navigationCount(page: Page): Promise<number> {
 
 /** Догрузить контекст СЭД (мок-хост стенда) и дождаться host-режима. */
 export async function connectHost(page: Page): Promise<void> {
-  await page.getByRole('button', { name: "Отправить контекст host'а" }).click();
+  // Host controls live under Dev tools (collapsed by default on the stand).
+  const hostBtn = page.getByRole('button', { name: "Контекст host'а" });
+  if (!(await hostBtn.isVisible().catch(() => false))) {
+    await page.getByRole('button', { name: 'Dev tools' }).click();
+  }
+  await hostBtn.click();
   await page
     .locator(`${ASSISTANT}`)
     .getByText('автономно', { exact: true })
@@ -411,13 +457,24 @@ export function hostContextForTest(
      * Не задан — поля в контексте нет, как у host'а, который ещё не сохранил тред.
      */
     threadId?: string;
+    /**
+     * Embed (ADR 0031): Канцлер access in `sedToken`, no Palatium `token` yet.
+     * Widget must call `/auth/edms-exchange` before API calls.
+     */
+    sedToken?: string;
   } = {}
 ): Record<string, unknown> {
   const orgId = options.orgId ?? 'org-e2e';
   const tenantId = options.tenantId ?? orgId;
   const tokenOrgId = options.tokenOrgId === undefined ? tenantId : options.tokenOrgId;
+  const sed = typeof options.sedToken === 'string' ? options.sedToken.trim() : '';
   return {
-    token: tokenOrgId === null ? 'e2e-token' : sedJwt({ sub: 'e2e-user', org_id: tokenOrgId }),
+    ...(sed.length > 0
+      ? { sedToken: sed }
+      : {
+          token:
+            tokenOrgId === null ? 'e2e-token' : sedJwt({ sub: 'e2e-user', org_id: tokenOrgId }),
+        }),
     user: {
       id: 'e2e-user',
       orgId,
@@ -513,10 +570,18 @@ export async function visibleStrings(page: Page): Promise<string[]> {
  * который в русском отличается, и ищется его непереводимый префикс (часть до
  * первого `{param}`). Ключи, где RU и EN совпадают (`Palatium`, `DEV`, `IdP step-up JWT`),
  * исключены автоматически — это не «непереведённый текст», а одинаковый.
+ *
+ * Ложное срабатывание, которое здесь закрыто: одно и то же английское слово может
+ * быть продуктовым именем в одном ключе и переводом-текстом в другом
+ * (`chip.docs: «Docs»` остаётся латиницей намеренно, а `nav.docs: «Документы»`
+ * переведён). DOM не говорит, какой ключ нарисовал строку, поэтому латинский
+ * префикс, который русский каталог сам ГДЕ-ТО использует, — продуктовое имя, а не
+ * забытый перевод. Всё, чего в русском каталоге нет, по-прежнему ловится.
  */
 export function findEnglishLeaks(samples: readonly string[]): string[] {
   const keys = Object.keys(ru) as (keyof typeof ru)[];
   const leaks = new Set<string>();
+  const productLatin = new Set(keys.map(key => ru[key].split('{')[0].trim()));
 
   for (const key of keys) {
     const english = en[key];
@@ -524,6 +589,7 @@ export function findEnglishLeaks(samples: readonly string[]): string[] {
     // Форматные ключи (`{used} / {limit}`) не несут прозы: сравнивать нечего.
     const prefix = english.split('{')[0].trim();
     if (prefix.length < 4) continue;
+    if (productLatin.has(prefix)) continue;
     if (russian.split('{')[0].trim() === prefix) continue;
     for (const sample of samples) {
       if (sample.includes(prefix)) leaks.add(`${key}: ${JSON.stringify(prefix)}`);

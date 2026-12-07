@@ -292,7 +292,7 @@ def install_prompt_ablation(*, allow: bool = False) -> None:
 
 def _ablation_chunks(prompts: Any) -> tuple[str, ...]:
     """Locate the added pieces by their own anchors inside the social block."""
-    block: str = prompts._SOCIAL_VOICE_RULE
+    block: str = prompts.SPOKEN_MODULE
     chunks: list[str] = []
     anchors = (
         "- `phatic_opening` is a fact about the thread, not a choice: `opening` means no answer\n"

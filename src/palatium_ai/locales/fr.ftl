@@ -34,3 +34,8 @@ assumption_based_on = Cette réponse repose sur une hypothèse.
 assumption_basis_optional_retrieval_empty = La recherche dans les sources disponibles n'a rien donné.
 assumption_basis_grounding_none_empty = Aucune vérification auprès de sources externes n'a été effectuée pour cette question.
 assumption_basis_clarify_demoted_unjustified = La réponse a été donnée sans question de clarification.
+clarification_source_required = Il me faut une source : joignez un fichier ou nommez le document qui le confirme.
+
+coverage_read_pages = Lu : { $read } sur { $total } pages.
+
+coverage_partial_document = Une partie du document a été examinée.

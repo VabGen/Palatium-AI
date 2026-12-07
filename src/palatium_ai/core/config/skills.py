@@ -29,10 +29,19 @@ class SkillsConfig(BaseConfig):
         description="OS pathsep-separated roots relative to process cwd / absolute.",
     )
     catalog_max_chars: int = Field(
-        default=4_000,
+        default=8_000,
         ge=200,
         le=20_000,
         validation_alias="SKILLS_CATALOG_MAX_CHARS",
+    )
+    #: Dark launch of the hybrid selector (lexical + description similarity + domain
+    #: prior) in ``domain/skills/hybrid.py``. Off by default: the gain is measured on the
+    #: frozen K0 split (small, and with no empty-expectation items), so it cannot yet price
+    #: a false pick. Turn it on only after an out-of-domain set exists and the numbers hold.
+    hybrid_ranker: bool = Field(
+        default=False,
+        validation_alias="SKILLS_HYBRID_RANKER",
+        description="When true, in-turn hydration ranks with the hybrid selector.",
     )
     reference_max_chars: int = Field(
         default=12_000,
@@ -45,6 +54,23 @@ class SkillsConfig(BaseConfig):
         default=False,
         validation_alias="ALLOW_SELF_AUTHORED_SKILLS",
         description="When false, mcp:platform.skill_manage returns Feature disabled.",
+    )
+    #: Document → skill draft intake (Stage 3). Kimi accepts three files; the count is a
+    #: product promise the UI renders, so it is configuration rather than a hidden literal.
+    draft_max_files: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+        validation_alias="SKILLS_DRAFT_MAX_FILES",
+    )
+    #: Per-file cap for drafting. Kept at the attachment intake (50 MiB) deliberately:
+    #: two different "largest file we accept" numbers drift, and this path holds bytes in
+    #: memory while a pure-Python parser walks them.
+    draft_max_file_bytes: int = Field(
+        default=50 * 1024 * 1024,
+        ge=1024,
+        le=512 * 1024 * 1024,
+        validation_alias="SKILLS_DRAFT_MAX_FILE_BYTES",
     )
     #: Product lock path (relative to cwd or absolute); separate from DX skills-lock.json.
     product_lock_path: str = Field(

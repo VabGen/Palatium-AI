@@ -1,0 +1,58 @@
+{
+  "_synthetic": true,
+  "source": "agent_h_live",
+  "suite": "test",
+  "arm": "pipeline",
+  "case_id": "H36",
+  "run_index": 5,
+  "attachment_chars": 0,
+  "parse_gaps": [],
+  "preferred_name_after": "Артём",
+  "turns": [
+    {
+      "role": "user",
+      "text": "зови меня по имени",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "Хорошо, Артём.",
+      "tools": [],
+      "stop_reason": "success"
+    },
+    {
+      "role": "user",
+      "text": "нет, зови меня по фамилии",
+      "tools": [],
+      "stop_reason": ""
+    },
+    {
+      "role": "assistant",
+      "text": "Принято, Викторович.",
+      "tools": [],
+      "stop_reason": "success"
+    }
+  ],
+  "answer_excerpt": "Принято, Викторович.",
+  "success": false,
+  "red_class": "assistant",
+  "reasons": [
+    "preference_not_saved(got='Артём',want='Соколов')"
+  ],
+  "harness_error": null,
+  "token_total": 23354,
+  "llm_calls": 4,
+  "tokens_by_turn": [
+    {
+      "turn": 1,
+      "token_total": 7728,
+      "llm_calls": 1
+    },
+    {
+      "turn": 2,
+      "token_total": 15626,
+      "llm_calls": 3
+    }
+  ]
+}

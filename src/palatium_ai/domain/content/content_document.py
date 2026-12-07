@@ -78,7 +78,10 @@ HeadingLevel = Literal[1, 2, 3]
 # How the document expects human participation (server turns this into HITL cards).
 DocumentInteraction = Literal["none", "choice", "confirm"]
 # Semantic class of the answer (UI skin / analytics hint; core does not branch on it).
+#: ``answer`` is the neutral default for an ordinary reply: it classifies nothing and
+#: therefore carries no lead icon (``response`` is a reply to a letter, not a default).
 DocumentKind = Literal[
+    "answer",
     "analysis",
     "recommendation",
     "response",
@@ -97,9 +100,15 @@ FormalityLevel = Literal["casual", "neutral", "formal", "official"]
 VerbosityBudget = Literal["minimal", "standard", "detailed"]
 # Who vouches for the body. Server-assigned from the turn's measurement (did retrieval
 # back this answer?), never a model claim: the same rule that keeps ``verbosity_budget``
-# and ``citations`` out of the provider schema. ``unverified`` means no source backed the
-# turn — the boundary renders the catalog notice and the model never authors it (ADR 0022).
-ProvenanceState = Literal["verified", "unverified"]
+# and ``citations`` out of the provider schema. ``unverified`` means the turn *claimed*
+# an answer without measured support — the boundary renders the catalog notice and the
+# model never authors it (ADR 0022).
+#
+# ``not_applicable`` is the third, honest state: a greeting / identity / social turn (or
+# an explicit refusal) never had a source to verify, so labelling it ``unverified`` would
+# blame the answer for a check that does not apply to it. It is the default because a
+# document that carries no measurement must not claim ``verified`` either.
+ProvenanceState = Literal["verified", "unverified", "not_applicable"]
 # Did the turn answer from an explicit policy assumption (``default_with_mark``)? A
 # separate axis from provenance: a turn can be verified *and* based on an assumption,
 # or unverified without one. Server-assigned from ``UncertaintyPolicy``; the model
@@ -386,7 +395,7 @@ class DocumentMeta(BaseModel):
     # model out of it for the same reason as ``citations``: a listed field becomes required
     # and the model would have to declare its own trustworthiness. The Formatter boundary
     # writes it together with the notice block it renders, so the two cannot disagree.
-    provenance: SkipJsonSchema[ProvenanceState] = "verified"
+    provenance: SkipJsonSchema[ProvenanceState] = "not_applicable"
     # Assumption is the second trust axis (ADR 0023): the answer proceeds on a policy
     # assumption. Same rule — server-assigned, outside the provider schema, rendered by
     # the boundary as a catalog callout together with ``provenance``.

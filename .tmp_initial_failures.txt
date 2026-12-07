@@ -1,0 +1,74 @@
+FAILED tests/unit/test_answer_source_discovery.py::test_planner_edms_corpus_binds_edms_not_reread
+FAILED tests/unit/test_attachment_turn_injection.py::test_researcher_payload_carries_fenced_attachment_context
+FAILED tests/unit/test_conflict_linter_soft_metric.py::test_audit_report_exposes_soft_metric_fields
+FAILED tests/unit/test_contextualizer.py::test_contextualizer_skips_llm_for_social_with_prior
+FAILED tests/unit/test_continuity_policy.py::test_short_followup_does_not_bind_identity_ask
+FAILED tests/unit/test_edms_adapter_w7_harden.py::test_transport_trips_circuit_on_repeated_5xx
+FAILED tests/unit/test_edms_advanced_search.py::test_search_documents_structured_mock_transport
+FAILED tests/unit/test_edms_advanced_search.py::test_search_employees_mock_body
+FAILED tests/unit/test_edms_advanced_search.py::test_search_employees_fts_path_and_404
+FAILED tests/unit/test_edms_advanced_search.py::test_list_document_attachments_mock
+FAILED tests/unit/test_edms_advanced_search.py::test_search_documents_ext_path
+FAILED tests/unit/test_edms_advanced_search.py::test_free_text_plus_includes_uses_full_search_not_document_list
+FAILED tests/unit/test_edms_advanced_search.py::test_plain_query_uses_full_search_like_kancler_ui
+FAILED tests/unit/test_edms_directories.py::test_search_directory_fts_404_soft_empty
+FAILED tests/unit/test_env_template_parity.py::test_env_files_contain_no_stray_keys[.env]
+FAILED tests/unit/test_env_template_parity.py::test_env_files_contain_no_stray_keys[.env.cloud.example]
+FAILED tests/unit/test_env_template_parity.py::test_env_files_contain_no_stray_keys[.env.dev]
+FAILED tests/unit/test_env_template_parity.py::test_env_files_contain_no_stray_keys[.env.example]
+FAILED tests/unit/test_env_template_parity.py::test_env_files_contain_no_stray_keys[.env.local.example]
+FAILED tests/unit/test_env_template_parity.py::test_env_files_contain_no_stray_keys[.env.prod]
+FAILED tests/unit/test_env_template_parity.py::test_env_files_contain_no_stray_keys[.env.prod.example]
+FAILED tests/unit/test_env_template_parity.py::test_env_files_contain_no_stray_keys[.env.staging]
+FAILED tests/unit/test_env_template_parity.py::test_env_files_contain_no_stray_keys[.env.staging.example]
+FAILED tests/unit/test_expand_answer_policy.py::test_focused_extractive_caps_and_dedupes_clause_wall
+FAILED tests/unit/test_followup_memory.py::test_followup_answer_overrides_false_clarification
+FAILED tests/unit/test_followup_memory.py::test_phatic_followup_skips_researcher_not_critic
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[1-enforce]
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[1-observe]
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[3-enforce]
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[3-observe]
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[7-enforce]
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[7-observe]
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[11-enforce]
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[11-observe]
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[19-enforce]
+FAILED tests/unit/test_formatter_link_redteam.py::test_preview_and_document_show_the_same_text_around_links[19-observe]
+FAILED tests/unit/test_formatter_link_redteam.py::test_every_single_split_boundary_paints_what_the_document_shows[enforce]
+FAILED tests/unit/test_formatter_link_redteam.py::test_every_single_split_boundary_paints_what_the_document_shows[observe]
+FAILED tests/unit/test_hitl_notify_channels.py::test_no_external_channel_by_default
+FAILED tests/unit/test_hitl_notify_channels.py::test_partial_email_config_is_not_a_channel
+FAILED tests/unit/test_hitl_notify_channels.py::test_email_channel_needs_host_sender_and_recipients
+FAILED tests/unit/test_hitl_notify_channels.py::test_slack_needs_both_token_and_channel
+FAILED tests/unit/test_hitl_notify_channels.py::test_wiring_builds_exactly_the_channels_the_gate_counts
+FAILED tests/unit/test_integration_skip_reasons.py::test_the_skip_set_matches_the_baseline_exactly[integration]
+FAILED tests/unit/test_integration_skip_reasons.py::test_the_ordinary_ci_job_report_is_what_the_baseline_declares
+FAILED tests/unit/test_intent_prompt_elliptical_continuation.py::test_formatter_spoken_rule_is_activity_class_not_game_list
+FAILED tests/unit/test_locale_repair_anchors.py::test_a_faithful_translation_keeping_the_abbreviation_pattern_is_accepted[\u0421\u0440\u043e\u043a [1] \u2014 3 \u0434\u043d\u044f, \u0442.\u0435. \u0434\u043e \u043f\u044f\u0442\u043d\u0438\u0446\u044b [2].-The term [1] is 3 days, i.e. until Friday [2].]
+FAILED tests/unit/test_locale_repair_anchors.py::test_a_faithful_translation_keeping_the_abbreviation_pattern_is_accepted[\u0421\u0442\u043e\u043b\u044b [1], \u0441\u0442\u0443\u043b\u044c\u044f \u0438 \u0442.\u0434. [2].-Tables [1], chairs, etc. [2].]
+FAILED tests/unit/test_locale_repair_anchors.py::test_a_faithful_translation_keeping_the_abbreviation_pattern_is_accepted[\u0421\u0442\u0430\u0432\u043a\u0430 3.5% [1], \u0448\u0442\u0440\u0430\u0444 3.7% [2].-The rate is 3.5% [1], the penalty 3.7% [2].]
+FAILED tests/unit/test_locale_repair_anchors.py::test_a_faithful_translation_keeping_the_abbreviation_pattern_is_accepted[\u0410. \u0421. \u041f\u0443\u0448\u043a\u0438\u043d [1] \u0438 \u0412. \u0413. \u0411\u0435\u043b\u0438\u043d\u0441\u043a\u0438\u0439 [2].-A. S. Pushkin [1] and V. G. Belinsky [2].]
+FAILED tests/unit/test_locale_repair_anchors.py::test_a_faithful_translation_keeping_the_abbreviation_pattern_is_accepted[\u041e\u0444\u0438\u0441 \u0432 U.S. [1], \u0441\u043a\u043b\u0430\u0434 \u0432 U.S. [2].-The office in the U.S. [1], the warehouse in the U.S. [2].]
+FAILED tests/unit/test_locale_repair_anchors.py::test_a_faithful_translation_keeping_the_abbreviation_pattern_is_accepted[\u0422\u043e\u0432\u0430\u0440\u044b, e.g. \u0441\u0442\u0443\u043b\u044c\u044f [1], \u0441\u0442\u043e\u043b\u044b [2].-Goods, e.g. chairs [1], tables [2].]
+FAILED tests/unit/test_locale_repair_anchors.py::test_expanding_a_russian_abbreviation_is_accepted_by_the_sentence_check
+FAILED tests/unit/test_locale_repair_anchors.py::test_introducing_an_english_abbreviation_is_accepted_by_the_sentence_check
+FAILED tests/unit/test_locale_repair_anchors.py::test_expanding_initials_is_accepted_by_the_sentence_check
+FAILED tests/unit/test_locale_repair_reasons.py::test_a_rewrite_that_keeps_the_markers_is_accepted
+FAILED tests/unit/test_memory_checkpointer_config.py::test_postgres_checkpointer_on_in_deploy_when_unset[staging]
+FAILED tests/unit/test_memory_checkpointer_config.py::test_postgres_checkpointer_on_in_deploy_when_unset[production]
+FAILED tests/unit/test_memory_checkpointer_config.py::test_postgres_checkpointer_explicit_false_wins_in_production
+FAILED tests/unit/test_memory_load_profile.py::test_the_lookup_reads_each_slot_key_once
+FAILED tests/unit/test_memory_startup_erasure_gate.py::test_deployed_environment_accepts_the_postgres_backend
+FAILED tests/unit/test_prompt_audit_closures.py::test_audit_prompt_revision_pin_matches_file[attachment_map.system]
+FAILED tests/unit/test_prompt_pin_hygiene.py::test_every_pin_matches_both_checkout_flavours
+FAILED tests/unit/test_prompt_pin_hygiene.py::test_no_pin_is_stale - Assertio...
+FAILED tests/unit/test_read_attachment_synthesis.py::test_analysis_read_attachment_synthesizes_instead_of_dumping_body
+FAILED tests/unit/test_read_attachment_synthesis.py::test_long_document_is_read_in_bounded_chunks
+FAILED tests/unit/test_read_attachment_synthesis.py::test_analysis_shape_blocks_mcp_seal_even_with_verbatim_tag
+FAILED tests/unit/test_researcher_adaptive_empty.py::test_optional_empty_degrades_to_llm
+FAILED tests/unit/test_researcher_adaptive_empty.py::test_optional_empty_corpus_degrades_without_clarification
+FAILED tests/unit/test_researcher_file_reread.py::test_resolved_reference_reads_the_file_then_synthesizes
+FAILED tests/unit/test_researcher_file_reread.py::test_plural_ask_reads_every_file_then_synthesizes_once
+FAILED tests/unit/test_session_state_write_paths.py::test_every_context_patch_caller_goes_through_the_session_port
+FAILED tests/unit/test_slot_answer_relaxed.py::test_location_question_answer
+FAILED tests/unit/test_worker_result_multi_sources.py::test_attachment_world_fallback_gate

@@ -1,25 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import toast from 'react-hot-toast';
 import { IconSearch } from '../icons/kimiStroke';
 import {
   FEATURED_PLUGIN_IDS,
   PLUGIN_CATEGORIES,
-  PLUGINS_CATALOG,
   PLUGIN_SECTION_VISIBLE,
-  type PluginCategory,
-  type PluginItem,
-} from '../mocks/pluginsCatalog';
+  type PluginSectionId,
+} from '../lib/pluginLayout';
+import { missingCredentialKeys, type PluginItem } from '../lib/pluginCatalog';
+import { usePluginCatalog } from '../lib/usePluginCatalog';
 import { t } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
+import { PluginInstallDialog } from './PluginInstallDialog';
 import { PluginLogo } from './ui/PluginLogo';
 
 export type PluginsPageProps = {
   activeTab: 'plugins' | 'skills';
   onTabChange: (tab: 'plugins' | 'skills') => void;
+  /**
+   * «Использовать»: передаёт носитель в чат. Страница не решает, как инструмент работает —
+   * документный инструмент отдаёт файл по названному формату (ADR-0043 A2), и вставляет
+   * эту просьбу composer, а не притворяется переключателем.
+   */
+  onUsePlugin?: (plugin: PluginItem) => void;
 };
 
 type PluginSection = {
-  id: PluginCategory;
+  id: PluginSectionId;
   labelKey: string;
   items: PluginItem[];
 };
@@ -29,18 +35,24 @@ type PluginSection = {
  * 56/24 page header (20/28 title, 32px search capsule) and the 36px category
  * rail; the rail scroll-jumps between stacked sections, each a 2-up grid of
  * 392×82 cards with a "View …" overflow row.
+ *
+ * The cards are `GET /api/plugins`, not a browser mock: a card marked installed is a tool
+ * this deployment actually runs (ADR-0043 S3). Sections the catalog has nothing for are
+ * not drawn at all — an empty heading promises a shelf that does not exist.
  */
-export function PluginsPage(_props: PluginsPageProps) {
+export function PluginsPage({ onUsePlugin }: PluginsPageProps) {
   const [query, setQuery] = useState('');
-  const [activeSection, setActiveSection] = useState<PluginCategory>('installed');
+  const [activeSection, setActiveSection] = useState<PluginSectionId>('installed');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [installTarget, setInstallTarget] = useState<PluginItem | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const stickyRef = useRef<HTMLDivElement | null>(null);
   const sectionRef = useRef(new Map<string, HTMLElement>());
   const jumpRef = useRef(false);
+  const catalog = usePluginCatalog();
 
   const sections: PluginSection[] = useMemo(() => {
-    const byId = new Map(PLUGINS_CATALOG.map(plugin => [plugin.id, plugin] as const));
+    const byId = new Map(catalog.items.map(plugin => [plugin.id, plugin] as const));
     const featured = FEATURED_PLUGIN_IDS.map(id => byId.get(id)).filter(
       (plugin): plugin is PluginItem => plugin !== undefined
     );
@@ -49,12 +61,15 @@ export function PluginsPage(_props: PluginsPageProps) {
       labelKey,
       items:
         id === 'installed'
-          ? PLUGINS_CATALOG.filter(plugin => plugin.installed)
+          ? catalog.items.filter(plugin => plugin.installed)
           : id === 'featured'
             ? featured
-            : PLUGINS_CATALOG.filter(plugin => plugin.category === id),
-    }));
-  }, []);
+            : catalog.items.filter(plugin => plugin.category === id),
+      /* Пустые разделы не рисуются и не попадают в рельс: каталог этого развёртывания
+         короче витрины Kimi, и «висячий» заголовок с вкладкой в пустоту читаются как
+         сломанная вёрстка. */
+    })).filter(section => section.items.length > 0);
+  }, [catalog.items]);
 
   const q = query.trim().toLowerCase();
   const visibleSections = useMemo(() => {
@@ -70,7 +85,17 @@ export function PluginsPage(_props: PluginsPageProps) {
       .filter(section => section.items.length > 0);
   }, [q, sections]);
 
-  const jumpTo = useCallback((id: PluginCategory) => {
+  /* Проверка после настройки: каталог перечитывается, а диалог держит последнюю карточку —
+     во время запроса список пуст, и без снимка диалог бы схлопнулся. */
+  const installItem = installTarget
+    ? (catalog.items.find(plugin => plugin.id === installTarget.id) ?? installTarget)
+    : null;
+
+  const checkInstall = useCallback(() => {
+    catalog.reload();
+  }, [catalog]);
+
+  const jumpTo = useCallback((id: PluginSectionId) => {
     const page = pageRef.current;
     const section = sectionRef.current.get(id);
     if (!page || !section) return;
@@ -90,9 +115,9 @@ export function PluginsPage(_props: PluginsPageProps) {
       if (q) return;
       const stickyHeight = stickyRef.current?.offsetHeight ?? 0;
       const line = page.getBoundingClientRect().top + stickyHeight + 1;
-      let current: PluginCategory | null = null;
+      let current: PluginSectionId | null = null;
       for (const [id, element] of sectionRef.current) {
-        if (element.getBoundingClientRect().top <= line) current = id as PluginCategory;
+        if (element.getBoundingClientRect().top <= line) current = id as PluginSectionId;
       }
       if (current && !jumpRef.current) setActiveSection(current);
       jumpRef.current = false;
@@ -101,7 +126,7 @@ export function PluginsPage(_props: PluginsPageProps) {
     return () => page.removeEventListener('scroll', onScroll);
   }, [q]);
 
-  const toggleExpanded = (id: PluginCategory) => {
+  const toggleExpanded = (id: PluginSectionId) => {
     setExpanded(previous => {
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
@@ -111,11 +136,11 @@ export function PluginsPage(_props: PluginsPageProps) {
   };
 
   const handleAction = (plugin: PluginItem) => {
-    toast(
-      plugin.installed
-        ? t('plugins.useSoon', { name: plugin.name })
-        : t('plugins.installSoon', { name: plugin.name })
-    );
+    if (plugin.installed) {
+      onUsePlugin?.(plugin);
+      return;
+    }
+    setInstallTarget(plugin);
   };
 
   return (
@@ -141,7 +166,7 @@ export function PluginsPage(_props: PluginsPageProps) {
 
           <nav className="market-page__cats" aria-label={t('plugins.tabs')}>
             <div className="market-cats__scroll" role="tablist">
-              {PLUGIN_CATEGORIES.map(cat => (
+              {sections.map(cat => (
                 <button
                   key={cat.id}
                   type="button"
@@ -156,6 +181,20 @@ export function PluginsPage(_props: PluginsPageProps) {
             </div>
           </nav>
         </div>
+
+        {catalog.failed ? (
+          <p className="market-page__status" role="status">
+            {t('plugins.catalogUnavailable')}
+          </p>
+        ) : catalog.loading ? (
+          <p className="market-page__status" role="status">
+            {t('plugins.catalogLoading')}
+          </p>
+        ) : q && visibleSections.length === 0 ? (
+          <p className="market-page__status" role="status">
+            {t('plugins.searchEmpty')}
+          </p>
+        ) : null}
 
         {visibleSections.map(section => {
           const expandedNow = expanded.has(section.id) || Boolean(q);
@@ -192,6 +231,13 @@ export function PluginsPage(_props: PluginsPageProps) {
                     <div className="market-card__body">
                       <h3 className="market-card__title">{plugin.name}</h3>
                       <p className="market-card__desc">{plugin.description}</p>
+                      {!plugin.installed && missingCredentialKeys(plugin).length > 0 ? (
+                        <p className="market-card__note">
+                          {t('plugins.missingKeys', {
+                            keys: missingCredentialKeys(plugin).join(', '),
+                          })}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="market-card__actions">
                       <button
@@ -237,6 +283,17 @@ export function PluginsPage(_props: PluginsPageProps) {
           );
         })}
       </div>
+      <PluginInstallDialog
+        key={installItem?.id ?? 'none'}
+        plugin={installItem}
+        checking={catalog.loading}
+        onCheck={checkInstall}
+        onClose={() => setInstallTarget(null)}
+        onUse={plugin => {
+          setInstallTarget(null);
+          onUsePlugin?.(plugin);
+        }}
+      />
     </div>
   );
 }

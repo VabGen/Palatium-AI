@@ -601,9 +601,73 @@ def text_has_directory_lookup_intent(task_text: str) -> bool:
     return bool(_local_terms(task_text) & DIRECTORY_LOOKUP_TERMS)
 
 
+#: Who-works-where asks: an interrogative «who» plus an organisational unit. The unit
+#: terms are the ones ``LIST_DEPARTMENT_EMPLOYEES_LEXICON`` already names; composing them
+#: with the interrogative is structural, so «кто работает в отделе закупок» is an EDMS
+#: roster question rather than a general one (P7 step 3, owner condition 2).
+ORG_ROSTER_WHO_TERMS: frozenset[str] = frozenset({"кто", "who"})
+#: Single-person deixis. A «кто такой/этот <ФИО>» ask is a card lookup, never a roster.
+ORG_ROSTER_SINGLE_PERSON_TERMS: frozenset[str] = frozenset({"такой", "такая", "этот", "эта", "это"})
+ORG_UNIT_TERMS: frozenset[str] = frozenset(
+    {
+        "отдел",
+        "отдела",
+        "отделе",
+        "отделу",
+        "отделом",
+        "отделы",
+        "отделов",
+        "отделах",
+        "подразделение",
+        "подразделения",
+        "подразделении",
+        "подразделений",
+        "department",
+        "departments",
+    }
+)
+
+
+def text_asks_org_roster(task_text: str) -> bool:
+    """True for «who is in <unit>» — an org roster only the SED can answer.
+
+    Structural co-occurrence, not a phrase list: an interrogative «who» plus an
+    organisational unit. The single-person deixis check keeps «кто такой Петров из
+    отдела кадров» on the FIO card path (E10): there the «who» points at one named
+    person, and the plural roster tool would answer a question nobody asked.
+    """
+    terms = _local_terms(task_text)
+    if not (terms & ORG_ROSTER_WHO_TERMS and terms & ORG_UNIT_TERMS):
+        return False
+    return not bool(terms & ORG_ROSTER_SINGLE_PERSON_TERMS)
+
+
 def text_has_attachment_list_intent(task_text: str) -> bool:
     """True when the ask asks for SED document attachment metadata."""
     return bool(_local_terms(task_text) & ATTACHMENT_LIST_TERMS)
+
+
+#: Nouns that name *an attachment/addition* of a document (not a file of its own).
+#: Routing uses these instead of ``ATTACHMENT_LIST_TERMS``: the bare word «файл» there
+#: means «a file», and a local ask («перечитай файл договора») would otherwise be routed
+#: into the SED corpus before the thread-file branch could claim it.
+DOCUMENT_ATTACHMENT_TERMS: frozenset[str] = frozenset(
+    {
+        "вложение",
+        "вложения",
+        "вложений",
+        "приложение",
+        "приложения",
+        "приложений",
+        "attachment",
+        "attachments",
+    }
+)
+
+
+def text_asks_document_attachments(task_text: str) -> bool:
+    """True when the ask names a document's *attachments* — a SED object, not a file."""
+    return bool(_local_terms(task_text) & DOCUMENT_ATTACHMENT_TERMS)
 
 
 def text_has_attachment_download_intent(task_text: str) -> bool:
@@ -715,6 +779,37 @@ def _prefer_id_bound_tool(task_text: str, candidate_tool_names: set[str], *, has
     return None
 
 
+def _prefer_create_tool(task_text: str, candidate_tool_names: set[str]) -> str | None:
+    """Write intents, correspondent before document, in the historical order."""
+    if text_has_create_correspondent_intent(task_text) and "create_correspondent" in candidate_tool_names:
+        return "create_correspondent"
+    if text_has_create_document_intent(task_text) and "create_document" in candidate_tool_names:
+        return "create_document"
+    return None
+
+
+def _prefer_self_identity_tool(task_text: str, candidate_tool_names: set[str]) -> str | None:
+    """The authenticated employee's own card, when the ask signals SED self-identity."""
+    if text_signals_edms_self_identity(task_text) and "get_current_user" in candidate_tool_names:
+        return "get_current_user"
+    return None
+
+
+def _asks_department_roster(task_text: str) -> bool:
+    """True when the ask wants a department's employee list, not one person by name.
+
+    Two structural doors: the shared roster predicate (who-wording + unit) or the
+    original plural-employees + unit-noun pair. Kept out of ``prefer_edms_tool_name``
+    so the preference chain stays under the complexity gate.
+    """
+    if text_asks_org_roster(task_text):
+        return True
+    lower = task_text.lower()
+    if "отдел" not in lower and "подраздел" not in lower:
+        return False
+    return bool(_local_terms(task_text) & DEPT_EMPLOYEES_TERMS)
+
+
 def _prefer_analytics_tool(task_text: str, candidate_tool_names: set[str]) -> str | None:
     return _first_term_match(_local_terms(task_text), candidate_tool_names, _ANALYTICS_PREFER)
 
@@ -732,24 +827,23 @@ def prefer_edms_tool_name(task_text: str, candidate_tool_names: set[str]) -> str
     if bound is not None:
         return bound
 
-    if text_has_create_correspondent_intent(task_text) and "create_correspondent" in candidate_tool_names:
-        return "create_correspondent"
+    # «кто я в СЭД и какие у меня роли» is the authenticated employee's own card, not a
+    # document search. Without this branch the world-bound pick fell through to the
+    # default ``search_documents`` and the call died on a missing transport (live S27).
+    identity = _prefer_self_identity_tool(task_text, candidate_tool_names)
+    if identity is not None:
+        return identity
 
-    if text_has_create_document_intent(task_text) and "create_document" in candidate_tool_names:
-        return "create_document"
+    create = _prefer_create_tool(task_text, candidate_tool_names)
+    if create is not None:
+        return create
 
     # Write-archive without id: resolve id via search first when both scored (E12).
     if archive_write and not has_id and "search_documents" in candidate_tool_names and "archive_document" in candidate_tool_names:
         return "search_documents"
 
-    terms = _local_terms(task_text)
-    lower = task_text.lower()
     # Department roster (plural employees + dept) before FIO search_employees.
-    if (
-        "list_department_employees" in candidate_tool_names
-        and terms & DEPT_EMPLOYEES_TERMS
-        and ("отдел" in lower or "подраздел" in lower)
-    ):
+    if "list_department_employees" in candidate_tool_names and _asks_department_roster(task_text):
         return "list_department_employees"
 
     if text_has_employee_lookup_intent(task_text) and "search_employees" in candidate_tool_names:

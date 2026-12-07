@@ -30,6 +30,9 @@ test('тёмная тема: пустой диалог', async ({ page }) => {
   await stubSessionSocket(page);
   await server.install(page);
   await openWidget(page);
+  await page
+    .locator('palatium-assistant')
+    .evaluate(element => element.setAttribute('data-theme', 'dark'));
   await page.screenshot({ path: `${SHOTS}/01-dark-empty.png` });
 });
 
@@ -38,11 +41,10 @@ test('светлая тема: пустой диалог', async ({ page }) => {
   await stubSessionSocket(page);
   await server.install(page);
   await openWidget(page);
-  await page.getByRole('button', { name: 'Тема: светлая' }).click();
   await page.screenshot({ path: `${SHOTS}/02-light-empty.png` });
 });
 
-test('светлая тема: карточка инструмента и панель памяти', async ({ page }) => {
+test('светлая тема: карточка инструмента', async ({ page }) => {
   const server = defaultApi();
   server.reply('intents.process.stream', {
     json: {
@@ -55,11 +57,9 @@ test('светлая тема: карточка инструмента и пан
   await stubSessionSocket(page);
   await server.install(page);
   await openWidget(page);
-  await page.getByRole('button', { name: 'Тема: светлая' }).click();
   await page.locator('.composer-textarea').fill('Отправь письмо контрагенту');
   await page.getByRole('button', { name: 'Отправить сообщение' }).click();
   await page.locator('.hitl-card').waitFor();
-  await page.getByRole('button', { name: 'Память' }).click();
   await page.screenshot({ path: `${SHOTS}/03-light-hitl.png` });
 
   // Самый плотный по кнопкам кадр: шаг подтверждения необратимого действия.
@@ -73,7 +73,6 @@ test('светлая тема: свёрнутый лончер', async ({ page }
   await stubSessionSocket(page);
   await server.install(page);
   await openWidget(page);
-  await page.getByRole('button', { name: 'Тема: светлая' }).click();
-  await page.getByRole('button', { name: 'Свернуть: close()' }).click();
+  await page.getByRole('button', { name: 'close()' }).click();
   await page.screenshot({ path: `${SHOTS}/05-light-collapsed.png` });
 });

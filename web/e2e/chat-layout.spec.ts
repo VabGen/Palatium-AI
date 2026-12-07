@@ -134,7 +134,9 @@ async function arrangeChatWithChoice(page: Page): Promise<{ hostScrollTop: numbe
   const hostScrollTop = await hostPageScrolledToWidget(page);
 
   await page.locator('.composer-textarea').fill('предложи темы для выбора');
-  await page.locator('.send-btn').click();
+  // Enter, а не клик: клик Playwright сам прокручивает хост к кнопке отправки,
+  // и тогда «страница не сдвинулась» проверяло бы не карточку, а действие клика.
+  await page.locator('.composer-textarea').press('Enter');
   await expect(page.locator('.hitl-card')).toBeVisible();
   // Лента доезжает плавно (`scroll-behavior: smooth`) — ждём устойчивого положения.
   await expect.poll(() => transcriptState(page)).toMatchObject({ atBottom: true });

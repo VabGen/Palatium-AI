@@ -1,0 +1,2 @@
+env secrets gate FAIL: new finding env/.env: rule=secret_key_nonempty key=OPENAI_API_KEY
+db-target: REFUSED — POSTGRES_HOST/POSTGRES_PORT resolve to (unset):(unset), not the disposable test database (127.0.0.1:55432) with a POSTGRES_DB ending in _disposable. An agent session must not run DDL/DML against the working database. Start a throwaway cluster and set POSTGRES_HOST/POSTGRES_PORT/POSTGRES_DB explicitly; a real-database run needs the owner's explicit instruction in this task.

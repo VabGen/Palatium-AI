@@ -10,18 +10,26 @@
  *  - **нет кнопки «показать в источнике» без `source_id`**: сервер привязывает id
  *    только когда имя файла однозначно называет одну загрузку. Кнопка, которая
  *    всегда падает, хуже её отсутствия.
+ *  - **нет панели / locate / «точное место недоступно» без page/chars**: чип имени
+ *    файла остаётся; expand и deep-link только когда провайдер дал якорь (Kimi).
  *
  * Что показывается: сам `quote` (дословно, как его передал провайдер), страница
- * или диапазон символов — если провайдер их сообщил — и честное «точное место
- * недоступно», если не сообщил. Для http(s)-источника добавляется ссылка на
- * оригинал. Место в тексте источника открывает `SourcePanel` (W3b-2): сервер
- * отдаёт ограниченное окно текста и абсолютные смещения, клиент их не вычисляет.
+ * или диапазон символов — если провайдер их сообщил. Для http(s)-источника
+ * добавляется ссылка на оригинал. Место в тексте источника открывает
+ * `SourcePanel` (W3b-2): сервер отдаёт ограниченное окно текста и абсолютные
+ * смещения, клиент их не вычисляет.
  */
 import { useEffect, useId, useState } from 'react';
 
 import { AttachmentFileIcon, attachmentFileKind } from '../icons/fileTypeIcons';
 import { t } from '../i18n';
-import { citationKey, citationPosition, groupCitations } from '../lib/citations';
+import {
+  citationHasSourcePosition,
+  citationKey,
+  citationPosition,
+  groupCitations,
+  groupHasSourcePosition,
+} from '../lib/citations';
 import type { CitationRef } from '../types/contentDocument';
 import { SourcePanel } from './SourcePanel';
 
@@ -51,6 +59,7 @@ export function CitationSources({
   const panelId = useId();
   const sourcePanelId = useId();
   const openGroup = groups.find(group => group.sourceRef === openSource) ?? null;
+  const openGroupExpandable = openGroup !== null && groupHasSourcePosition(openGroup);
 
   // Escape закрывает панель источника раньше панели цитат: это вложенный
   // раскрывающийся блок, и «свернуть всё сразу» потеряло бы место, где читатель был.
@@ -75,7 +84,39 @@ export function CitationSources({
     <div className="citation-sources">
       <ul className="source-ref-chips" aria-label={t('attach.sources')}>
         {groups.map((group, index) => {
-          const isOpen = group.sourceRef === openSource;
+          const expandable = groupHasSourcePosition(group);
+          const isOpen = expandable && group.sourceRef === openSource;
+          if (!expandable) {
+            const icon = (
+              <span className="source-ref-icon" aria-hidden>
+                <AttachmentFileIcon kind={attachmentFileKind(group.sourceRef)} size={18} />
+              </span>
+            );
+            // Http(s)-источник остаётся ссылкой на оригинал даже без page/chars:
+            // иначе чип молча теряет единственный способ открыть источник.
+            return (
+              <li key={group.sourceRef} id={`source-ref-${index + 1}`} className="source-ref-chip">
+                {group.href !== null ? (
+                  <a
+                    className="source-ref-button is-external"
+                    href={group.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={t('cite.openExternal')}
+                    title={group.sourceRef}
+                  >
+                    {icon}
+                    <span className="source-ref-name">{group.sourceRef}</span>
+                  </a>
+                ) : (
+                  <span className="source-ref-button is-static">
+                    {icon}
+                    <span className="source-ref-name">{group.sourceRef}</span>
+                  </span>
+                )}
+              </li>
+            );
+          }
           return (
             <li key={group.sourceRef} id={`source-ref-${index + 1}`} className="source-ref-chip">
               <button
@@ -105,10 +146,10 @@ export function CitationSources({
         })}
       </ul>
 
-      {openGroup !== null && (
+      {openGroupExpandable && openGroup !== null && (
         <section className="citation-panel" id={panelId} aria-label={t('cite.panel')}>
           <ol className="citation-list">
-            {openGroup.citations.map(citation => (
+            {openGroup.citations.filter(citationHasSourcePosition).map(citation => (
               <li key={citationKey(citation)} className="citation-item">
                 {citation.quote && (
                   <blockquote className="citation-quote">{citation.quote}</blockquote>
@@ -182,12 +223,12 @@ function quotePreview(citation: CitationRef): string {
   return quote.length > 60 ? `${quote.slice(0, 60)}…` : quote;
 }
 
-/** Подпись места цитаты; три состояния позиции — три разных текста, без «0». */
+/** Подпись места цитаты — только когда позиция известна (см. filter выше). */
 function positionLabel(citation: CitationRef): string {
   const position = citationPosition(citation);
   if (position.kind === 'page') return t('cite.page', { page: String(position.page) });
   if (position.kind === 'chars') {
     return t('cite.chars', { start: String(position.start), end: String(position.end) });
   }
-  return t('cite.positionUnavailable');
+  return '';
 }

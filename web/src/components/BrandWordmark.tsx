@@ -35,24 +35,37 @@ export function BrandWordmark({ className }: BrandWordmarkProps) {
       <svg
         className="brand-doodle__svg"
         viewBox="0 0 400 82"
-        width="400"
-        height="82"
+        width="280"
+        height="58"
         role="img"
         aria-label={name}
       >
         <defs>
-          <linearGradient id={fadeId} x1="40" y1="0" x2="370" y2="0" gradientUnits="userSpaceOnUse">
+          <linearGradient id={fadeId} x1="24" y1="0" x2="376" y2="0" gradientUnits="userSpaceOnUse">
             <stop offset="0" stopColor="var(--kimi-white)" stopOpacity="0" />
             <stop offset="0.1" stopColor="var(--kimi-white)" stopOpacity="1" />
             <stop offset="0.9" stopColor="var(--kimi-white)" stopOpacity="1" />
             <stop offset="1" stopColor="var(--kimi-white)" stopOpacity="0" />
           </linearGradient>
           <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="400" height="82">
-            <rect x="40" y="56" width="330" height="22" fill={`url(#${fadeId})`} />
+            <rect x="24" y="56" width="352" height="22" fill={`url(#${fadeId})`} />
           </mask>
         </defs>
 
-        <g className="brand-doodle__wave" mask={`url(#${maskId})`} aria-hidden="true">
+        {/*
+         * `translate(-11)` optically centres the stroke under the type: the paths
+         * span x 48…374 (mid 211) while the `<text>` is anchored at 200, so the
+         * wave always hung ~11 user units to the right — barely visible at full
+         * size, obvious once the banner shrinks in a narrow rail, where it read
+         * as the underline detaching from the wordmark. The peaks stay uneven;
+         * only the centre is corrected.
+         */}
+        <g
+          className="brand-doodle__wave"
+          mask={`url(#${maskId})`}
+          transform="translate(-11 0)"
+          aria-hidden="true"
+        >
           <path
             className="brand-doodle__stroke brand-doodle__stroke--a"
             d={WAVE_A}

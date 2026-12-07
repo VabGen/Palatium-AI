@@ -15,6 +15,7 @@ from .app import DEPLOYED_ENVIRONMENTS, KNOWN_ENVIRONMENTS, AppConfig
 from .attachments import AttachmentConfig
 from .base import BaseConfig
 from .code_execute import CodeExecuteConfig
+from .connectors import ConnectorsConfig
 from .contextualizer import ContextualizerConfig
 from .database import DatabaseConfig, RedisConfig
 from .embeddings import EmbeddingConfig
@@ -134,6 +135,7 @@ class Settings(BaseConfig):
     embeddings: EmbeddingConfig = Field(default_factory=EmbeddingConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
+    connectors: ConnectorsConfig = Field(default_factory=ConnectorsConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     project_context: ProjectContextConfig = Field(default_factory=ProjectContextConfig)

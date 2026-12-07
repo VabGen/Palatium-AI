@@ -96,6 +96,8 @@ def test_audit_report_exposes_soft_metric_fields() -> None:
     assert "soft_new" in audit
     assert audit["soft_new"] == audit["soft_raw"] - audit["soft_triaged"]
     assert audit["soft_raw"] >= audit["soft_triaged"]
-    # Current registry: four triaged must/may, soft_new should be 0 if only those fire.
-    assert audit["soft_triaged"] == 4
+    # Registry has four triaged prompt signatures; the Prompt Suite rewording added a second
+    # must/may pair inside one of them, so the audited count is five findings — all still
+    # triaged, hence soft_new must stay 0.
+    assert audit["soft_triaged"] == 5
     assert audit["soft_new"] == 0

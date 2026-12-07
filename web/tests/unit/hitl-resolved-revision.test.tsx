@@ -9,7 +9,7 @@
  *    «пустой diff»: красит клиент только то, что сервер назвал индексами.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HitlCards, type HitlResolvedEvent } from '../../src/components/HitlCards';
 import type {
@@ -80,6 +80,10 @@ function respondWith(resumed: HitlRespondResponse['resumed'], rev: DocumentRevis
 }
 
 describe('HitlCards resolved event', () => {
+  beforeEach(() => {
+    respondHitlCard.mockReset();
+  });
+
   it('carries the revision next to the replacement document', async () => {
     const events: HitlResolvedEvent[] = [];
     respondWith(
@@ -97,6 +101,9 @@ describe('HitlCards resolved event', () => {
     );
 
     render(<HitlCards cards={[card()]} onResolved={event => events.push(event)} />);
+    // First click opens the note (Kimi: no orphan composer); second submits.
+    fireEvent.click(screen.getByRole('button', { name: /Доработать/ }));
+    expect(respondHitlCard).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Доработать/ }));
 
     await waitFor(() => expect(events).toHaveLength(1));
@@ -122,6 +129,7 @@ describe('HitlCards resolved event', () => {
 
     render(<HitlCards cards={[card()]} onResolved={event => events.push(event)} />);
     fireEvent.click(screen.getByRole('button', { name: /Доработать/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Доработать/ }));
 
     await waitFor(() => expect(events).toHaveLength(1));
     expect(events[0].revision).toBeNull();
@@ -131,7 +139,8 @@ describe('HitlCards resolved event', () => {
     respondWith(null, null);
 
     render(<HitlCards cards={[card()]} onResolved={() => undefined} />);
-    fireEvent.change(screen.getByPlaceholderText(/Что изменить/), {
+    fireEvent.click(screen.getByRole('button', { name: /Доработать/ }));
+    fireEvent.change(screen.getByPlaceholderText(/Необязательно/), {
       target: { value: '  добавь срок оплаты  ' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Доработать/ }));
@@ -170,13 +179,22 @@ describe('HitlCards resolved event', () => {
                 style: 'primary',
                 action_token: 'token-token-token-token-1234',
               },
+              {
+                action_id: 'reject',
+                label: 'Доработать',
+                kind: 'custom',
+                style: 'secondary',
+                action_token: 'token-token-token-token-5678',
+              },
             ],
           }),
         ]}
         onResolved={() => undefined}
       />
     );
-    fireEvent.change(screen.getByPlaceholderText(/Что изменить/), {
+    // Open note via rework intent, type, then approve — feedback must stay on reject only.
+    fireEvent.click(screen.getByRole('button', { name: /Доработать/ }));
+    fireEvent.change(screen.getByPlaceholderText(/Необязательно/), {
       target: { value: 'не должно уйти' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Подтвердить/ }));
@@ -185,6 +203,14 @@ describe('HitlCards resolved event', () => {
     const args = respondHitlCard.mock.calls[0][0] as unknown[];
     expect(args[1]).toBe('approve');
     expect(args[7]).toBeNull();
+  });
+
+  it('keeps the review note closed until rework is clicked', () => {
+    render(<HitlCards cards={[card()]} onResolved={() => undefined} />);
+    expect(screen.queryByPlaceholderText(/Необязательно/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Доработать/ }));
+    expect(screen.getByPlaceholderText(/Необязательно/)).toBeInTheDocument();
+    expect(respondHitlCard).not.toHaveBeenCalled();
   });
 
   it('shows purpose-matched busy copy on file choice — never «Сохраняем…»', async () => {

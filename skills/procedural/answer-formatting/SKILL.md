@@ -1,6 +1,7 @@
 ---
 name: answer-formatting
-version: 1.1.0
+version: 1.1.1
+category: documents
 description: >-
   Form of a user-facing answer. Триггеры: ответ, структура, разделы, таблица,
   список, план, отчёт, подробно, красиво, понятно, сравни. Do NOT use for

@@ -9,8 +9,9 @@ import {
   IconShare,
   IconSpark,
   IconTrash,
+  IconX,
 } from '../icons/kimiStroke';
-import { KimiGlyph } from '../icons/kimiNavGlyphs';
+import { KimiAnimatedGlyph } from '../icons/KimiAnimatedGlyph';
 import { eventInsideNode } from '../lib/domPath';
 import { AttachmentFileIcon, attachmentFileKind } from '../icons/fileTypeIcons';
 import { t } from '../i18n';
@@ -140,7 +141,7 @@ export function TopBar({
     <header
       className={`shell-header top-bar${hasMessages ? ' top-bar--chat' : ' top-bar--home'}${
         bare ? ' top-bar--bare' : ''
-      }`}
+      }${bare && showNavToggle ? ' top-bar--bare-nav' : ''}`}
       part="header"
       data-zone="ZONE_TOP"
     >
@@ -160,7 +161,7 @@ export function TopBar({
             title={navToggleLabel}
           >
             {/* kimi LeftBar toggle: chevron enters on hover (same as shelf / stage). */}
-            <KimiGlyph name="toggle" size={20} />
+            <KimiAnimatedGlyph name="toggle" size={20} collapsed={navToggleExpand} />
           </Button>
         ) : null}
 
@@ -346,7 +347,7 @@ export function TopBar({
             aria-label={collapseLabel}
             title={collapseLabel}
           >
-            <IconChevronDown size={16} />
+            <IconX size={16} />
           </Button>
         ) : null}
       </div>

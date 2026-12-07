@@ -14,6 +14,7 @@ from palatium_ai.domain.agents.supervisor import WorkerRoute
 _DEFAULT_PLANS: dict[TaskKind, str] = {
     "capability_discovery": "Определить доступные MCP-сервера и capability map перед ответом.",
     "knowledge_request": "Собрать контекст, при необходимости вызвать retrieve/search и подготовить черновой ответ.",
+    "general_request": "Ответить по собственному содержанию запроса (код/расчёт/объяснение) без обращения к источникам.",
     "multi_step_workflow": "Зарезервировано: декомпозиция N шагов ещё не исполняется графом.",
     "tool_execution": "Подобрать нужный MCP/tool и выполнить контролируемый вызов по allow-list.",
     "response_formatting": "Преобразовать уже готовые данные в пользовательский ответ.",

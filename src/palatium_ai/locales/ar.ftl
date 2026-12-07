@@ -19,3 +19,8 @@ assumption_based_on = تستند هذه الإجابة إلى افتراض.
 assumption_basis_optional_retrieval_empty = لم يُعثر على شيء في المصادر المتاحة.
 assumption_basis_grounding_none_empty = لم يُجرَ أي تحقق من مصادر خارجية لهذا السؤال.
 assumption_basis_clarify_demoted_unjustified = قُدِّمت الإجابة دون سؤال توضيحي.
+clarification_source_required = أحتاج إلى مصدر: أرفق ملفًا أو سمِّ المستند الذي يؤكد ذلك.
+
+coverage_read_pages = تمت قراءة { $read } من { $total } صفحة.
+
+coverage_partial_document = تمت مراجعة جزء من المستند.

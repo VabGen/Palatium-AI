@@ -66,7 +66,11 @@ _ACTION_ICON: Final[dict[ActionKind, IconToken]] = {
 }
 
 #: Kinds where empty heading icons stay empty (formal correspondence — no chrome).
-_KIND_WITHOUT_HEADING_ICON: Final[frozenset[DocumentKind]] = frozenset({"letter", "memo", "response", "faq"})
+#: ``answer`` belongs here: a plain reply has no document class, so a lead icon would be
+#: decoration. Signal headings (risk / advice / notice) still keep theirs.
+_KIND_WITHOUT_HEADING_ICON: Final[frozenset[DocumentKind]] = frozenset(
+    {"answer", "letter", "memo", "response", "faq"},
+)
 
 #: Non-lead headings may keep only these — risk / outcome / notice. Decorative
 #: tokens (``list``, ``document``, ``search``, ``folder``, …) flatten into noise.

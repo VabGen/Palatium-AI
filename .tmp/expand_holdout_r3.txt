@@ -1,0 +1,104 @@
+expand: r1:holdout:а подробнее …
+expand: r1:holdout:раскрой …
+expand: r1:holdout:что ещё …
+expand: r1:holdout:поясни пункт 3 …
+expand: r1:holdout:tell me more …
+expand: r1:holdout:а детальніше …
+expand: r2:holdout:а подробнее …
+expand: r2:holdout:раскрой …
+expand: r2:holdout:что ещё …
+expand: r2:holdout:поясни пункт 3 …
+expand: r2:holdout:tell me more …
+expand: r2:holdout:а детальніше …
+expand: r3:holdout:а подробнее …
+expand: r3:holdout:раскрой …
+expand: r3:holdout:что ещё …
+expand: r3:holdout:поясни пункт 3 …
+expand: r3:holdout:tell me more …
+expand: r3:holdout:а детальніше …
+expand: r4:holdout:а подробнее …
+expand: r4:holdout:раскрой …
+expand: r4:holdout:что ещё …
+expand: r4:holdout:поясни пункт 3 …
+expand: r4:holdout:tell me more …
+expand: r4:holdout:а детальніше …
+expand: r5:holdout:а подробнее …
+expand: r5:holdout:раскрой …
+expand: r5:holdout:что ещё …
+expand: r5:holdout:поясни пункт 3 …
+expand: r5:holdout:tell me more …
+expand: r5:holdout:а детальніше …
+answer_samples_md=artifacts\writer-tier\diag-expand-answer-samples-20261203T072032Z.md
+{
+  "ok": false,
+  "failures": [
+    "r5:holdout:раскрой: expected rehydrate"
+  ],
+  "quality_stats": {
+    "total_pairs": 30,
+    "total_with_file": 29,
+    "skipped_no_rehydrate": 1,
+    "ok": 23,
+    "repaired": 0,
+    "extractive": 5,
+    "degraded": 1,
+    "ok_share": 0.793,
+    "repaired_share": 0.0,
+    "extractive_share": 0.172,
+    "degraded_share": 0.034,
+    "explain_share": 0.793,
+    "ok_plus_repaired_share": 0.793,
+    "target_ok_plus_repaired": 0.7,
+    "target_ok_first_pass": 0.6,
+    "target_ok_plus_repaired_met": true,
+    "target_ok_first_pass_met": true,
+    "all_pairs_outcomes": {
+      "ok": 24,
+      "repaired": 0,
+      "extractive": 5,
+      "degraded": 1
+    },
+    "repaired_kinds": {
+      "explain": 0,
+      "extractive": 5,
+      "unknown": 0
+    },
+    "first_fail_violation_codes": {
+      "outside_file": 11,
+      "invent_frame": 3,
+      "near_duplicate": 3,
+      "not_grew": 1
+    },
+    "degraded_violation_codes": {
+      "near_duplicate": 3,
+      "not_grew": 1
+    },
+    "latency_ms": {
+      "ok": {
+        "n": 23,
+        "p50": 9498,
+        "p95": 13044
+      },
+      "repaired": {
+        "n": 0,
+        "p50": null,
+        "p95": null
+      },
+      "extractive": {
+        "n": 5,
+        "p50": 10449,
+        "p95": 11658
+      },
+      "degraded": {
+        "n": 1,
+        "p50": 18857,
+        "p95": 18857
+      }
+    },
+    "cache_bypass": "unique expand_ask nonce per turn → distinct LLM messages; gateway response-cache miss by construction (no new env keys)",
+    "holdout": true,
+    "shares_basis": "rehydrated_only"
+  },
+  "answer_samples_count": 20,
+  "wrote": "artifacts\\writer-tier\\diag-doc-expand-matrix-20261203T072032Z.json"
+}

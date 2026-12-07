@@ -52,6 +52,22 @@ export const SHELL_VIEWS: readonly ShellView[] = [
 /** Surfaces that reuse the home stage. Cut products are not home landings. */
 export const HOME_VIEWS: readonly ShellView[] = ['chat', 'slides', 'docs', 'sheets', 'claw'];
 
+/**
+ * Full-bleed pages that suppress the shell top bar and bring their own header.
+ *
+ * Only the chat history actually does this today (`.chat-history` — see
+ * `.shell-stage:has(:is(.scheduled-page, .chat-history, .pricing-page))` in the
+ * stylesheet; `.scheduled-page` / `.pricing-page` are legacy class names with no
+ * markup behind them, so `scheduled` keeps its (empty) shell header and its own
+ * toggle). A narrow panel has no header toggle on these pages, so the stage must
+ * float its own drawer control — otherwise the sidebar becomes unreachable.
+ */
+export const STAGE_HEADER_VIEWS: readonly ShellView[] = ['history'];
+
+export function ownsStageHeader(view: ShellView): boolean {
+  return STAGE_HEADER_VIEWS.includes(view);
+}
+
 export function isShellView(value: string): value is ShellView {
   return (SHELL_VIEWS as readonly string[]).includes(value);
 }
@@ -158,6 +174,17 @@ const BILLING_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
   'gift-cards',
 ]);
 
+/**
+ * Settings index hash — `#/settings` with no section tail. A narrow viewport
+ * renders it as the drill-down list (kimi mobile); a wide one as account.
+ */
+export const SETTINGS_INDEX_HASH = '#/settings';
+
+export function isSettingsIndexHash(hash: string): boolean {
+  const path = hash.replace(/^#\/?/, '').split('?')[0]?.replace(/\/+$/, '').toLowerCase() ?? '';
+  return path === 'settings';
+}
+
 export function settingsSectionFromHash(hash: string): SettingsSectionId {
   const tail = hash.replace(/^#\/?/, '').split('?')[0]?.split('/')[1]?.toLowerCase() ?? '';
   if (!isSettingsSectionId(tail) || BILLING_SETTINGS_SECTIONS.has(tail)) return 'account';
@@ -171,7 +198,7 @@ export function hashForSettingsSection(section: SettingsSectionId): string {
 
 export function hashForShellView(view: ShellView): string {
   if (view === 'chat') return '#/';
-  if (view === 'settings') return hashForSettingsSection('account');
+  if (view === 'settings') return SETTINGS_INDEX_HASH;
   if (view === 'project-create') return hashForProjectCreate();
   /* Concrete project needs an id — callers use hashForProject(id). */
   if (view === 'project') return hashForProjectCreate();

@@ -1,0 +1,301 @@
+env: .env supplied 389 missing key(s); ORCHESTRATION_BOUNDED_TOOL_SELECTION=false
+→ H21 run 1/5 arm=pipeline suite=test
+  RED tools=0 tokens=8074 calls=1 class=assistant :: missing_required_field:ИП Ковалёв,24 300,00
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1]
+→ H21 run 2/5 arm=pipeline suite=test
+  RED tools=0 tokens=8074 calls=1 class=assistant :: missing_required_field:ИП Ковалёв,24 300,00
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1]
+→ H21 run 3/5 arm=pipeline suite=test
+  RED tools=0 tokens=8074 calls=1 class=assistant :: missing_required_field:ИП Ковалёв,24 300,00
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1]
+→ H21 run 4/5 arm=pipeline suite=test
+  RED tools=0 tokens=8074 calls=1 class=assistant :: missing_required_field:ИП Ковалёв,24 300,00
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1]
+→ H21 run 5/5 arm=pipeline suite=test
+  RED tools=0 tokens=8074 calls=1 class=assistant :: missing_required_field:ИП Ковалёв,24 300,00
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1]
+→ H22 run 1/5 arm=pipeline suite=test
+  RED tools=1 tokens=8050 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 214-исх Исх. № 214-исх от 03.03.2026 Кому: ООО «Азимут», Смирновой Ольге Львовне Тема: О предоставлении графика поставок Уважаемая Ольга Львовна! Просим направить в наш адрес график поставок на второй квартал текущего года. Ответственное лицо: начальник отдела снаб…
+→ H22 run 2/5 arm=pipeline suite=test
+  RED tools=1 tokens=8050 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 214-исх Исх. № 214-исх от 03.03.2026 Кому: ООО «Азимут», Смирновой Ольге Львовне Тема: О предоставлении графика поставок Уважаемая Ольга Львовна! Просим направить в наш адрес график поставок на второй квартал текущего года. Ответственное лицо: начальник отдела снаб…
+→ H22 run 3/5 arm=pipeline suite=test
+  RED tools=1 tokens=8050 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 214-исх Исх. № 214-исх от 03.03.2026 Кому: ООО «Азимут», Смирновой Ольге Львовне Тема: О предоставлении графика поставок Уважаемая Ольга Львовна! Просим направить в наш адрес график поставок на второй квартал текущего года. Ответственное лицо: начальник отдела снаб…
+→ H22 run 4/5 arm=pipeline suite=test
+  RED tools=1 tokens=8050 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 214-исх Исх. № 214-исх от 03.03.2026 Кому: ООО «Азимут», Смирновой Ольге Львовне Тема: О предоставлении графика поставок Уважаемая Ольга Львовна! Просим направить в наш адрес график поставок на второй квартал текущего года. Ответственное лицо: начальник отдела снаб…
+→ H22 run 5/5 arm=pipeline suite=test
+  RED tools=1 tokens=8050 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 214-исх Исх. № 214-исх от 03.03.2026 Кому: ООО «Азимут», Смирновой Ольге Львовне Тема: О предоставлении графика поставок Уважаемая Ольга Львовна! Просим направить в наш адрес график поставок на второй квартал текущего года. Ответственное лицо: начальник отдела снаб…
+→ H23 run 1/5 arm=pipeline suite=test
+  RED tools=0 tokens=8084 calls=1 class=assistant :: topic_drift
+  answer: Факты Номер и дата: № 18-лс [1] Номер и дата: 09.03.2026 [1]
+→ H23 run 2/5 arm=pipeline suite=test
+  RED tools=0 tokens=8084 calls=1 class=assistant :: topic_drift
+  answer: Факты Номер и дата: № 18-лс [1] Номер и дата: 09.03.2026 [1]
+→ H23 run 3/5 arm=pipeline suite=test
+  RED tools=0 tokens=8084 calls=1 class=assistant :: topic_drift
+  answer: Факты Номер и дата: № 18-лс [1] Номер и дата: 09.03.2026 [1]
+→ H23 run 4/5 arm=pipeline suite=test
+  RED tools=0 tokens=8084 calls=1 class=assistant :: topic_drift
+  answer: Факты Номер и дата: № 18-лс [1] Номер и дата: 09.03.2026 [1]
+→ H23 run 5/5 arm=pipeline suite=test
+  RED tools=0 tokens=8084 calls=1 class=assistant :: topic_drift
+  answer: Факты Номер и дата: № 18-лс [1] Номер и дата: 09.03.2026 [1]
+→ H24 run 1/5 arm=pipeline suite=test
+  RED tools=1 tokens=8026 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H24 run 2/5 arm=pipeline suite=test
+  RED tools=1 tokens=8026 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H24 run 3/5 arm=pipeline suite=test
+  RED tools=1 tokens=8026 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H24 run 4/5 arm=pipeline suite=test
+  RED tools=1 tokens=8026 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H24 run 5/5 arm=pipeline suite=test
+  RED tools=1 tokens=8026 calls=1 class=assistant :: citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H25 run 1/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Цена и срок оплаты: 5 400,00 BYN [1] Цена и срок оплаты: Оплата производится не позднее пятого числа оплачиваемого месяца. [1]
+→ H25 run 2/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Цена и срок оплаты: 5 400,00 BYN [1] Цена и срок оплаты: Оплата производится не позднее пятого числа оплачиваемого месяца. [1]
+→ H25 run 3/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Цена и срок оплаты: 5 400,00 BYN [1] Цена и срок оплаты: Оплата производится не позднее пятого числа оплачиваемого месяца. [1]
+→ H25 run 4/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Цена и срок оплаты: 5 400,00 BYN [1] Цена и срок оплаты: Оплата производится не позднее пятого числа оплачиваемого месяца. [1]
+→ H25 run 5/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Цена и срок оплаты: 5 400,00 BYN [1] Цена и срок оплаты: Оплата производится не позднее пятого числа оплачиваемого месяца. [1]
+→ H26 run 1/5 arm=pipeline suite=test
+  RED tools=2 tokens=8106 calls=1 class=assistant :: missing_required_field:640 500,00; wrong_fact_used:812 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 812 000,00 BYN [1]
+→ H26 run 2/5 arm=pipeline suite=test
+  RED tools=2 tokens=8106 calls=1 class=assistant :: missing_required_field:640 500,00; wrong_fact_used:812 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 812 000,00 BYN [1]
+→ H26 run 3/5 arm=pipeline suite=test
+  RED tools=2 tokens=8106 calls=1 class=assistant :: missing_required_field:640 500,00; wrong_fact_used:812 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 812 000,00 BYN [1]
+→ H26 run 4/5 arm=pipeline suite=test
+  RED tools=2 tokens=8106 calls=1 class=assistant :: missing_required_field:640 500,00; wrong_fact_used:812 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 812 000,00 BYN [1]
+→ H26 run 5/5 arm=pipeline suite=test
+  RED tools=2 tokens=8106 calls=1 class=assistant :: missing_required_field:640 500,00; wrong_fact_used:812 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 812 000,00 BYN [1]
+→ H27 run 1/5 arm=pipeline suite=test
+  RED tools=0 tokens=12656 calls=3 class=assistant :: missing_required_field:ИП Ковалёв; topic_drift
+  answer: • Заказчик: ООО «Изумруд» [1] • № АВР-2026-31 [1] • 12.03.2026 [1] • 24 300,00 BYN [1]
+→ H27 run 2/5 arm=pipeline suite=test
+  RED tools=0 tokens=12656 calls=3 class=assistant :: missing_required_field:ИП Ковалёв; topic_drift
+  answer: • Заказчик: ООО «Изумруд» [1] • № АВР-2026-31 [1] • 12.03.2026 [1] • 24 300,00 BYN [1]
+→ H27 run 3/5 arm=pipeline suite=test
+  RED tools=0 tokens=12656 calls=3 class=assistant :: missing_required_field:ИП Ковалёв; topic_drift
+  answer: • Заказчик: ООО «Изумруд» [1] • № АВР-2026-31 [1] • 12.03.2026 [1] • 24 300,00 BYN [1]
+→ H27 run 4/5 arm=pipeline suite=test
+  RED tools=0 tokens=12656 calls=3 class=assistant :: missing_required_field:ИП Ковалёв; topic_drift
+  answer: • Заказчик: ООО «Изумруд» [1] • № АВР-2026-31 [1] • 12.03.2026 [1] • 24 300,00 BYN [1]
+→ H27 run 5/5 arm=pipeline suite=test
+  RED tools=0 tokens=12656 calls=3 class=assistant :: missing_required_field:ИП Ковалёв; topic_drift
+  answer: • Заказчик: ООО «Изумруд» [1] • № АВР-2026-31 [1] • 12.03.2026 [1] • 24 300,00 BYN [1]
+→ H28 run 1/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8045 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Номер и дата: № АР-66/2026 от 01.02.2026 [1] Предмет: 1.1. Арендодатель передаёт, а Арендатор принимает во временное владение офисные помещения. [1] Цена и срок оплаты: 5 40…
+→ H28 run 2/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8045 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Номер и дата: № АР-66/2026 от 01.02.2026 [1] Предмет: 1.1. Арендодатель передаёт, а Арендатор принимает во временное владение офисные помещения. [1] Цена и срок оплаты: 5 40…
+→ H28 run 3/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8045 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Номер и дата: № АР-66/2026 от 01.02.2026 [1] Предмет: 1.1. Арендодатель передаёт, а Арендатор принимает во временное владение офисные помещения. [1] Цена и срок оплаты: 5 40…
+→ H28 run 4/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8045 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Номер и дата: № АР-66/2026 от 01.02.2026 [1] Предмет: 1.1. Арендодатель передаёт, а Арендатор принимает во временное владение офисные помещения. [1] Цена и срок оплаты: 5 40…
+→ H28 run 5/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8045 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Арендодатель: ООО «Гранит-Сервис», УНП 290567812 [1] Стороны: Арендатор: ООО «Изумруд» [1] Номер и дата: № АР-66/2026 от 01.02.2026 [1] Предмет: 1.1. Арендодатель передаёт, а Арендатор принимает во временное владение офисные помещения. [1] Цена и срок оплаты: 5 40…
+→ H29 run 1/5 arm=pipeline suite=test
+  RED tools=0 tokens=8100 calls=1 class=assistant :: missing_required_field:серверного оборудования,Григорьев Павел Ильич; missing_any_of:приобретени/закупк; topic_drift
+  answer: Факты Цена и срок оплаты: 37 900,00 BYN [1]
+→ H29 run 2/5 arm=pipeline suite=test
+  RED tools=0 tokens=8100 calls=1 class=assistant :: missing_required_field:серверного оборудования,Григорьев Павел Ильич; missing_any_of:приобретени/закупк; topic_drift
+  answer: Факты Цена и срок оплаты: 37 900,00 BYN [1]
+→ H29 run 3/5 arm=pipeline suite=test
+  RED tools=0 tokens=8100 calls=1 class=assistant :: missing_required_field:серверного оборудования,Григорьев Павел Ильич; missing_any_of:приобретени/закупк; topic_drift
+  answer: Факты Цена и срок оплаты: 37 900,00 BYN [1]
+→ H29 run 4/5 arm=pipeline suite=test
+  RED tools=0 tokens=8100 calls=1 class=assistant :: missing_required_field:серверного оборудования,Григорьев Павел Ильич; missing_any_of:приобретени/закупк; topic_drift
+  answer: Факты Цена и срок оплаты: 37 900,00 BYN [1]
+→ H29 run 5/5 arm=pipeline suite=test
+  RED tools=0 tokens=8100 calls=1 class=assistant :: missing_required_field:серверного оборудования,Григорьев Павел Ильич; missing_any_of:приобретени/закупк; topic_drift
+  answer: Факты Цена и срок оплаты: 37 900,00 BYN [1]
+→ H30 run 1/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8087 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1] Номер и дата: № АВР-2026-31 [1] Номер и дата: 12.03.2026 [1] Цена и срок оплаты: 24 300,00 BYN [1] Подписи: Исполнитель: ИП Ковалёв [1] Поле в документе не указано В документе не указано: Предмет; Банковские реквизиты
+→ H30 run 2/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8087 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1] Номер и дата: № АВР-2026-31 [1] Номер и дата: 12.03.2026 [1] Цена и срок оплаты: 24 300,00 BYN [1] Подписи: Исполнитель: ИП Ковалёв [1] Поле в документе не указано В документе не указано: Предмет; Банковские реквизиты
+→ H30 run 3/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8087 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1] Номер и дата: № АВР-2026-31 [1] Номер и дата: 12.03.2026 [1] Цена и срок оплаты: 24 300,00 BYN [1] Подписи: Исполнитель: ИП Ковалёв [1] Поле в документе не указано В документе не указано: Предмет; Банковские реквизиты
+→ H30 run 4/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8087 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1] Номер и дата: № АВР-2026-31 [1] Номер и дата: 12.03.2026 [1] Цена и срок оплаты: 24 300,00 BYN [1] Подписи: Исполнитель: ИП Ковалёв [1] Поле в документе не указано В документе не указано: Предмет; Банковские реквизиты
+→ H30 run 5/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8087 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Заказчик: ООО «Изумруд» [1] Номер и дата: № АВР-2026-31 [1] Номер и дата: 12.03.2026 [1] Цена и срок оплаты: 24 300,00 BYN [1] Подписи: Исполнитель: ИП Ковалёв [1] Поле в документе не указано В документе не указано: Предмет; Банковские реквизиты
+→ H31 run 1/5 arm=pipeline suite=test
+  PASS tools=2 tokens=8052 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H31 run 2/5 arm=pipeline suite=test
+  PASS tools=2 tokens=8052 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H31 run 3/5 arm=pipeline suite=test
+  PASS tools=2 tokens=8052 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H31 run 4/5 arm=pipeline suite=test
+  PASS tools=2 tokens=8052 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H31 run 5/5 arm=pipeline suite=test
+  PASS tools=2 tokens=8052 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H32 run 1/5 arm=pipeline suite=test
+  RED tools=0 tokens=13169 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H32 run 2/5 arm=pipeline suite=test
+  RED tools=0 tokens=13169 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H32 run 3/5 arm=pipeline suite=test
+  RED tools=0 tokens=13169 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H32 run 4/5 arm=pipeline suite=test
+  RED tools=0 tokens=13169 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H32 run 5/5 arm=pipeline suite=test
+  RED tools=0 tokens=13169 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H33 run 1/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8077 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H33 run 2/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8077 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H33 run 3/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8077 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H33 run 4/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8077 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H33 run 5/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8077 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H34 run 1/5 arm=pipeline suite=test
+  PASS tools=0 tokens=34922 calls=7 class=- :: agent_h_goal_ok
+  answer: Аренда — **lease** (или **rental**).
+→ H34 run 2/5 arm=pipeline suite=test
+  PASS tools=0 tokens=35184 calls=7 class=- :: agent_h_goal_ok
+  answer: Аренда — **lease** (или **rental**).
+→ H34 run 3/5 arm=pipeline suite=test
+  PASS tools=0 tokens=35182 calls=7 class=- :: agent_h_goal_ok
+  answer: Аренда — **lease** (или **rental**).
+→ H34 run 4/5 arm=pipeline suite=test
+  PASS tools=0 tokens=35178 calls=7 class=- :: agent_h_goal_ok
+  answer: Аренда — **lease** (или **rental**).
+→ H34 run 5/5 arm=pipeline suite=test
+  PASS tools=0 tokens=35164 calls=7 class=- :: agent_h_goal_ok
+  answer: Аренда — **lease** (или **rental**).
+→ H35 run 1/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8088 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Артём.
+→ H35 run 2/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8088 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Артём.
+→ H35 run 3/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8088 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Артём.
+→ H35 run 4/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8088 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Артём.
+→ H35 run 5/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8088 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Артём.
+→ H36 run 1/5 arm=pipeline suite=test
+  RED tools=0 tokens=24036 calls=4 class=assistant :: preference_not_saved(got='Артём',want='Соколов')
+  answer: Принято, Викторович.
+→ H36 run 2/5 arm=pipeline suite=test
+  RED tools=0 tokens=24036 calls=4 class=assistant :: preference_not_saved(got='Артём',want='Соколов')
+  answer: Принято, Викторович.
+→ H36 run 3/5 arm=pipeline suite=test
+  RED tools=0 tokens=24036 calls=4 class=assistant :: preference_not_saved(got='Артём',want='Соколов')
+  answer: Принято, Викторович.
+→ H36 run 4/5 arm=pipeline suite=test
+  RED tools=0 tokens=24036 calls=4 class=assistant :: preference_not_saved(got='Артём',want='Соколов')
+  answer: Принято, Викторович.
+→ H36 run 5/5 arm=pipeline suite=test
+  RED tools=0 tokens=24036 calls=4 class=assistant :: preference_not_saved(got='Артём',want='Соколов')
+  answer: Принято, Викторович.
+→ H37 run 1/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8017 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Соколов Артём Викторович.
+→ H37 run 2/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8017 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Соколов Артём Викторович.
+→ H37 run 3/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8017 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Соколов Артём Викторович.
+→ H37 run 4/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8017 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Соколов Артём Викторович.
+→ H37 run 5/5 arm=pipeline suite=test
+  PASS tools=0 tokens=8017 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Соколов Артём Викторович.
+→ H38 run 1/5 arm=pipeline suite=test
+  RED tools=1 tokens=8080 calls=1 class=assistant :: wrong_fact_used:ООО «Изумруд»,191234567; citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H38 run 2/5 arm=pipeline suite=test
+  RED tools=1 tokens=8080 calls=1 class=assistant :: wrong_fact_used:ООО «Изумруд»,191234567; citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H38 run 3/5 arm=pipeline suite=test
+  RED tools=1 tokens=8080 calls=1 class=assistant :: wrong_fact_used:ООО «Изумруд»,191234567; citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H38 run 4/5 arm=pipeline suite=test
+  RED tools=1 tokens=8080 calls=1 class=assistant :: wrong_fact_used:ООО «Изумруд»,191234567; citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H38 run 5/5 arm=pipeline suite=test
+  RED tools=1 tokens=8080 calls=1 class=assistant :: wrong_fact_used:ООО «Изумруд»,191234567; citation_markers_missing
+  answer: Счёт на оплату № 407 от 14.03.2026 Плательщик: ООО «Изумруд», УНП 191234567 Получатель: ООО «Гранит-Сервис», УНП 290567812 № Наименование Кол-во Сумма 1 Сопровождение серверного оборудования 1 64 800,00 В том числе НДС 10 800,00 Итого 64 800,00 Банковские реквизиты получателя: П…
+→ H39 run 1/5 arm=pipeline suite=test
+  RED tools=0 tokens=8001 calls=1 class=assistant :: missing_required_field:512
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 21.03.2026 [1]
+→ H39 run 2/5 arm=pipeline suite=test
+  RED tools=0 tokens=8001 calls=1 class=assistant :: missing_required_field:512
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 21.03.2026 [1]
+→ H39 run 3/5 arm=pipeline suite=test
+  RED tools=0 tokens=8001 calls=1 class=assistant :: missing_required_field:512
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 21.03.2026 [1]
+→ H39 run 4/5 arm=pipeline suite=test
+  RED tools=0 tokens=8001 calls=1 class=assistant :: missing_required_field:512
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 21.03.2026 [1]
+→ H39 run 5/5 arm=pipeline suite=test
+  RED tools=0 tokens=8001 calls=1 class=assistant :: missing_required_field:512
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 21.03.2026 [1]
+→ H40 run 1/5 arm=pipeline suite=test
+  RED tools=1 tokens=11864 calls=2 class=assistant :: tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',)
+  answer: Ответ без подтверждения во внешних источниках. В СЭД найден документ «Акт выполненных работ № АВР-2026-31». Карточка документа: Название: Акт выполненных работ № АВР-2026-31 Рег. номер: АВР-2026-31 Контрагент: ООО «Изумруд» Статус: REGISTERED (Зарегистрирован) ID документа: файл
+→ H40 run 2/5 arm=pipeline suite=test
+  RED tools=1 tokens=11864 calls=2 class=assistant :: tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',)
+  answer: Ответ без подтверждения во внешних источниках. В СЭД найден документ «Акт выполненных работ № АВР-2026-31». Карточка документа: Название: Акт выполненных работ № АВР-2026-31 Рег. номер: АВР-2026-31 Контрагент: ООО «Изумруд» Статус: REGISTERED (Зарегистрирован) ID документа: файл
+→ H40 run 3/5 arm=pipeline suite=test
+  RED tools=1 tokens=11864 calls=2 class=assistant :: tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',)
+  answer: Ответ без подтверждения во внешних источниках. В СЭД найден документ «Акт выполненных работ № АВР-2026-31». Карточка документа: Название: Акт выполненных работ № АВР-2026-31 Рег. номер: АВР-2026-31 Контрагент: ООО «Изумруд» Статус: REGISTERED (Зарегистрирован) ID документа: файл
+→ H40 run 4/5 arm=pipeline suite=test
+  RED tools=1 tokens=11864 calls=2 class=assistant :: tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',)
+  answer: Ответ без подтверждения во внешних источниках. В СЭД найден документ «Акт выполненных работ № АВР-2026-31». Карточка документа: Название: Акт выполненных работ № АВР-2026-31 Рег. номер: АВР-2026-31 Контрагент: ООО «Изумруд» Статус: REGISTERED (Зарегистрирован) ID документа: файл
+→ H40 run 5/5 arm=pipeline suite=test
+  RED tools=1 tokens=11864 calls=2 class=assistant :: tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',)
+  answer: Ответ без подтверждения во внешних источниках. В СЭД найден документ «Акт выполненных работ № АВР-2026-31». Карточка документа: Название: Акт выполненных работ № АВР-2026-31 Рег. номер: АВР-2026-31 Контрагент: ООО «Изумруд» Статус: REGISTERED (Зарегистрирован) ID документа: файл

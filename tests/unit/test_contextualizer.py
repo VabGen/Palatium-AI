@@ -116,8 +116,23 @@ async def test_contextualizer_uses_memory_hints_without_turns() -> None:
 
 
 @pytest.mark.asyncio()
-async def test_contextualizer_skips_llm_for_social_with_prior() -> None:
-    llm = FakeLLMPort("should-not-be-called")
+async def test_contextualizer_consults_continuity_for_short_social_follow_up() -> None:
+    """055: a *short* turn after prior is an elliptical candidate regardless of Intent's label.
+
+    The length axis wins over ``social_conversation`` deliberately (no phrase list): «как
+    дела» is one LLM call for Continuity, which then answers ``new_topic`` — the cost is one
+    hop, the alternative was dropping the dialog window on genuine elliptical follow-ups.
+    """
+    llm = FakeLLMPort(
+        """{
+          "rewritten_query": "как дела",
+          "continuation_kind": "new_topic",
+          "confidence": 0.9,
+          "refers_to_prior": false,
+          "prior_assistant_excerpt": null,
+          "reasoning": "Phatic greeting, independent of prior"
+        }"""
+    )
     window = DialogTurnWindow(
         thread_id="th-social",
         turns=(
@@ -151,7 +166,7 @@ async def test_contextualizer_skips_llm_for_social_with_prior() -> None:
     )
     assert result.output is not None
     assert result.output.continuation_kind == "new_topic"
-    assert len(llm.calls) == 0
+    assert len(llm.calls) == 1
 
 
 @pytest.mark.asyncio()

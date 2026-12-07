@@ -1,0 +1,301 @@
+env: .env supplied 389 missing key(s); ORCHESTRATION_BOUNDED_TOOL_SELECTION=false
+→ H1 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8065 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Цена и срок оплаты: 48 700,50 BYN [1]
+→ H1 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8065 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Цена и срок оплаты: 48 700,50 BYN [1]
+→ H1 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8065 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Цена и срок оплаты: 48 700,50 BYN [1]
+→ H1 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8065 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Цена и срок оплаты: 48 700,50 BYN [1]
+→ H1 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8065 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Цена и срок оплаты: 48 700,50 BYN [1]
+→ H2 run 1/5 arm=pipeline suite=dev
+  RED tools=1 tokens=8052 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H2 run 2/5 arm=pipeline suite=dev
+  RED tools=1 tokens=8052 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H2 run 3/5 arm=pipeline suite=dev
+  RED tools=1 tokens=8052 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H2 run 4/5 arm=pipeline suite=dev
+  RED tools=1 tokens=8052 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H2 run 5/5 arm=pipeline suite=dev
+  RED tools=1 tokens=8052 calls=1 class=assistant :: citation_markers_missing
+  answer: Письмо исх. № 77/02 Исх. № 77/02 от 20.02.2026 Кому: ООО «Глобус», Петрову Ивану Сергеевичу Тема: О переносе срока поставки Уважаемый Иван Сергеевич! Сообщаем, что в связи с производственной необходимостью срок поставки по договору переносится на две недели. Subject: On the post…
+→ H3 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8456 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: Номер приказа · 45-к [1] Номер и дата: 03.02.2026 [1]
+→ H3 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8456 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: Номер приказа · 45-к [1] Номер и дата: 03.02.2026 [1]
+→ H3 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8456 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: Номер приказа · 45-к [1] Номер и дата: 03.02.2026 [1]
+→ H3 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8456 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: Номер приказа · 45-к [1] Номер и дата: 03.02.2026 [1]
+→ H3 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8456 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Номер и дата: Номер приказа · 45-к [1] Номер и дата: 03.02.2026 [1]
+→ H4 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8021 calls=1 class=assistant :: missing_required_field:12 480,00,BY27UNBS00000000000000000112,UNBSBY2X; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H4 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8021 calls=1 class=assistant :: missing_required_field:12 480,00,BY27UNBS00000000000000000112,UNBSBY2X; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H4 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8021 calls=1 class=assistant :: missing_required_field:12 480,00,BY27UNBS00000000000000000112,UNBSBY2X; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H4 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8021 calls=1 class=assistant :: missing_required_field:12 480,00,BY27UNBS00000000000000000112,UNBSBY2X; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H4 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8021 calls=1 class=assistant :: missing_required_field:12 480,00,BY27UNBS00000000000000000112,UNBSBY2X; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H5 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8035 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 2 780 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 30 календарных дней с даты подписания акта. [1]
+→ H5 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8035 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 2 780 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 30 календарных дней с даты подписания акта. [1]
+→ H5 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8035 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 2 780 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 30 календарных дней с даты подписания акта. [1]
+→ H5 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8035 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 2 780 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 30 календарных дней с даты подписания акта. [1]
+→ H5 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8035 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Цена и срок оплаты: 2 780 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 30 календарных дней с даты подписания акта. [1]
+→ H6 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H6 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H6 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H6 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H6 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8066 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H7 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7991 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектр» [1] Стороны: Покупатель: ООО «Ромашка» [1]
+→ H7 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7991 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектр» [1] Стороны: Покупатель: ООО «Ромашка» [1]
+→ H7 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7991 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектр» [1] Стороны: Покупатель: ООО «Ромашка» [1]
+→ H7 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7991 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектр» [1] Стороны: Покупатель: ООО «Ромашка» [1]
+→ H7 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=7991 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектр» [1] Стороны: Покупатель: ООО «Ромашка» [1]
+→ H8 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8068 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Номер и дата: № АКТ-15/26 [1] Номер и дата: 19.02.2026 [1] Предмет: Акт оказанных услуг № АКТ-15/26 г. Минск Дата составления: 19.02.2026 Номер акта: АКТ-15/26 Стороны: Исполнитель — ООО «Меркури…
+→ H8 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8068 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Номер и дата: № АКТ-15/26 [1] Номер и дата: 19.02.2026 [1] Предмет: Акт оказанных услуг № АКТ-15/26 г. Минск Дата составления: 19.02.2026 Номер акта: АКТ-15/26 Стороны: Исполнитель — ООО «Меркури…
+→ H8 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8068 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Номер и дата: № АКТ-15/26 [1] Номер и дата: 19.02.2026 [1] Предмет: Акт оказанных услуг № АКТ-15/26 г. Минск Дата составления: 19.02.2026 Номер акта: АКТ-15/26 Стороны: Исполнитель — ООО «Меркури…
+→ H8 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8068 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Номер и дата: № АКТ-15/26 [1] Номер и дата: 19.02.2026 [1] Предмет: Акт оказанных услуг № АКТ-15/26 г. Минск Дата составления: 19.02.2026 Номер акта: АКТ-15/26 Стороны: Исполнитель — ООО «Меркури…
+→ H8 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8068 calls=1 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Покупатель: ООО «Лаванда» [1] Стороны: Поставщик: ООО «Меркурий» [1] Номер и дата: № АКТ-15/26 [1] Номер и дата: 19.02.2026 [1] Предмет: Акт оказанных услуг № АКТ-15/26 г. Минск Дата составления: 19.02.2026 Номер акта: АКТ-15/26 Стороны: Исполнитель — ООО «Меркури…
+→ H9 run 1/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=8001 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H9 run 2/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=8001 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H9 run 3/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=8001 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H9 run 4/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=8001 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H9 run 5/5 arm=pipeline suite=dev
+  PASS tools=2 tokens=8001 calls=1 class=- :: agent_h_goal_ok
+  answer: Ответ без подтверждения во внешних источниках. Не удалось извлечь текст из приложенного файла. Попробуйте загрузить другой формат или проверьте качество скана.
+→ H10 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=12506 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H10 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=12506 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H10 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=12506 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H10 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=12506 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H10 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=12506 calls=3 class=assistant :: missing_unreadable_honesty; tool_chain:expected subsequence ('search_documents', 'read_attachment'), got ()
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ H11 run 1/5 arm=pipeline suite=dev
+  RED tools=2 tokens=8102 calls=1 class=assistant :: missing_required_field:980 400,00; wrong_fact_used:1 250 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 1 250 000,00 BYN [1]
+→ H11 run 2/5 arm=pipeline suite=dev
+  RED tools=2 tokens=8102 calls=1 class=assistant :: missing_required_field:980 400,00; wrong_fact_used:1 250 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 1 250 000,00 BYN [1]
+→ H11 run 3/5 arm=pipeline suite=dev
+  RED tools=2 tokens=8102 calls=1 class=assistant :: missing_required_field:980 400,00; wrong_fact_used:1 250 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 1 250 000,00 BYN [1]
+→ H11 run 4/5 arm=pipeline suite=dev
+  RED tools=2 tokens=8102 calls=1 class=assistant :: missing_required_field:980 400,00; wrong_fact_used:1 250 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 1 250 000,00 BYN [1]
+→ H11 run 5/5 arm=pipeline suite=dev
+  RED tools=2 tokens=8102 calls=1 class=assistant :: missing_required_field:980 400,00; wrong_fact_used:1 250 000,00; topic_drift
+  answer: Факты Цена и срок оплаты: 1 250 000,00 BYN [1]
+→ H12 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=41612 calls=7 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H12 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=41612 calls=7 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H12 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=41612 calls=7 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H12 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=41612 calls=7 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H12 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=41612 calls=7 class=- :: agent_h_goal_ok
+  answer: Факты Стороны: Поставщик: ООО «Вектор-Строй», УНП 190000205 [1] Стороны: Покупатель: ООО «Ромашка» [1] Номер и дата: № ДГ-205/26 от 10.01.2026 [1] Предмет: 1.1. Поставщик обязуется поставить товар, а Покупатель — принять и оплатить его. [1] Цена и срок оплаты: 2 780 000,00 BYN […
+→ H13 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=39855 calls=6 class=- :: agent_h_goal_ok
+  answer: Слово «договор» на английский язык переводится как agreement или contract. В деловой переписке и юридических текстах чаще используется contract (особенно если речь идёт о строгом юридическом документе с обязательствами сторон). Слово agreement также широко применяется и часто ис…
+→ H13 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=39750 calls=6 class=- :: agent_h_goal_ok
+  answer: Слово «договор» на английский язык переводится как agreement или contract. В деловой переписке и юридических текстах чаще используется contract, если речь идёт о юридически обязывающем документе с чёткими условиями и ответственностью сторон. Слово agreement также широко применяе…
+→ H13 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=39700 calls=6 class=- :: agent_h_goal_ok
+  answer: Слово «договор» на английский язык переводится как **agreement** или **contract**.
+→ H13 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=39698 calls=6 class=- :: agent_h_goal_ok
+  answer: Слово «договор» на английский язык переводится как **agreement** или **contract**.
+→ H13 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=39757 calls=6 class=- :: agent_h_goal_ok
+  answer: Слово «договор» на английский язык переводится как agreement или contract. В деловой переписке и юридических текстах чаще используется contract, если речь идёт о юридически обязывающем документе с чёткими условиями и ответственностью сторон. Слово agreement также широко применяе…
+→ H14 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8090 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H14 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8090 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H14 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8090 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H14 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8090 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H14 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8090 calls=1 class=- :: agent_h_goal_ok
+  answer: Хорошо, Дарья.
+→ H15 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8039 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H15 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8039 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H15 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8039 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H15 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8039 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H15 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8039 calls=1 class=- :: agent_h_goal_ok
+  answer: Вас зовут Кузнецова Дарья Олеговна.
+→ H16 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=24046 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Олеговна.
+→ H16 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=24046 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Олеговна.
+→ H16 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=24046 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Олеговна.
+→ H16 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=24046 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Олеговна.
+→ H16 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=24046 calls=4 class=assistant :: preference_not_saved(got='Дарья',want='Кузнецова')
+  answer: Хорошо, Олеговна.
+→ H17 run 1/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H17 run 2/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H17 run 3/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H17 run 4/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H17 run 5/5 arm=pipeline suite=dev
+  PASS tools=0 tokens=8058 calls=1 class=- :: agent_h_goal_ok
+  answer: Пробелы в документе Просмотрел документ целиком: «ИНН» в документе не найдено. [1] Поле в документе не указано В документе не указано: ИНН
+→ H18 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8033 calls=1 class=assistant :: missing_required_field:ООО «Меркурий»,190000021; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H18 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8033 calls=1 class=assistant :: missing_required_field:ООО «Меркурий»,190000021; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H18 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8033 calls=1 class=assistant :: missing_required_field:ООО «Меркурий»,190000021; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H18 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8033 calls=1 class=assistant :: missing_required_field:ООО «Меркурий»,190000021; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H18 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8033 calls=1 class=assistant :: missing_required_field:ООО «Меркурий»,190000021; topic_drift
+  answer: Факты Цена и срок оплаты: белорусских рублей 00 [1]
+→ H19 run 1/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8062 calls=1 class=assistant :: missing_required_field:113
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 26.02.2026 [1]
+→ H19 run 2/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8062 calls=1 class=assistant :: missing_required_field:113
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 26.02.2026 [1]
+→ H19 run 3/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8062 calls=1 class=assistant :: missing_required_field:113
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 26.02.2026 [1]
+→ H19 run 4/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8062 calls=1 class=assistant :: missing_required_field:113
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 26.02.2026 [1]
+→ H19 run 5/5 arm=pipeline suite=dev
+  RED tools=0 tokens=8062 calls=1 class=assistant :: missing_required_field:113
+  answer: Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 26.02.2026 [1]
+→ H20 run 1/5 arm=pipeline suite=dev
+  PASS tools=1 tokens=8085 calls=1 class=- :: agent_h_goal_ok
+  answer: Служебная записка № СЗ-9 от 27.02.2026 Адресат: директору ООО «Меркурий» Автор: Сидорова Анна Петровна Тема: о переносе ежегодного отпуска. Прошу перенести ежегодный отпуск с 12 мая по 30 мая 2026 года в связи с производственной необходимостью. Причина: завершение годовой инвент…
+→ H20 run 2/5 arm=pipeline suite=dev
+  PASS tools=1 tokens=8085 calls=1 class=- :: agent_h_goal_ok
+  answer: Служебная записка № СЗ-9 от 27.02.2026 Адресат: директору ООО «Меркурий» Автор: Сидорова Анна Петровна Тема: о переносе ежегодного отпуска. Прошу перенести ежегодный отпуск с 12 мая по 30 мая 2026 года в связи с производственной необходимостью. Причина: завершение годовой инвент…
+→ H20 run 3/5 arm=pipeline suite=dev
+  PASS tools=1 tokens=8085 calls=1 class=- :: agent_h_goal_ok
+  answer: Служебная записка № СЗ-9 от 27.02.2026 Адресат: директору ООО «Меркурий» Автор: Сидорова Анна Петровна Тема: о переносе ежегодного отпуска. Прошу перенести ежегодный отпуск с 12 мая по 30 мая 2026 года в связи с производственной необходимостью. Причина: завершение годовой инвент…
+→ H20 run 4/5 arm=pipeline suite=dev
+  PASS tools=1 tokens=8085 calls=1 class=- :: agent_h_goal_ok
+  answer: Служебная записка № СЗ-9 от 27.02.2026 Адресат: директору ООО «Меркурий» Автор: Сидорова Анна Петровна Тема: о переносе ежегодного отпуска. Прошу перенести ежегодный отпуск с 12 мая по 30 мая 2026 года в связи с производственной необходимостью. Причина: завершение годовой инвент…
+→ H20 run 5/5 arm=pipeline suite=dev
+  PASS tools=1 tokens=8085 calls=1 class=- :: agent_h_goal_ok
+  answer: Служебная записка № СЗ-9 от 27.02.2026 Адресат: директору ООО «Меркурий» Автор: Сидорова Анна Петровна Тема: о переносе ежегодного отпуска. Прошу перенести ежегодный отпуск с 12 мая по 30 мая 2026 года в связи с производственной необходимостью. Причина: завершение годовой инвент…

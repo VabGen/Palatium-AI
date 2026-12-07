@@ -18,6 +18,9 @@ def test_name_question_after_ack_prefix() -> None:
 
 
 def test_location_question_answer() -> None:
+    # Legacy «ты» ask: threads opened before the tone moved to «вы» still hold it, so the
+    # resolver recognises both wordings (_LEGACY_LOCATION_ASK_RU) — otherwise «Минск» after
+    # it would be re-read as a new intent and the profile would never fill.
     answer = SlotAnswerPolicy.resolve(
         prior_assistant_text="Где ты живёшь?",
         user_text="Минск",

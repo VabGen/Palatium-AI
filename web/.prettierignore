@@ -6,6 +6,8 @@ dist-widget/
 node_modules/
 playwright-report/
 test-results/
+test-results-*/
+test-results-embed/
 .shots/
 .playwright-cli/
 package-lock.json

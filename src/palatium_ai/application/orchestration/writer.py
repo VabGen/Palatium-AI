@@ -14,6 +14,8 @@ conversation into a second writer mid-answer.
 
 from __future__ import annotations
 
+import re
+
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from palatium_ai.application.orchestration import selectors
@@ -30,6 +32,7 @@ from palatium_ai.domain.agents.evidence import (
     answer_confidence,
 )
 from palatium_ai.domain.agents.formatter import FormatterTaskResult
+from palatium_ai.domain.policies.answer_source import InformationNeed, information_need_for
 from palatium_ai.domain.policies.presentation import (
     PresentationOwnershipDecision,
     PresentationOwnershipPolicy,
@@ -232,12 +235,22 @@ def _terminal_answer(
     measured = selectors.resolved_worker_result(state)
     kind = selectors.resolved_task_kind(state)
     if row.budget_exhausted_writer == "honest_exit":
-        return _honest_exit_answer(measured=measured, locale=locale, user_text=user_text)
+        return _honest_exit_answer(
+            measured=measured,
+            locale=locale,
+            user_text=user_text,
+            information_need=information_need_for(selectors.resolved_answer_source(state)),
+        )
     if kind not in DETERMINISTIC_EXHAUSTION_KINDS:
         # ``validate_policy`` refuses this table at startup; if it is reached, the renderer
         # and the table disagree. Answering honestly is the only safe side of that bug.
         logger.error("answer.budget_exhausted_unmapped", task_kind=kind)
-        return _honest_exit_answer(measured=measured, locale=locale, user_text=user_text)
+        return _honest_exit_answer(
+            measured=measured,
+            locale=locale,
+            user_text=user_text,
+            information_need=information_need_for(selectors.resolved_answer_source(state)),
+        )
     return _TerminalAnswer(
         blocks=tuple(_card_blocks(kind, state=state, locale=locale, user_text=user_text, profile=profile)),
         status="success",
@@ -276,17 +289,35 @@ def _unknown_intent_answer(*, locale: str, user_text: str) -> _TerminalAnswer:
     )
 
 
+#: ``snake_case`` job code or ``key=value`` token: an internal reason, never a sentence.
+_MACHINE_MISSING = re.compile(r"^(?:[a-z0-9]+_)+[a-z0-9]+$|^[a-z]+=")
+
+
+def _human_missing_items(items: tuple[str, ...]) -> tuple[str, ...]:
+    """The measured gaps a person can read — machine codes are dropped, not printed.
+
+    ``WorkerResult.missing`` is a mixed tuple: human field labels («Сумма»), rendered
+    placeables (``fields=Сумма``) and job codes (``evidence_quotes_not_verbatim``,
+    ``chunks=all_read``). The last two are bookkeeping (P7-1E): a code with no catalog
+    sentence is silence, not prose inside the answer.
+    """
+    return tuple(item for item in items if item.strip() and _MACHINE_MISSING.match(item.strip()) is None)
+
+
 def _honest_exit_answer(
     *,
     measured: WorkerResult | None,
     locale: str,
     user_text: str,
+    information_need: InformationNeed,
 ) -> _TerminalAnswer:
-    """Proven findings + what was missing; confidence is the measurement, not a literal."""
-    from palatium_ai.application.agents.formatter.coverage_lines import (
-        coverage_evidence_line,
-        coverage_read_line,
-    )
+    """Proven findings + what was missing; confidence is the measurement, not a literal.
+
+    ``information_need`` is the resolved source decision (P7-A4): a turn that needs no
+    source paints no coverage — the measurement would describe a read the ask never
+    asked for.
+    """
+    from palatium_ai.application.agents.formatter.coverage_lines import coverage_read_line
     from palatium_ai.application.agents.formatter.messages import localized_message
     from palatium_ai.domain.content.content_document import ParagraphBlock
 
@@ -294,24 +325,26 @@ def _honest_exit_answer(
     line = localized_message(locale, "budget_exhausted_honest_exit", user_text=user_text)
     if line:
         blocks.append(ParagraphBlock(type="paragraph", text=line))
-    if measured is not None and measured.findings:
-        # Two measured axes, two lines (owner decision 2026-11-21): a single "N из M" line
-        # used to print ``units_read`` as the denominator when the size was unknown.
-        blocks.extend(
-            ParagraphBlock(type="paragraph", text=covered)
-            for covered in (
-                coverage_read_line(measured.coverage, locale=locale, user_text=user_text),
-                coverage_evidence_line(measured.coverage, locale=locale, user_text=user_text),
-            )
-            if covered
+    if measured is not None and measured.findings and information_need != "none":
+        # One measured axis (owner decision 2026-11-21): page coverage when the reader
+        # measured pages. The evidence ratio («N of M») is bookkeeping and is never
+        # painted into a person's answer (P7-1E).
+        covered = coverage_read_line(
+            measured.coverage,
+            locale=locale,
+            user_text=user_text,
+            read_complete=measured.read_complete,
         )
-    if measured is not None and measured.missing:
+        if covered:
+            blocks.append(ParagraphBlock(type="paragraph", text=covered))
+    human_missing = _human_missing_items(measured.missing) if measured is not None else ()
+    if human_missing:
         missing = localized_message(locale, "budget_exhausted_missing", user_text=user_text)
         if missing:
             blocks.append(
                 ParagraphBlock(
                     type="paragraph",
-                    text=missing.format(items="; ".join(measured.missing[:5])),
+                    text=missing.format(items="; ".join(human_missing[:5])),
                 )
             )
     return _TerminalAnswer(

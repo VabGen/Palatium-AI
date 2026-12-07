@@ -237,6 +237,237 @@ async def test_docx_parser_rejects_a_decompression_bomb() -> None:
         await parser.parse(_make_docx_bomb(), mime_type=_DOCX_MIME, filename="bomb.docx")
 
 
+def _docx_with_header_footer(*, header: str = "", footer: str = "") -> bytes:
+    from docx import Document
+
+    document = Document()
+    document.add_paragraph("Счёт на оплату")
+    section = document.sections[0]
+    if header:
+        section.header.paragraphs[0].text = header
+    if footer:
+        section.footer.paragraphs[0].text = footer
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _docx_with_part(*, part: str, xml: str) -> bytes:
+    """Copy a saved docx and add one raw OOXML part (notes have no python-docx API)."""
+    import io
+
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    source = _docx_with_header_footer()
+    buffer = io.BytesIO()
+    with ZipFile(io.BytesIO(source)) as original, ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+        for info in original.infolist():
+            archive.writestr(info, original.read(info.filename))
+        archive.writestr(part, xml)
+    return buffer.getvalue()
+
+
+def _docx_with_field_result() -> bytes:
+    """A paragraph whose visible value comes from a ``fldSimple`` form field."""
+    from docx import Document
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    document = Document()
+    paragraph = document.add_paragraph("Номер: ")
+    field = OxmlElement("w:fldSimple")
+    field.set(qn("w:instr"), "FORMTEXT")
+    run = OxmlElement("w:r")
+    text = OxmlElement("w:t")
+    text.text = "ДГ-555/26"
+    run.append(text)
+    field.append(run)
+    paragraph._p.append(field)
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _docx_with_content_control() -> bytes:
+    """A body-level content control: its paragraph is not in ``document.paragraphs``."""
+    from docx import Document
+    from docx.oxml import OxmlElement
+
+    document = Document()
+    document.add_paragraph("Заголовок")
+    control = OxmlElement("w:sdt")
+    content = OxmlElement("w:sdtContent")
+    paragraph = OxmlElement("w:p")
+    run = OxmlElement("w:r")
+    text = OxmlElement("w:t")
+    text.text = "Договор № 77/26 от 14.02.2026"
+    run.append(text)
+    paragraph.append(run)
+    content.append(paragraph)
+    control.append(content)
+    document.element.body.insert(0, control)
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _docx_with_mixed_blocks() -> bytes:
+    """Paragraph, table, paragraph, then a content-control paragraph — in that order."""
+    from docx import Document
+    from docx.oxml import OxmlElement
+
+    document = Document()
+    document.add_paragraph("Основание:")
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Счёт"
+    table.cell(0, 1).text = "407"
+    table.cell(1, 0).text = "Сумма"
+    table.cell(1, 1).text = "64 800,00"
+    document.add_paragraph("Итого: 64 800,00")
+
+    control = OxmlElement("w:sdt")
+    content = OxmlElement("w:sdtContent")
+    paragraph = OxmlElement("w:p")
+    run = OxmlElement("w:r")
+    text = OxmlElement("w:t")
+    text.text = "Срок оплаты: 30.03.2026"
+    run.append(text)
+    paragraph.append(run)
+    content.append(paragraph)
+    control.append(content)
+    document.element.body.append(control)
+
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+async def test_docx_parser_keeps_body_order_across_table_and_content_control() -> None:
+    """A table between two paragraphs must not be moved after both of them.
+
+    The old body reader concatenated ``document.paragraphs`` then ``document.tables``,
+    so «Основание:» lost its table and the table landed after «Итого:» — a value torn
+    from the label that introduces it. The body's child sequence is the truth.
+    """
+    pytest.importorskip("docx")
+    data = _docx_with_mixed_blocks()
+
+    parsed = await DocxParser(max_chars=10_000).parse(data, mime_type=_DOCX_MIME, filename="a.docx")
+    lines = [line for line in parsed.pages[0].text.splitlines() if line.strip()]
+
+    assert lines == [
+        "Основание:",
+        "Счёт\t407",
+        "Сумма\t64 800,00",
+        "Итого: 64 800,00",
+        "Срок оплаты: 30.03.2026",
+    ]
+
+
+async def test_docx_parser_reads_footer_text_with_its_source_label() -> None:
+    """A footer-only requisite used to be invisible: python-docx reads the body only."""
+    pytest.importorskip("docx")
+    data = _docx_with_header_footer(footer="Счёт № 113 от 26.02.2026")
+
+    parsed = await DocxParser(max_chars=10_000).parse(data, mime_type=_DOCX_MIME, filename="a.docx")
+
+    assert "113" in parsed.pages[0].text
+    assert "26.02.2026" in parsed.pages[0].text
+    assert "Нижний колонтитул: Счёт № 113 от 26.02.2026" in parsed.pages[0].text
+
+
+async def test_docx_parser_reads_header_text_with_its_source_label() -> None:
+    pytest.importorskip("docx")
+    data = _docx_with_header_footer(header="Исх. № 77/02")
+
+    parsed = await DocxParser(max_chars=10_000).parse(data, mime_type=_DOCX_MIME, filename="a.docx")
+
+    assert "Верхний колонтитул: Исх. № 77/02" in parsed.pages[0].text
+
+
+async def test_docx_parser_labels_nothing_when_the_document_has_no_headers() -> None:
+    """Reading an inherited definition would *create* an empty part; text must not gain noise."""
+    pytest.importorskip("docx")
+    data = _docx_with_header_footer()
+
+    parsed = await DocxParser(max_chars=10_000).parse(data, mime_type=_DOCX_MIME, filename="a.docx")
+
+    assert "колонтитул" not in parsed.pages[0].text.casefold()
+    assert parsed.pages[0].text == "Счёт на оплату"
+
+
+async def test_docx_parser_reads_footnotes_with_their_source_label() -> None:
+    """Footnotes live in ``word/footnotes.xml``; python-docx exposes no API for them."""
+    pytest.importorskip("docx")
+    footnotes = (
+        '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:t>separator rule</w:t></w:r></w:p></w:footnote>'
+        '<w:footnote w:id="1"><w:p><w:r><w:t>Оплата до 30.03.2026</w:t></w:r></w:p></w:footnote>'
+        "</w:footnotes>"
+    )
+    data = _docx_with_part(part="word/footnotes.xml", xml=footnotes)
+
+    parsed = await DocxParser(max_chars=10_000).parse(data, mime_type=_DOCX_MIME, filename="a.docx")
+
+    assert "Сноска: Оплата до 30.03.2026" in parsed.pages[0].text
+    assert "separator rule" not in parsed.pages[0].text
+
+
+async def test_docx_parser_reads_a_form_field_result() -> None:
+    """``Paragraph.text`` skips ``fldSimple`` children, so the field value vanished."""
+    pytest.importorskip("docx")
+    data = _docx_with_field_result()
+
+    parsed = await DocxParser(max_chars=10_000).parse(data, mime_type=_DOCX_MIME, filename="a.docx")
+
+    assert "Номер: ДГ-555/26" in parsed.pages[0].text
+
+
+async def test_docx_parser_reads_a_content_control_paragraph() -> None:
+    """A paragraph inside ``w:sdt`` is not a direct body child, so it was dropped."""
+    pytest.importorskip("docx")
+    data = _docx_with_content_control()
+
+    parsed = await DocxParser(max_chars=10_000).parse(data, mime_type=_DOCX_MIME, filename="a.docx")
+
+    assert "Договор № 77/26 от 14.02.2026" in parsed.pages[0].text
+
+
+async def test_docx_parser_keeps_tabs_inside_a_paragraph() -> None:
+    """Bank rows are read as tab-separated cells; a tab must survive run-level extraction."""
+    pytest.importorskip("docx")
+    from docx import Document
+
+    document = Document()
+    paragraph = document.add_paragraph("Банк:")
+    paragraph.add_run().add_tab()
+    paragraph.add_run("ОАО «Банк Развития»")
+    buffer = BytesIO()
+    document.save(buffer)
+
+    parsed = await DocxParser(max_chars=10_000).parse(buffer.getvalue(), mime_type=_DOCX_MIME, filename="a.docx")
+
+    assert parsed.pages[0].text == "Банк:\tОАО «Банк Развития»"
+
+
+async def test_docx_parser_reserves_room_for_footer_under_the_cap() -> None:
+    """A long body must not push a requisites footer past the character cap."""
+    pytest.importorskip("docx")
+    from docx import Document
+
+    document = Document()
+    document.add_paragraph("т" * 2_200)
+    document.sections[0].footer.paragraphs[0].text = "Счёт № 113 от 26.02.2026"
+    buffer = BytesIO()
+    document.save(buffer)
+
+    parsed = await DocxParser(max_chars=2_000).parse(buffer.getvalue(), mime_type=_DOCX_MIME, filename="a.docx")
+
+    assert parsed.truncated
+    assert "Счёт № 113 от 26.02.2026" in parsed.pages[0].text
+    assert len(parsed.pages[0].text) <= 2_000
+
+
 def _make_xlsx(*, sheets: tuple[tuple[str, list[list[str]]], ...] = ()) -> bytes:
     pytest.importorskip("openpyxl")
     from openpyxl import Workbook

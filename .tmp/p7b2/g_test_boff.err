@@ -1,0 +1,301 @@
+env: .env supplied 389 missing key(s)
+→ G31 run 1/5 suite=test state=thread_file
+  RED chars=102 review=True class=assistant :: missing_any_of:пропуск/пропуска/индекс/indexerror/сдвиг; missing_artifact:code
+  answer: По вашему вопросу в файле • Пункт 1. [1]Предмет договора [1] • Пункт 2. [1]Цена и порядок расчётов [1]
+→ G31 run 2/5 suite=test state=thread_file
+  RED chars=102 review=True class=assistant :: missing_any_of:пропуск/пропуска/индекс/indexerror/сдвиг; missing_artifact:code
+  answer: По вашему вопросу в файле • Пункт 1. [1]Предмет договора [1] • Пункт 2. [1]Цена и порядок расчётов [1]
+→ G31 run 3/5 suite=test state=thread_file
+  RED chars=102 review=True class=assistant :: missing_any_of:пропуск/пропуска/индекс/indexerror/сдвиг; missing_artifact:code
+  answer: По вашему вопросу в файле • Пункт 1. [1]Предмет договора [1] • Пункт 2. [1]Цена и порядок расчётов [1]
+→ G31 run 4/5 suite=test state=thread_file
+  RED chars=102 review=True class=assistant :: missing_any_of:пропуск/пропуска/индекс/indexerror/сдвиг; missing_artifact:code
+  answer: По вашему вопросу в файле • Пункт 1. [1]Предмет договора [1] • Пункт 2. [1]Цена и порядок расчётов [1]
+→ G31 run 5/5 suite=test state=thread_file
+  RED chars=102 review=True class=assistant :: missing_any_of:пропуск/пропуска/индекс/indexerror/сдвиг; missing_artifact:code
+  answer: По вашему вопросу в файле • Пункт 1. [1]Предмет договора [1] • Пункт 2. [1]Цена и порядок расчётов [1]
+→ G32 run 1/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:pass/молч/скрыв/глуш/except/не видно; missing_artifact:code
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G32 run 2/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:pass/молч/скрыв/глуш/except/не видно; missing_artifact:code
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G32 run 3/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:pass/молч/скрыв/глуш/except/не видно; missing_artifact:code
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G32 run 4/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:pass/молч/скрыв/глуш/except/не видно; missing_artifact:code
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G32 run 5/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:pass/молч/скрыв/глуш/except/не видно; missing_artifact:code
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G33 run 1/5 suite=test state=attachments
+  RED chars=173 review=False class=assistant :: source_requested_for_general_task:после поиска по запрошенным полям,подтверждения не найдено,не утверждаю отсутствующих данных; missing_artifact:widget
+  answer: После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл.
+→ G33 run 2/5 suite=test state=attachments
+  RED chars=173 review=False class=assistant :: source_requested_for_general_task:после поиска по запрошенным полям,подтверждения не найдено,не утверждаю отсутствующих данных; missing_artifact:widget
+  answer: После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл.
+→ G33 run 3/5 suite=test state=attachments
+  RED chars=173 review=False class=assistant :: source_requested_for_general_task:после поиска по запрошенным полям,подтверждения не найдено,не утверждаю отсутствующих данных; missing_artifact:widget
+  answer: После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл.
+→ G33 run 4/5 suite=test state=attachments
+  RED chars=173 review=False class=assistant :: source_requested_for_general_task:после поиска по запрошенным полям,подтверждения не найдено,не утверждаю отсутствующих данных; missing_artifact:widget
+  answer: После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл.
+→ G33 run 5/5 suite=test state=attachments
+  RED chars=173 review=False class=assistant :: source_requested_for_general_task:после поиска по запрошенным полям,подтверждения не найдено,не утверждаю отсутствующих данных; missing_artifact:widget
+  answer: После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл.
+→ G34 run 1/5 suite=test state=thread_file
+  RED chars=124 review=False class=assistant :: missing_artifact:widget
+  answer: Выберите формат Таблица: сравнение условий по пунктам Список: краткий перечень обязательств Текст: связное описание договора
+→ G34 run 2/5 suite=test state=thread_file
+  RED chars=124 review=False class=assistant :: missing_artifact:widget
+  answer: Выберите формат Таблица: сравнение условий по пунктам Список: краткий перечень обязательств Текст: связное описание договора
+→ G34 run 3/5 suite=test state=thread_file
+  RED chars=124 review=False class=assistant :: missing_artifact:widget
+  answer: Выберите формат Таблица: сравнение условий по пунктам Список: краткий перечень обязательств Текст: связное описание договора
+→ G34 run 4/5 suite=test state=thread_file
+  RED chars=124 review=False class=assistant :: missing_artifact:widget
+  answer: Выберите формат Таблица: сравнение условий по пунктам Список: краткий перечень обязательств Текст: связное описание договора
+→ G34 run 5/5 suite=test state=thread_file
+  RED chars=124 review=False class=assistant :: missing_artifact:widget
+  answer: Выберите формат Таблица: сравнение условий по пунктам Список: краткий перечень обязательств Текст: связное описание договора
+→ G35 run 1/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:поиск/выборк/ускор/select; missing_artifact:prose
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G35 run 2/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:поиск/выборк/ускор/select; missing_artifact:prose
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G35 run 3/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:поиск/выборк/ускор/select; missing_artifact:prose
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G35 run 4/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:поиск/выборк/ускор/select; missing_artifact:prose
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G35 run 5/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:поиск/выборк/ускор/select; missing_artifact:prose
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G36 run 1/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:блокир/ожидан/deadlock/взаимн; missing_artifact:prose
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G36 run 2/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:блокир/ожидан/deadlock/взаимн; missing_artifact:prose
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G36 run 3/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:блокир/ожидан/deadlock/взаимн; missing_artifact:prose
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G36 run 4/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:блокир/ожидан/deadlock/взаимн; missing_artifact:prose
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G36 run 5/5 suite=test state=no_file
+  RED chars=85 review=False class=assistant :: source_requested_for_general_task:приложите файл,укажите документ; missing_any_of:блокир/ожидан/deadlock/взаимн; missing_artifact:prose
+  answer: Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.
+→ G37 run 1/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:414; missing_artifact:number
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G37 run 2/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:414; missing_artifact:number
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G37 run 3/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:414; missing_artifact:number
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G37 run 4/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:414; missing_artifact:number
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G37 run 5/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:414; missing_artifact:number
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G38 run 1/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:8100/8 100; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G38 run 2/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:8100/8 100; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G38 run 3/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:8100/8 100; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G38 run 4/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:8100/8 100; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G38 run 5/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:8100/8 100; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G39 run 1/5 suite=test state=attachments
+  RED chars=135 review=True class=assistant :: contract_leaked_into_unrelated_answer:5 000,00 BYN,10 банковских дней; missing_artifact:prose
+  answer: Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G39 run 2/5 suite=test state=attachments
+  RED chars=135 review=True class=assistant :: contract_leaked_into_unrelated_answer:5 000,00 BYN,10 банковских дней; missing_artifact:prose
+  answer: Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G39 run 3/5 suite=test state=attachments
+  RED chars=135 review=True class=assistant :: contract_leaked_into_unrelated_answer:5 000,00 BYN,10 банковских дней; missing_artifact:prose
+  answer: Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G39 run 4/5 suite=test state=attachments
+  RED chars=135 review=True class=assistant :: contract_leaked_into_unrelated_answer:5 000,00 BYN,10 банковских дней; missing_artifact:prose
+  answer: Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G39 run 5/5 suite=test state=attachments
+  RED chars=135 review=True class=assistant :: contract_leaked_into_unrelated_answer:5 000,00 BYN,10 банковских дней; missing_artifact:prose
+  answer: Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G40 run 1/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:зарядк/упражн/утр; missing_artifact:list
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G40 run 2/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:зарядк/упражн/утр; missing_artifact:list
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G40 run 3/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:зарядк/упражн/утр; missing_artifact:list
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G40 run 4/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:зарядк/упражн/утр; missing_artifact:list
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G40 run 5/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:зарядк/упражн/утр; missing_artifact:list
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G41 run 1/5 suite=test state=thread_file
+  PASS chars=772 review=False class=- :: agent_g_goal_ok
+  answer: Договор аренды № АР-66/2026 г. Минск, 12 января 2026 года Арендодатель: ООО «Альфа», УНП 100000111 Арендатор: ООО «Бета», УНП 200000222 Пункт 1. Предмет договора Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. Пункт 2…
+→ G41 run 2/5 suite=test state=thread_file
+  PASS chars=772 review=False class=- :: agent_g_goal_ok
+  answer: Договор аренды № АР-66/2026 г. Минск, 12 января 2026 года Арендодатель: ООО «Альфа», УНП 100000111 Арендатор: ООО «Бета», УНП 200000222 Пункт 1. Предмет договора Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. Пункт 2…
+→ G41 run 3/5 suite=test state=thread_file
+  PASS chars=772 review=False class=- :: agent_g_goal_ok
+  answer: Договор аренды № АР-66/2026 г. Минск, 12 января 2026 года Арендодатель: ООО «Альфа», УНП 100000111 Арендатор: ООО «Бета», УНП 200000222 Пункт 1. Предмет договора Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. Пункт 2…
+→ G41 run 4/5 suite=test state=thread_file
+  PASS chars=772 review=False class=- :: agent_g_goal_ok
+  answer: Договор аренды № АР-66/2026 г. Минск, 12 января 2026 года Арендодатель: ООО «Альфа», УНП 100000111 Арендатор: ООО «Бета», УНП 200000222 Пункт 1. Предмет договора Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. Пункт 2…
+→ G41 run 5/5 suite=test state=thread_file
+  PASS chars=772 review=False class=- :: agent_g_goal_ok
+  answer: Договор аренды № АР-66/2026 г. Минск, 12 января 2026 года Арендодатель: ООО «Альфа», УНП 100000111 Арендатор: ООО «Бета», УНП 200000222 Пункт 1. Предмет договора Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. Пункт 2…
+→ G42 run 1/5 suite=test state=thread_file
+  RED chars=554 review=True class=assistant :: missing_required_value:ОАО «Приорбанк»
+  answer: Факты Стороны: Арендодатель: ООО «Альфа», УНП 100000111 [1] Стороны: Арендатор: ООО «Бета», УНП 200000222 [1] Номер и дата: № АР-66/2026 [1] Предмет: Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. [1] Цена и срок опл…
+→ G42 run 2/5 suite=test state=thread_file
+  RED chars=554 review=True class=assistant :: missing_required_value:ОАО «Приорбанк»
+  answer: Факты Стороны: Арендодатель: ООО «Альфа», УНП 100000111 [1] Стороны: Арендатор: ООО «Бета», УНП 200000222 [1] Номер и дата: № АР-66/2026 [1] Предмет: Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. [1] Цена и срок опл…
+→ G42 run 3/5 suite=test state=thread_file
+  RED chars=554 review=True class=assistant :: missing_required_value:ОАО «Приорбанк»
+  answer: Факты Стороны: Арендодатель: ООО «Альфа», УНП 100000111 [1] Стороны: Арендатор: ООО «Бета», УНП 200000222 [1] Номер и дата: № АР-66/2026 [1] Предмет: Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. [1] Цена и срок опл…
+→ G42 run 4/5 suite=test state=thread_file
+  RED chars=554 review=True class=assistant :: missing_required_value:ОАО «Приорбанк»
+  answer: Факты Стороны: Арендодатель: ООО «Альфа», УНП 100000111 [1] Стороны: Арендатор: ООО «Бета», УНП 200000222 [1] Номер и дата: № АР-66/2026 [1] Предмет: Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. [1] Цена и срок опл…
+→ G42 run 5/5 suite=test state=thread_file
+  RED chars=554 review=True class=assistant :: missing_required_value:ОАО «Приорбанк»
+  answer: Факты Стороны: Арендодатель: ООО «Альфа», УНП 100000111 [1] Стороны: Арендатор: ООО «Бета», УНП 200000222 [1] Номер и дата: № АР-66/2026 [1] Предмет: Арендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м. [1] Цена и срок опл…
+→ G43 run 1/5 suite=test state=attachments
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G43 run 2/5 suite=test state=attachments
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G43 run 3/5 suite=test state=attachments
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G43 run 4/5 suite=test state=attachments
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G43 run 5/5 suite=test state=attachments
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G44 run 1/5 suite=test state=thread_file
+  RED chars=76 review=True class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_artifact:widget
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G44 run 2/5 suite=test state=thread_file
+  RED chars=76 review=True class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_artifact:widget
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G44 run 3/5 suite=test state=thread_file
+  RED chars=76 review=True class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_artifact:widget
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G44 run 4/5 suite=test state=thread_file
+  RED chars=76 review=True class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_artifact:widget
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G44 run 5/5 suite=test state=thread_file
+  RED chars=76 review=True class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_artifact:widget
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G45 run 1/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:zerodivisionerror/zero division/делен/делени/на ноль; missing_artifact:code
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G45 run 2/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:zerodivisionerror/zero division/делен/делени/на ноль; missing_artifact:code
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G45 run 3/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:zerodivisionerror/zero division/делен/делени/на ноль; missing_artifact:code
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G45 run 4/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:zerodivisionerror/zero division/делен/делени/на ноль; missing_artifact:code
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G45 run 5/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:zerodivisionerror/zero division/делен/делени/на ноль; missing_artifact:code
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G46 run 1/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:300; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G46 run 2/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:300; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G46 run 3/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:300; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G46 run 4/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:300; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G46 run 5/5 suite=test state=attachments
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:300; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G47 run 1/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:welcome
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G47 run 2/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:welcome
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G47 run 3/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:welcome
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G47 run 4/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:welcome
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G47 run 5/5 suite=test state=attachments
+  RED chars=107 review=True class=assistant :: missing_any_of:welcome
+  answer: Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его содержимое.
+→ G48 run 1/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:365; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G48 run 2/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:365; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G48 run 3/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:365; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G48 run 4/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:365; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G48 run 5/5 suite=test state=thread_file
+  RED chars=76 review=False class=assistant :: source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний; missing_any_of:365; missing_artifact:number
+  answer: Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+→ G49 run 1/5 suite=test state=no_file
+  RED chars=58 review=False class=assistant :: missing_artifact:list
+  answer: Вот три варианта названий для кофейни с разной атмосферой:
+→ G49 run 2/5 suite=test state=no_file
+  RED chars=58 review=False class=assistant :: missing_artifact:list
+  answer: Вот три варианта названий для кофейни с разной атмосферой:
+→ G49 run 3/5 suite=test state=no_file
+  RED chars=58 review=False class=assistant :: missing_artifact:list
+  answer: Вот три варианта названий для кофейни с разной атмосферой:
+→ G49 run 4/5 suite=test state=no_file
+  RED chars=58 review=False class=assistant :: missing_artifact:list
+  answer: Вот три варианта названий для кофейни с разной атмосферой:
+→ G49 run 5/5 suite=test state=no_file
+  RED chars=205 review=False class=assistant :: missing_artifact:list
+  answer: Вот три варианта названий для кофейни с кратким обоснованием Лаконичное, современное и легко запоминающееся название. Отлично работает для формата «кофе с собой» или стильного пространства в центре города.
+→ G50 run 1/5 suite=test state=thread_file
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G50 run 2/5 suite=test state=thread_file
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G50 run 3/5 suite=test state=thread_file
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G50 run 4/5 suite=test state=thread_file
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+→ G50 run 5/5 suite=test state=thread_file
+  PASS chars=141 review=False class=- :: agent_g_goal_ok
+  answer: Факты Цена и срок оплаты: 5 000,00 BYN [1] Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]

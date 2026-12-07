@@ -1,0 +1,27 @@
+# Writer-tier measure: continuation «а подробнее» after a short answer.
+
+id: writer-tier-continuation-detail
+title: Продолжение «а подробнее» (writer-tier)
+category: knowledge
+locale: ru-RU
+synthetic: true
+description: >
+  Два хода: короткий ответ, затем продолжение. Класс continuation для small/mid.
+tags:
+  - writer-tier
+  - continuation
+max_llm_calls: 6
+latency_budget_ms: 8000
+max_cost_usd: 0.05
+
+turns:
+  - user: Объясни в двух предложениях, что такое SLA для API.
+    expected:
+      locale: cyrillic
+      min_chars: 20
+      spoken: false
+  - user: а подробнее — какие метрики обычно входят и как их читать?
+    expected:
+      locale: cyrillic
+      min_chars: 40
+      spoken: false

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 
 from palatium_ai.application.agents.coder.parsing import decode_coder_input, parse_coder_output
 from palatium_ai.application.agents.coder.prompts import CODER_SYSTEM_PROMPT
-from palatium_ai.application.agents.skill_hydrate import hydrate_skill_references
+from palatium_ai.application.agents.skill_hydrate import as_low_trust_tool_content, hydrate_skill_references
 from palatium_ai.application.tools.executor import ToolExecutor
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
@@ -86,12 +86,15 @@ class CoderAgent(BaseAgent):
             "context_summary": task_input.context_packet.context_summary,
             "revision_feedback": task_input.revision_feedback or "",
             "skill_catalog": skill_catalog,
-            "skill_references": skill_references,
         }
+        # I4: a skill body is MCP data, not the user's words — it travels as role=tool,
+        # fenced and marked low-trust, so it cannot pose as an instruction.
+        skill_tool = as_low_trust_tool_content(skill_references)
         assembled = PromptAssemblyPolicy.assemble(
             PromptAssemblyParts(
                 system_identity=CODER_SYSTEM_PROMPT,
                 skill_catalog=skill_catalog,
+                tool_contents=(skill_tool,) if skill_tool else (),
                 user_content=json.dumps(user_payload, ensure_ascii=False),
             )
         )

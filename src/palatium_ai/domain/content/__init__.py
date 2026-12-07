@@ -39,10 +39,12 @@ from .content_document import (
     parse_content_document,
     validate_content_block,
 )
+from .export_request import EXPORT_MEDIA_TYPES, ExportCarrier, download_stem, requested_carriers
 from .markdown_blocks import count_ordered_markers, prose_to_blocks
 from .revision import DocumentRevision, block_content_hash, document_content_hash, document_revision
 
 __all__ = [
+    "EXPORT_MEDIA_TYPES",
     "ICON_NAMES",
     "ICON_NAME_SET",
     "LIST_LEVEL_MAX",
@@ -63,6 +65,7 @@ __all__ = [
     "DocumentKind",
     "DocumentMeta",
     "DocumentRevision",
+    "ExportCarrier",
     "FormalityLevel",
     "FormulaBlock",
     "HeadingBlock",
@@ -81,9 +84,11 @@ __all__ = [
     "count_ordered_markers",
     "document_content_hash",
     "document_revision",
+    "download_stem",
     "normalize_document_list_nesting",
     "normalize_list_item_nesting",
     "parse_content_document",
     "prose_to_blocks",
+    "requested_carriers",
     "validate_content_block",
 ]

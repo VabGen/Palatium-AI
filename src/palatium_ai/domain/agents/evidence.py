@@ -39,6 +39,21 @@ FINDING_KINDS: Final[frozenset[str]] = frozenset({"fact", "risk", "violation", "
 #: Statuses whose whole purpose is to say "I could not" — they owe *reasons* instead.
 _REFUSALS: frozenset[str] = frozenset({"no_evidence", "needs_clarification"})
 
+#: What a measured gap actually covers. The distinction is a property of the *measurement*,
+#: not of the wording: «Чего не хватило» is about answer coverage, «в документе не указано»
+#: may only be said after the whole body was read, and a truncated read can only report
+#: «в просмотренной части не нашёл» (H8 honesty about absence).
+#:   * ``coverage`` — the answer is incomplete (some claims/fields still unverified);
+#:   * ``document`` — the body was read in full and the sought field is absent from it;
+#:   * ``partial_read`` — the body was truncated / not every chunk was inspected.
+MissingScope = Literal["coverage", "document", "partial_read"]
+
+#: One ceiling for a verbatim quote, shared by the wire schema, the prompt and the
+#: value-grounding mint. A second number in a prompt is a second contract: the prompt used
+#: to say 300 while the schema accepted 2000, so a table row of requisites was dropped as
+#: "too long" and the turn refused on evidence that existed (P4 / N3).
+QUOTE_MAX_CHARS: Final[int] = 2000
+
 
 class CoverageWeights(BaseModel):
     """Weights of the confidence terms — supplied by ``policy.yaml`` (SPEC-004), not by code.
@@ -72,7 +87,7 @@ class Evidence(BaseModel):
     #: 8, not 20: "запрещено" (9 chars) and "не допускается" (14) are legitimate short norms,
     #: and length was never what protected against accidental matches of stop words — the
     #: verifier's uniqueness check in ``safe_text`` is.
-    quote: str = Field(min_length=8, max_length=2000)
+    quote: str = Field(min_length=8, max_length=QUOTE_MAX_CHARS)
 
 
 class Finding(BaseModel):
@@ -198,6 +213,15 @@ class WorkerResult(BaseModel):
     status: WorkerStatus
     findings: tuple[Finding, ...] = ()
     missing: tuple[str, ...] = ()
+    #: What ``missing`` covers (see ``MissingScope``). Defaults to answer coverage: a caller
+    #: that does not know the read completeness must not claim document-wide absence.
+    missing_scope: MissingScope = "coverage"
+    #: Did the reader inspect every planned slice of the body? ``None`` = not stated.
+    #: Separate from ``missing_scope`` because a *successful* answer has no ``missing`` to
+    #: scope, yet ``coverage_read_line`` still needs the fact: «прочитано N из M страниц»
+    #: may only be painted for a partial read, and a full read has no limit to report
+    #: (P7 owner decision 2026-12-06). ``None`` fails closed to the partial wording.
+    read_complete: bool | None = None
     coverage: Coverage
 
     @model_validator(mode="after")
@@ -212,6 +236,7 @@ class WorkerResult(BaseModel):
 
 __all__ = [
     "FINDING_KINDS",
+    "QUOTE_MAX_CHARS",
     "TEMPLATE_CONFIDENCE",
     "Coverage",
     "CoverageUnit",
@@ -219,6 +244,7 @@ __all__ = [
     "Evidence",
     "Finding",
     "FindingKind",
+    "MissingScope",
     "WorkerResult",
     "WorkerStatus",
     "answer_confidence",

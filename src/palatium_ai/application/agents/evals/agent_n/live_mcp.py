@@ -102,9 +102,7 @@ class AgentNStubMcpRegistry:
         self.calls.clear()
 
     def search_was_empty(self) -> bool:
-        return self.search_mode == "empty" and any(
-            record.tool_name == "search_documents" for record in self.calls
-        )
+        return self.search_mode == "empty" and any(record.tool_name == "search_documents" for record in self.calls)
 
     def _descriptors(self, server_name: str) -> dict[str, MCPToolDescriptor]:
         if server_name == "edms":

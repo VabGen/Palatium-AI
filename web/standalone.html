@@ -238,8 +238,9 @@
     <!--
       Мок-хост СЭД. Загружается ОБЫЧНЫМ скриптом (не module), то есть выполняется
       до апгрейда кастомного элемента — так проверяется гонка из плана §2.2.
-      Токен при этом берётся у бэкенда (`/api/auth/dev-token`): стенд проверяет
-      реальный путь «host выдал токен», а не подсовывает фиктивный JWT.
+      Auth (ADR 0031): при наличии `localStorage.token` (ключ Канцлера) host
+      отдаёт `sedToken` → виджет делает edms-exchange. Иначе lab-fallback:
+      `POST /api/auth/dev-token` → Palatium `token`. Виджет storage не читает.
     -->
     <script>
       (function () {
@@ -309,8 +310,17 @@
           type: 'INCOMING',
           title: 'Входящее №42',
         };
+        /** Lab Palatium JWT from /api/auth/dev-token (only when LS token absent). */
         var hostToken = null;
+        /**
+         * null = read Канцлер access from localStorage.token;
+         * string = override (manual refresh / poison for QA).
+         */
+        var hostSedOverride = null;
+        var useSedFromStorage = false;
         var hostEnabled = false;
+        var _lastSedRefreshAt = 0;
+        var _lastSedRefreshToken = '';
         var modeLabel = document.getElementById('mode');
         var hostLog = document.getElementById('host-log');
 
@@ -336,10 +346,64 @@
          */
         var hostThreadId = window.sessionStorage.getItem('palatium-thread-id');
 
+        /** Канцлер SoT: fetchAuth.getToken → localStorage key `token`. */
+        function getStorageToken() {
+          try {
+            var raw = window.localStorage.getItem('token');
+            return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+          } catch (_err) {
+            return null;
+          }
+        }
+
+        function getStorageRefreshToken() {
+          try {
+            var raw = window.localStorage.getItem('refreshToken');
+            return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+          } catch (_err) {
+            return null;
+          }
+        }
+
+        function resolveSedToken() {
+          if (hostSedOverride !== null) {
+            return hostSedOverride.trim() ? hostSedOverride.trim() : null;
+          }
+          return getStorageToken();
+        }
+
+        function setHostModeLabel(kind) {
+          modeLabel.style.color = '';
+          if (kind === 'sed') {
+            modeLabel.textContent = 'режим: host (localStorage.token → sedToken)';
+          } else if (kind === 'sed-preload') {
+            modeLabel.textContent = 'режим: host (LS→sedToken, до загрузки)';
+          } else if (kind === 'lab-preload') {
+            modeLabel.textContent = 'режим: host (контекст до загрузки)';
+          } else if (kind === 'lab') {
+            modeLabel.textContent = 'режим: host (СЭД-контекст, dev-token)';
+          } else {
+            modeLabel.textContent = 'режим: host (СЭД-контекст)';
+          }
+        }
+
         function buildContext() {
+          var sed = resolveSedToken();
+          // Without Канцлер sedToken do not paint lab stub FIO («Петров…») —
+          // chrome shows «Профиль» until exchange fills real identity.
+          var user = sed
+            ? MOCK_USER
+            : {
+                id: MOCK_USER.id,
+                orgId: MOCK_USER.orgId,
+                departmentId: MOCK_USER.departmentId,
+                departmentName: MOCK_USER.departmentName,
+                localization: MOCK_USER.localization,
+                active: MOCK_USER.active,
+                fired: MOCK_USER.fired,
+              };
           var context = {
-            token: hostToken,
-            user: MOCK_USER,
+            user: user,
             permissions: MOCK_PERMISSIONS,
             document: documentRef,
             scope: {
@@ -349,6 +413,13 @@
               ),
             },
           };
+          // ADR 0031: Канцлер access as sedToken (no Palatium token yet).
+          // Lab: Palatium JWT in token when LS empty.
+          if (sed) {
+            context.sedToken = sed;
+          } else if (hostToken) {
+            context.token = hostToken;
+          }
           // Поля нет, пока тред неизвестен: `threadId: null` виджет отбросил бы,
           // но контекст с мусорным полем хуже честного отсутствия поля.
           if (hostThreadId) context.threadId = hostThreadId;
@@ -370,27 +441,79 @@
           return (await res.json()).access_token;
         }
 
+        /** Prefer LS Канцлер token; else mint lab Palatium JWT. */
+        async function armHostAuth() {
+          var sed = resolveSedToken();
+          if (sed) {
+            useSedFromStorage = true;
+            return 'sed';
+          }
+          useSedFromStorage = false;
+          if (!hostToken) hostToken = await mintToken();
+          return 'lab';
+        }
+
+        function emitSedRefreshed(next) {
+          var now = Date.now();
+          if (next === _lastSedRefreshToken && now - _lastSedRefreshAt < 3000) {
+            return false;
+          }
+          _lastSedRefreshToken = next;
+          _lastSedRefreshAt = now;
+          window.dispatchEvent(
+            new CustomEvent('sed:auth-token-refreshed', { detail: { sedToken: next } })
+          );
+          return true;
+        }
+
+        /**
+         * Lab stand has no Канцлер refresh API. Re-read localStorage.token
+         * (and refreshToken presence for logging). Real SED host calls
+         * refreshAuthorizationFunc — see docs/embedded-assistant.md §9.3.
+         */
+        function refreshSedFromStorage() {
+          hostSedOverride = null;
+          var next = getStorageToken();
+          var hasRefresh = Boolean(getStorageRefreshToken());
+          if (!next) {
+            throw new Error(
+              'localStorage.token empty' + (hasRefresh ? ' (refreshToken present)' : '')
+            );
+          }
+          return next;
+        }
+
         window.addEventListener('sed:assistant-context-requested', async function () {
           if (!hostEnabled) return;
           try {
-            if (!hostToken) hostToken = await mintToken();
+            var kind = await armHostAuth();
             window.dispatchEvent(
               new CustomEvent('sed:context-changed', { detail: buildContext() })
             );
-            modeLabel.style.color = '';
-            modeLabel.textContent = 'режим: host (СЭД-контекст)';
+            setHostModeLabel(kind);
           } catch (err) {
             // API down → don't keep a half-armed host; widget falls back to standalone.
             hostEnabled = false;
             hostToken = null;
+            useSedFromStorage = false;
             modeLabel.style.color = '#f07178';
             modeLabel.textContent = 'ошибка мок-хоста: ' + err.message + ' (standalone)';
           }
         });
 
         window.addEventListener('sed:auth-token-requested', async function () {
-          logHost('sed:auth-token-requested');
+          // E2E embed path (ADR 0031) may own refresh via sedToken + exchange.
+          if (window.__palatiumSuppressMockHostRefresh) return;
+          logHost('sed:auth-token-requested', { useSedFromStorage: useSedFromStorage });
           try {
+            if (useSedFromStorage || resolveSedToken()) {
+              var next = refreshSedFromStorage();
+              useSedFromStorage = true;
+              if (emitSedRefreshed(next)) {
+                logHost('sed:auth-token-refreshed', { sedTokenLen: next.length });
+              }
+              return;
+            }
             hostToken = await mintToken();
             window.dispatchEvent(
               new CustomEvent('sed:auth-token-refreshed', { detail: { token: hostToken } })
@@ -398,6 +521,12 @@
             logHost('sed:auth-token-refreshed', { tokenLen: hostToken.length });
           } catch (err) {
             modeLabel.textContent = 'ошибка refresh: ' + err.message;
+            if (useSedFromStorage) {
+              window.dispatchEvent(
+                new CustomEvent('sed:auth-token-refresh-failed', { detail: {} })
+              );
+              logHost('sed:auth-token-refresh-failed', { message: err.message });
+            }
           }
         });
 
@@ -409,15 +538,16 @@
         document.getElementById('btn-context').addEventListener('click', async function () {
           hostEnabled = true;
           try {
-            if (!hostToken) hostToken = await mintToken();
+            var kind = await armHostAuth();
             window.dispatchEvent(
               new CustomEvent('sed:context-changed', { detail: buildContext() })
             );
-            modeLabel.textContent = 'режим: host (СЭД-контекст)';
+            setHostModeLabel(kind);
             logHost('sed:context-changed', {
               userId: MOCK_USER.id,
               documentId: documentRef.id,
               hasThread: Boolean(hostThreadId),
+              auth: kind,
             });
           } catch (err) {
             modeLabel.textContent = 'ошибка мок-хоста: ' + err.message;
@@ -438,6 +568,14 @@
         document.getElementById('btn-refresh').addEventListener('click', async function () {
           if (!hostEnabled) return;
           try {
+            if (useSedFromStorage || resolveSedToken()) {
+              var next = refreshSedFromStorage();
+              useSedFromStorage = true;
+              emitSedRefreshed(next);
+              modeLabel.textContent = 'режим: host (sedToken из LS обновлён вручную)';
+              logHost('sed:auth-token-refreshed (manual sed)', { sedTokenLen: next.length });
+              return;
+            }
             hostToken = await mintToken();
             window.dispatchEvent(
               new CustomEvent('sed:auth-token-refreshed', { detail: { token: hostToken } })
@@ -451,6 +589,15 @@
 
         document.getElementById('btn-expire').addEventListener('click', function () {
           if (!hostEnabled) return;
+          if (useSedFromStorage || resolveSedToken()) {
+            hostSedOverride = 'expired.token.value';
+            useSedFromStorage = true;
+            window.dispatchEvent(
+              new CustomEvent('sed:context-changed', { detail: buildContext() })
+            );
+            logHost('sedToken poisoned → next API call should emit sed:auth-token-requested');
+            return;
+          }
           hostToken = 'expired.token.value';
           window.dispatchEvent(new CustomEvent('sed:context-changed', { detail: buildContext() }));
           logHost('token poisoned → next API call should emit sed:auth-token-requested');
@@ -489,21 +636,30 @@
           themeButton.textContent = light ? 'Тема: светлая' : 'Тема: тёмная';
         });
 
-        // Контекст, выставленный ДО загрузки виджета (проверка ветки window.__palatiumSedContext).
-        // Хост, который уже знает тред (перезагрузка страницы), обязан вернуть его сразу:
-        // иначе виджет успевает создать новый тред, и диалог «теряется» (E2E-04).
+        // Контекст ДО загрузки виджета: LS sedToken, ?preload=, или сохранённый тред.
         var hasPreload = params.has('preload');
-        if (hasPreload || hostThreadId) {
+        var storageTokenAtBoot = getStorageToken();
+        if (storageTokenAtBoot || hasPreload || hostThreadId) {
           hostEnabled = true;
-          mintToken()
-            .then(function (token) {
-              hostToken = token;
-              window.__palatiumSedContext = buildContext();
-              modeLabel.textContent = 'режим: host (контекст до загрузки)';
-            })
-            .catch(function (err) {
-              modeLabel.textContent = 'ошибка preload: ' + err.message;
+          if (storageTokenAtBoot) {
+            useSedFromStorage = true;
+            window.__palatiumSedContext = buildContext();
+            setHostModeLabel('sed-preload');
+            logHost('preload sedToken from localStorage.token', {
+              sedTokenLen: storageTokenAtBoot.length,
             });
+          } else {
+            mintToken()
+              .then(function (token) {
+                hostToken = token;
+                useSedFromStorage = false;
+                window.__palatiumSedContext = buildContext();
+                setHostModeLabel('lab-preload');
+              })
+              .catch(function (err) {
+                modeLabel.textContent = 'ошибка preload: ' + err.message;
+              });
+          }
         }
       })();
     </script>

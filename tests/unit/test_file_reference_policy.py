@@ -225,6 +225,35 @@ def test_doc_role_glued_to_stem_resolves_named_file() -> None:
     assert FileReferencePolicy.is_named_reference(resolution)
 
 
+@pytest.mark.parametrize(
+    "ask",
+    (
+        "show me the contract with Romashka and its payment terms",
+        "What does our agreement with the supplier say?",
+        "open this invoice",
+        "the acts are in the archive?",
+    ),
+)
+def test_a_determined_document_type_names_one_document(ask: str) -> None:
+    """S60: a determiner + type noun is a concrete document, not a document class."""
+    assert FileReferencePolicy.ask_names_specific_document_type(ask) is True
+
+
+@pytest.mark.parametrize(
+    "ask",
+    (
+        "tell me about lease contracts in general",
+        "how do agreements work in business",
+        "explain what an invoice is",
+        "Расскажи о договорах аренды вообще",
+        "прочитай файл",
+    ),
+)
+def test_a_bare_document_type_is_not_a_named_document(ask: str) -> None:
+    """Class-level knowledge (and the generic role word) is not a document reference."""
+    assert FileReferencePolicy.ask_names_specific_document_type(ask) is False
+
+
 def test_digit_filename_introduced_by_name_pointer_resolves() -> None:
     """Live UX: «смотри в БД с названием 3» → 3.pdf among 1/2/3, not memory/clarify.
 

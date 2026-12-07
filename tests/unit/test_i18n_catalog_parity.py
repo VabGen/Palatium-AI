@@ -100,9 +100,17 @@ def test_und_is_resolved_by_the_prose_script() -> None:
 
 
 def test_no_english_inside_a_han_answer() -> None:
-    """A Han answer with an English coverage line is the defect ``test_coverage_lines`` pins."""
-    assert catalog_template("zh-CN", "coverage_read_pages") == ""
-    assert catalog_template("ja-JP", "coverage_read_pages") == ""
+    """A Han answer must carry Han copy or no copy — never a borrowed English line.
+
+    P7 (owner 2026-12-06) ships the page ratio in every locale, so the assertion is
+    "no Latin script", not "no key": a translated row is the point of the symmetry rule.
+    """
+    for locale in ("zh-CN", "ja-JP"):
+        template = catalog_template(locale, "coverage_read_pages")
+        assert template != catalog_template("en", "coverage_read_pages")
+        if template:
+            prose = template.format(read="", total="")
+            assert not any("a" <= char.lower() <= "z" for char in prose), f"{locale}: {template!r}"
 
 
 def test_a_ukrainian_turn_keeps_reading_russian_until_its_key_is_translated() -> None:
@@ -210,6 +218,9 @@ def test_only_trust_keys_skip_the_script_family_fallback() -> None:
     """
     assert catalog_template("de-DE", "attachment_text_unavailable") == catalog_template("en", "attachment_text_unavailable")
     assert catalog_template("de-DE", "grounded_missing_line") == ""
-    assert catalog_template("de-DE", "coverage_read_pages") == ""
+    # P7: the coverage row now has reviewed copy in every locale, so it resolves from
+    # *its own* catalog — never from English through the family fallback.
+    assert catalog_template("de-DE", "coverage_read_pages") == "Gelesen: {read} von {total} Seiten."
+    assert catalog_template("de-DE", "coverage_read_pages") != catalog_template("en", "coverage_read_pages")
     assert catalog_template("uk-UA", "mcp_tool_error") == catalog_template("ru", "mcp_tool_error")
-    assert catalog_template("uk-UA", "coverage_read_pages") == ""
+    assert catalog_template("uk-UA", "coverage_read_pages") == "Прочитано: {read} з {total} сторінок."

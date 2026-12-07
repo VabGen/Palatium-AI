@@ -9,10 +9,11 @@
 export const SHELL_NARROW_MAX_PX = 1280;
 
 /**
- * SED side-panel densification (~400px). Typography + padding tighten;
- * composer textarea stays ≥16px (iOS zoom).
+ * Compact densification — SED rail (~400) and squeezed host/preview panes.
+ * Typography + padding tighten; composer textarea stays ≥16px (iOS zoom).
+ * 720 covers mid-narrow resizes where 480 left chrome still oversized.
  */
-export const SHELL_COMPACT_MAX_PX = 480;
+export const SHELL_COMPACT_MAX_PX = 720;
 
 export type ShellDensity = {
   narrow: boolean;

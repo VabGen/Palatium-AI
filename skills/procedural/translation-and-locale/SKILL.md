@@ -1,6 +1,7 @@
 ---
 name: translation-and-locale
-version: 1.0.0
+version: 1.0.1
+category: localization
 description: >-
   Translate and localise. Триггеры: переведи, перевод, локализация, язык,
   английский, русский, транслитерация, термины, стиль текста, адаптируй.

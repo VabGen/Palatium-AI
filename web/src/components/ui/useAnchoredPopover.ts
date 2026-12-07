@@ -241,7 +241,15 @@ export function useAnchoredPanel({
       frameRef.current = requestAnimationFrame(place);
     };
     window.addEventListener('resize', schedule);
-    window.addEventListener('scroll', schedule, true);
+    /*
+     * `scroll` is not composed: an event fired by a scroller inside the widget's shadow
+     * root never reaches a `window` listener in the outer document, so the panel stayed
+     * at its first coordinates while the card scrolled away («меню уезжает»). Listening
+     * on every ancestor — and across shadow boundaries via the host — catches the real
+     * scroller whatever tree it lives in.
+     */
+    const targets = collectScrollTargets((anchorRef?.current ?? rootRef.current) as Element | null);
+    for (const target of targets) target.addEventListener('scroll', schedule, { passive: true });
     // Nested panel swaps (e.g. toolkit → web-search) change height without a
     // window event; without this the fixed `top` stays put and the taller
     // card grows down into the composer («верстка уехала»).
@@ -254,10 +262,26 @@ export function useAnchoredPanel({
     return () => {
       cancelAnimationFrame(frameRef.current);
       window.removeEventListener('resize', schedule);
-      window.removeEventListener('scroll', schedule, true);
+      for (const target of targets) target.removeEventListener('scroll', schedule);
       ro?.disconnect();
     };
-  }, [open, place]);
+  }, [open, place, anchorRef, rootRef]);
 
   return panelRef;
+}
+
+/** The anchor itself, every ancestor, and `window` — across shadow-root boundaries. */
+function collectScrollTargets(node: Element | null): EventTarget[] {
+  const targets: EventTarget[] = [window];
+  let current: Node | null = node;
+  while (current) {
+    if (current instanceof Element) targets.push(current);
+    if (current.parentNode) {
+      current = current.parentNode;
+      continue;
+    }
+    const root = typeof current.getRootNode === 'function' ? current.getRootNode() : null;
+    current = root instanceof ShadowRoot ? root.host : null;
+  }
+  return targets;
 }

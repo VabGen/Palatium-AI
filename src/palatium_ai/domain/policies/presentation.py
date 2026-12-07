@@ -34,8 +34,12 @@ from palatium_ai.domain.policies.types import (
 )
 
 #: Task kinds whose answer is written by the worker when no composition is requested.
+#: ``general_request`` (P7 step 3) belongs here by construction: code review, a
+#: calculation and an explanation are *authored* by the worker that reasoned them out —
+#: the Formatter can only paint prior data, so handing the general turn to it would mean
+#: a second writer over content nobody measured.
 WORKER_OWNED_TASK_KINDS: frozenset[str] = frozenset(
-    {"knowledge_request", "tool_execution", "multi_step_workflow"},
+    {"knowledge_request", "general_request", "tool_execution", "multi_step_workflow"},
 )
 
 #: Shapes a worker-owned turn can still render from its own measured findings (A-серия,

@@ -24,7 +24,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.agents.evidence import WorkerResult
+from palatium_ai.domain.agents.evidence import MissingScope, WorkerResult
 from palatium_ai.domain.content.content_document import (
     CalloutBlock,
     ContentDocument,
@@ -63,6 +63,9 @@ class GroundedAnswerDecision(BaseModel):
     reason: str = Field(min_length=1, max_length=64)
     #: Reasons the turn could not assert more (already measured, never invented).
     missing: tuple[str, ...] = ()
+    #: What ``missing`` covers — carried from the measurement so the renderer can say
+    #: «in the document» only after a full read (``MissingScope``, H8).
+    missing_scope: MissingScope = "coverage"
 
 
 class GroundedShapeVerdict(BaseModel):
@@ -98,6 +101,9 @@ class GroundedAnswerPolicy:
         if worker_result is None:
             reason = "grounding_required_unmeasured" if grounding == "required" else "worker_not_measured"
             return cls._decision(renderable=False, outcome="no_source", reason=reason, missing=reasons)
+        # A measured gap keeps the read-completeness the measurement claimed: the renderer
+        # may only say «в документе не указано» when the scope says the body was read whole.
+        scope = worker_result.missing_scope
 
         if worker_result.status == "failure":
             return cls._decision(
@@ -105,6 +111,7 @@ class GroundedAnswerPolicy:
                 outcome="no_source",
                 reason="worker_failed",
                 missing=worker_result.missing or reasons,
+                missing_scope=scope,
             )
 
         if worker_result.status in _REFUSAL_STATUSES:
@@ -117,6 +124,7 @@ class GroundedAnswerPolicy:
                 outcome="refusal",
                 reason=worker_result.status,
                 missing=refusal_reasons,
+                missing_scope=scope,
             )
 
         if not cls._has_evidence(worker_result):
@@ -128,6 +136,7 @@ class GroundedAnswerPolicy:
                     outcome="refusal",
                     reason="grounding_required_no_findings",
                     missing=worker_result.missing or reasons,
+                    missing_scope=scope,
                 )
             reason = "grounding_required_no_findings" if grounding == "required" else "no_findings"
             return cls._decision(
@@ -135,6 +144,7 @@ class GroundedAnswerPolicy:
                 outcome="no_source",
                 reason=reason,
                 missing=worker_result.missing or reasons,
+                missing_scope=scope,
             )
 
         requirements_unmet = (
@@ -147,6 +157,7 @@ class GroundedAnswerPolicy:
                 outcome="partial",
                 reason="worker_partial",
                 missing=worker_result.missing or reasons,
+                missing_scope=scope,
             )
         if requirements_unmet:
             return cls._decision(
@@ -154,6 +165,7 @@ class GroundedAnswerPolicy:
                 outcome="partial",
                 reason="requirements_unmet",
                 missing=worker_result.missing or reasons,
+                missing_scope=scope,
             )
         return cls._decision(renderable=True, outcome="grounded", reason="findings_present")
 
@@ -372,12 +384,14 @@ class GroundedAnswerPolicy:
         outcome: GroundedOutcome,
         reason: str,
         missing: tuple[str, ...] = (),
+        missing_scope: MissingScope = "coverage",
     ) -> GroundedAnswerDecision:
         return GroundedAnswerDecision(
             renderable=renderable,
             outcome=outcome,
             reason=reason,
             missing=missing,
+            missing_scope=missing_scope,
         )
 
     @staticmethod

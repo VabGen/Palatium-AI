@@ -23,6 +23,7 @@ import {
   stepUpChallenge,
   stubSessionSocket,
   toolCard,
+  widgetDocument,
 } from './fixtures';
 
 /** SSE-тело кадрами: нужен ровно тот порядок, в котором их шлёт сервер. */
@@ -145,7 +146,8 @@ test.describe('axe (WCAG A/AA)', () => {
     await server.install(page);
     await openWidget(page);
 
-    await page.getByRole('button', { name: 'Тема: светлая' }).click();
+    // `ensureDefaultTheme` выставляет light на хосте; стендовая кнопка его СНИМАЕТ,
+    // поэтому кадр проверяет именно дефолт, а не нажатие.
     await expect(page.locator('palatium-assistant')).toHaveAttribute('data-theme', 'light');
     await scan(page);
   });
@@ -156,14 +158,16 @@ test.describe('axe (WCAG A/AA)', () => {
     await server.install(page);
     await openWidget(page);
 
-    for (const zone of ['ZONE_NAV', 'ZONE_TOP', 'ZONE_HERO', 'ZONE_BODY', 'ZONE_FOOTER'] as const) {
+    for (const zone of ['ZONE_NAV', 'ZONE_TOP', 'ZONE_HERO', 'ZONE_BODY'] as const) {
       await expect(page.locator(`[data-zone="${zone}"]`)).toHaveCount(1);
     }
+    // Footer is marked twice by design: the dock and the composer capsule inside it.
+    expect(await page.locator('[data-zone="ZONE_FOOTER"]').count()).toBeGreaterThan(0);
     await expect(page.locator('.composer-hero .empty-wordmark')).toBeVisible();
     await scan(page);
   });
 
-  test('карточка HITL и панель памяти доступны с клавиатуры', async ({ page }) => {
+  test('карточка HITL доступна с клавиатуры', async ({ page }) => {
     const server = defaultApi();
     server.reply('intents.process.stream', {
       json: {
@@ -181,10 +185,9 @@ test.describe('axe (WCAG A/AA)', () => {
 
     await page.locator('.composer-textarea').fill('Отправь письмо');
     await page.getByRole('button', { name: 'Отправить сообщение' }).click();
-    await page.getByRole('button', { name: 'Память' }).click();
     await expect(page.locator('.hitl-card')).toBeVisible();
 
-    // Панель памяти и карточка живут в одном дереве — нарушений быть не должно.
+    // Карточка живёт в том же дереве, что композер и лента — axe сканирует всё.
     await scan(page);
 
     // Карточка активируется клавиатурой: фокус на вариант + Enter.
@@ -210,11 +213,10 @@ test.describe('клавиатура и фокус внутри Shadow DOM', () =
     await server.install(page);
     await openWidget(page);
 
-    // `palatium:ready` — это апгрейд элемента, а не конец загрузки: пустое
-    // состояние с подсказками появляется только после гидратации истории
-    // (`sessions/turns`). Без ожидания обход стартует раньше вставки этих
-    // кнопок и проскакивает их — тест падал на порядке, а не на доступности.
-    await expect(page.locator('.suggestion')).toHaveCount(3);
+    // `palatium:ready` — это апгрейд элемента, а не конец загрузки: сценарии
+    // появляются только после гидратации истории (`sessions/turns`). Без
+    // ожидания обход стартует раньше вставки этих кнопок и проскакивает их.
+    await expect(page.locator('.product-chip')).toHaveCount(4);
 
     // Стартовая точка задаётся явно. Браузер запоминает «место, где остановился
     // Tab» на момент загрузки, а виджет к тому времени ещё дорисовывается, —
@@ -222,17 +224,22 @@ test.describe('клавиатура и фокус внутри Shadow DOM', () =
     // контроле страницы-хоста заодно проверяет главное: последовательность не
     // обрывается на границе Shadow DOM, а продолжается внутри виджета.
     await page.locator('#btn-expand').focus();
-    const visited = await tabInto(page, 6);
+    const visited = await tabInto(page, 11);
 
-    // Composer v2: шапка → pill-starters → один `+` (attach/project/memory в меню).
-    // `.send-btn` нет: пустой ввод → disabled. Скрепка снаружи убрана.
+    // Kimi ChatShell: шапка → композер (поле, `+`, модель, голос, отправка) →
+    // проекты/плагины → быстрые сценарии. Свёрнутый рейл в обход не попадает.
     expect(visited.map(item => `${item.tag}.${item.className.split(' ')[0]}`)).toEqual([
-      'button.toolbar-btn',
-      'button.toolbar-btn',
-      'button.suggestion',
-      'button.suggestion',
-      'button.suggestion',
-      'button.tools-btn',
+      'button.kimi-btn',
+      'textarea.composer-textarea',
+      'button.icon-btn',
+      'button.model-lane__trigger',
+      'button.icon-btn',
+      'button.composer-bar__btn',
+      'button.composer-bar__btn',
+      'button.product-chip',
+      'button.product-chip',
+      'button.product-chip',
+      'button.product-chip',
     ]);
 
     // Индикатор фокуса обязателен для каждого шага, а не только «в среднем»:
@@ -255,19 +262,51 @@ test.describe('клавиатура и фокус внутри Shadow DOM', () =
     await page.locator('.composer-textarea').fill('Составь письмо');
     await expect(page.getByRole('button', { name: 'Отправить сообщение' })).toBeEnabled();
 
-    // Между textarea и send нет ничего фокусируемого — один Tab.
-    const next: FocusSnapshot[] = [];
-    for (let press = 0; press < 4 && next.length === 0; press++) {
+    // Между textarea и send стоят `+`, модель и микрофон — обход доходит до
+    // отправки, не выпадая из виджета.
+    let send: FocusSnapshot | null = null;
+    for (let press = 0; press < 8 && send === null; press++) {
       await page.keyboard.press('Tab');
       const active = await activeInWidget(page);
-      if (active) next.push(active);
+      if (active?.className.includes('send-btn')) send = active;
     }
-    expect(next[0]?.className).toContain('send-btn');
+    expect(send?.className).toContain('send-btn');
   });
 });
 
 test.describe('Artifacts pane', () => {
-  test('достойный документ открывается в панели; Esc закрывает', async ({ page }) => {
+  test('виджет-артефакт открывается по клику; панель не дублирует ответ', async ({ page }) => {
+    const server = defaultApi();
+    server.reply('intents.process.stream', {
+      json: formatterResult({ output: widgetDocument() }),
+    });
+    await stubSessionSocket(page);
+    await server.install(page);
+    await openWidget(page);
+
+    await page.locator('.composer-textarea').fill('Сделай дашборд входящих');
+    await page.getByRole('button', { name: 'Отправить сообщение' }).click();
+
+    const card = page.getByRole('button', { name: ru['artifact.open'] });
+    const pane = page.getByRole('complementary', { name: ru['artifact.paneLabel'] });
+    await expect(card).toBeVisible();
+    // Kimi Work: the pane is opt-in — clicking the card, never the answer send.
+    await expect(pane).toHaveCount(0);
+
+    await card.click();
+    await expect(pane).toBeVisible();
+    await expect(pane.locator('.widget-embed--pane')).toBeVisible();
+    // The pane paints the object, not a second copy of the answer prose.
+    await expect(pane.locator('.block-paragraph')).toHaveCount(0);
+    // …and not the answer's actions (copy/export act on text the pane never shows).
+    await expect(pane.locator('.msg-actions')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: ru['artifact.close'] })).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(pane).toHaveCount(0);
+  });
+
+  test('обычный ответ без виджета не получает карточку артефакта', async ({ page }) => {
     const server = defaultApi();
     server.reply('intents.process.stream', {
       json: formatterResult({ output: answerDocument() }),
@@ -276,20 +315,14 @@ test.describe('Artifacts pane', () => {
     await server.install(page);
     await openWidget(page);
 
-    await page.locator('.composer-textarea').fill('Составь план');
+    await page.locator('.composer-textarea').fill('Составь письмо');
     await page.getByRole('button', { name: 'Отправить сообщение' }).click();
 
-    const pane = page.getByRole('complementary', { name: ru['artifact.paneLabel'] });
-    await expect(pane).toBeVisible();
-    await expect(page.locator('.msg.assistant .artifact-anchor')).toBeVisible();
-    await expect(pane.locator('.doc')).toBeVisible();
-
-    await page.keyboard.press('Escape');
-    await expect(pane).toHaveCount(0);
-
-    await page.locator('.artifact-anchor').click();
-    await expect(page.getByRole('complementary', { name: ru['artifact.paneLabel'] })).toBeVisible();
-    await expect(page.getByRole('button', { name: ru['artifact.close'] })).toBeFocused();
+    await expect(page.locator('.msg.assistant .block-paragraph')).toBeVisible();
+    await expect(page.getByRole('button', { name: ru['artifact.open'] })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: ru['artifact.paneLabel'] })).toHaveCount(
+      0
+    );
   });
 });
 
@@ -336,7 +369,7 @@ test.describe('канал озвучивания стрима (W2)', () => {
 
     await page.locator('.composer-textarea').fill('Составь ответ');
     await page.getByRole('button', { name: 'Отправить сообщение' }).click();
-    await expect(page.locator('.artifact-pane .doc')).toBeVisible();
+    await expect(page.locator('.msg.assistant .block-paragraph')).toBeVisible();
 
     // Канал смонтирован с первого рендера и не переключает aria-live: два слота.
     const channel = page.locator('.live-announcer');

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { t } from '../i18n';
-import { IconGlyphChevronLeft, IconGlyphRemix } from '../icons/kimiGlyphs';
+import { IconGlyphChevronLeft, IconGlyphChevronRight, IconGlyphRemix } from '../icons/kimiGlyphs';
 import {
   PRODUCT_SHOWCASES,
   type ProductShowcaseData,
@@ -134,7 +134,7 @@ export function ProductShowcase({
               onClick={() => scrollTabs(1)}
             >
               <span className="product-showcase__nav-arrow" aria-hidden>
-                <IconGlyphChevronLeft size={20} />
+                <IconGlyphChevronRight size={20} />
               </span>
             </button>
           ) : null}

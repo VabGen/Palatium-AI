@@ -278,14 +278,14 @@ class IntentHitlFlow:
                     )
                 continue
             label = next((option.label for option in card.options if option.action_id == action_id), "")
-            attachment_id = await self._chosen_attachment(
+            maybe_attachment_id = await self._chosen_attachment(
                 action_id=action_id,
                 label=label,
                 thread_id=thread_id,
                 user_id=user_id,
             )
-            if attachment_id is not None and attachment_id not in resolved:
-                resolved.append(attachment_id)
+            if maybe_attachment_id is not None and maybe_attachment_id not in resolved:
+                resolved.append(maybe_attachment_id)
         return resolved
 
     async def _resolve_card_file_options(
@@ -1417,7 +1417,7 @@ class IntentHitlFlow:
         from palatium_ai.domain.hitl.source_choice import SourceChoiceCardPolicy
         from palatium_ai.domain.types.axes import ANSWER_SOURCES, AnswerSource
 
-        suggested: AnswerSource = answer_source if answer_source in ANSWER_SOURCES else "edms_corpus"  # type: ignore[assignment]
+        suggested: AnswerSource = answer_source if answer_source in ANSWER_SOURCES else "edms_corpus"
         actions = SourceChoiceCardPolicy.build_actions(
             suggested=suggested,
             has_thread_files=has_thread_files,

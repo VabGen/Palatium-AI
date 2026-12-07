@@ -1,7 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { StreamMarkdownPreview } from '../../src/components/StreamMarkdownPreview';
-import { closeDanglingMarkdown, sanitizeStreamMarkdown } from '../../src/lib/markdown';
+import {
+  closeDanglingMarkdown,
+  normalizeInlineMarkdown,
+  sanitizeStreamMarkdown,
+} from '../../src/lib/markdown';
 
 describe('closeDanglingMarkdown', () => {
   it('is idempotent on complete markdown', () => {
@@ -13,6 +17,17 @@ describe('closeDanglingMarkdown', () => {
     const open = '```ts\nconst x = 1';
     const closed = closeDanglingMarkdown(open);
     expect(closed.endsWith('```')).toBe(true);
+  });
+});
+
+describe('normalizeInlineMarkdown', () => {
+  it('is idempotent on valid bold', () => {
+    expect(normalizeInlineMarkdown('**Скан 1** и дальше')).toBe('**Скан 1** и дальше');
+  });
+
+  it('closes dangling bold and trims a spaced opener', () => {
+    expect(normalizeInlineMarkdown('**Скан 1')).toBe('**Скан 1**');
+    expect(normalizeInlineMarkdown('** Вводит правило')).toBe('**Вводит правило**');
   });
 });
 

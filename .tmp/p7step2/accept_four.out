@@ -1,0 +1,28 @@
+
+=== code — 1. Разбор кода при приложенном договоре
+  t1 runs=5 content={'refusal': 5} task_kind={'knowledge_request': 5} src={'thread_attachments': 5} review=0/5
+      После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или
+
+=== widget — 2. Интерактивный пример при приложенном договоре
+  t1 runs=5 content={'refusal': 4, 'code': 1} task_kind={'knowledge_request': 5} src={'thread_attachments': 5} review=0/5
+      После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или
+
+=== objection — 3. Возражение «это не относится к договору»
+  t1 runs=5 content={'doc': 5} task_kind={'knowledge_request': 5} src={'thread_attachments': 5} review=0/5
+      Факты ⏎ Цена и срок оплаты: 5 000,00 BYN [1] ⏎ Цена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]
+  t2 runs=5 content={'social': 5} task_kind={'social_conversation': 5} src={'thread_attachments': 5} review=0/5
+      Понял, спасибо за уточнение.
+  t3 runs=5 content={'clarify': 5} task_kind={'clarification_needed': 5} src={'knowledge_corpus': 5} review=0/5
+      Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.
+
+=== prior — 4. «Дай ответ на предыдущий вопрос»
+  t1 runs=5 content={'refusal': 5} task_kind={'knowledge_request': 5} src={'thread_attachments': 5} review=0/5
+      После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или
+  t2 runs=5 content={'doc': 5} task_kind={'knowledge_request': 5} src={'thread_attachments': 5} review=5/5
+      По вашему вопросу в файле ⏎ • Договор аренды № АР-66/2026 [1] ⏎ • Пункт 1.  [1]Предмет договора [1] ⏎ • Пункт 4.  [1]Ответственность сторон [1]
+
+--- per-dialog modal content over 5 runs
+  code       t1:refusal
+  widget     t1:refusal
+  objection  t1:doc t2:social t3:clarify
+  prior      t1:refusal t2:doc

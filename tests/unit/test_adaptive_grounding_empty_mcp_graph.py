@@ -139,7 +139,10 @@ async def test_graph_empty_mcp_optional_degrades_not_stub(monkeypatch: pytest.Mo
             session_service=_FakeSessionService(),  # type: ignore[arg-type]
             hitl_service=HitlService(InMemoryHitlCardStore(), signing_secret=_HITL_HMAC),
         )
-        ask = "Сравни подписку на облачный сервис и покупку коробочного ПО. Проанализируй ситуацию: продажи упали на 15%."
+        ask = (
+            "Только по источнику: сравни подписку на облачный сервис и покупку коробочного ПО. "
+            "Проанализируй ситуацию: продажи упали на 15%."
+        )
         result = await service.process(
             text=ask,
             thread_id="adaptive-empty-1",

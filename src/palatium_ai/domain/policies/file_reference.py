@@ -229,6 +229,75 @@ _ATTRIBUTIVE_BRIDGE_TOKENS: Final[frozenset[str]] = frozenset(
         "with",
     }
 )
+#: Document-*type* nouns (EN). They are not the generic role word («документ» /
+#: ``file``): the role word *always* introduces a document, while a type noun names a
+#: class that can be discussed in the abstract. «show me the contract with Romashka»
+#: points at one document; «tell me about lease contracts in general» does not, and must
+#: stay on the neutral route (owner condition 3). The determiner is what separates them.
+_DOC_TYPE_NOUNS: Final[frozenset[str]] = frozenset(
+    {
+        "contract",
+        "contracts",
+        "agreement",
+        "agreements",
+        "invoice",
+        "invoices",
+        "statement",
+        "statements",
+        "memo",
+        "memos",
+        "letter",
+        "letters",
+        "act",
+        "acts",
+    }
+)
+#: Determinatives that bind a type noun to *one* document («the contract», «наш договор»).
+_DOCUMENT_DETERMINERS: Final[frozenset[str]] = frozenset(
+    {
+        "the",
+        "this",
+        "that",
+        "these",
+        "those",
+        "our",
+        "my",
+        "your",
+        "its",
+        "their",
+        "his",
+        "her",
+    }
+)
+#: Explicit-evidence adverbs (P7 owner 2026-12-06). Closed set: a request to answer
+#: strictly from a source is a *source signal*, so an empty retrieval refuses instead
+#: of answering from the model's own knowledge.
+_EXCLUSIVITY_TOKENS: Final[frozenset[str]] = frozenset(
+    {
+        "только",
+        "строго",
+        "лишь",
+        "исключительно",
+        "only",
+        "strictly",
+        "exclusively",
+    }
+)
+#: Generic source nouns. The doc-role set (``файл`` / ``документ`` / ``file`` / ``doc``)
+#: already covers the file worlds; this one covers «по источнику» / «from the source».
+_SOURCE_NOUN_TOKENS: Final[frozenset[str]] = frozenset(
+    {
+        "источник",
+        "источника",
+        "источнику",
+        "источником",
+        "источнике",
+        "источники",
+        "источников",
+        "source",
+        "sources",
+    }
+)
 
 
 class FileRefCandidate(BaseModel):
@@ -732,6 +801,28 @@ class FileReferencePolicy:
         return any(word in _DOC_ROLE_TOKENS or _token_extends_doc_role(word) for word in _name_words(haystack))
 
     @staticmethod
+    def ask_names_specific_document_type(hint_text: str) -> bool:
+        """True when the ask points at *one* typed document («the contract with X»).
+
+        The generic role word is not enough for a document *type* noun: «contract» can be
+        discussed in the abstract. A determinative left of the noun (``_DOCUMENT_DETERMINERS``)
+        is the structural evidence that the user means a concrete document, so an EN EDMS
+        ask («show me the contract with Romashka and its payment terms», S60) is document
+        work while «tell me about lease contracts in general» stays a general ask.
+
+        No determiner is not a signal (fail-safe: the neutral path is never taken *because*
+        of this predicate) — Russian type nouns keep using ``ask_engages_file_identity``,
+        whose doc-role set is «файл»/«документ».
+        """
+        words = _name_words(_normalize_text(hint_text[:_HINT_SCAN_CHARS]))
+        for index, word in enumerate(words):
+            if word not in _DOC_TYPE_NOUNS:
+                continue
+            if index and words[index - 1] in _DOCUMENT_DETERMINERS:
+                return True
+        return False
+
+    @staticmethod
     def ask_is_attributive_document_probe(hint_text: str) -> bool:
         """True for ``документ с/про/о X`` — corpus attribute, not a local filename.
 
@@ -776,6 +867,25 @@ class FileReferencePolicy:
         if any(word in _PLURAL_FILE_NUMERALS for word in words):
             return any(word in _DOC_ROLE_TOKENS or _token_extends_doc_role(word) for word in words)
         return False
+
+    @staticmethod
+    def asks_only_from_source(hint_text: str) -> bool:
+        """True for an explicit «only from the source» request (P7 owner 2026-12-06).
+
+        Structural co-occurrence, not a phrase list: an exclusivity adverb
+        (``только`` / ``строго`` / ``лишь`` / ``only`` / ``strictly``) anywhere in the ask
+        plus the *source noun* (``источник`` / ``source``) — «только по источнику, без
+        домыслов». The doc-role noun already covers «только по документу» via
+        ``ask_engages_file_identity``; this predicate exists for the asks that name the
+        source generically and therefore carry no file word at all.
+
+        It is a *source* signal for the grounding gate: the person asked for evidence,
+        so an empty retrieval is a refusal, not an invitation to answer from memory.
+        """
+        words = _name_words(_normalize_text(hint_text[:_HINT_SCAN_CHARS]))
+        if not words:
+            return False
+        return any(word in _EXCLUSIVITY_TOKENS for word in words) and any(word in _SOURCE_NOUN_TOKENS for word in words)
 
 
 def score_candidates(
@@ -1366,6 +1476,42 @@ def _occurs_as_bounded_token(haystack: str, needle: str) -> bool:
     return False
 
 
+#: Doc-role stem scan steps: stop (keep the stem so far), skip the token and
+#: keep scanning, or fail (the ask only named a document *kind*, not a file).
+_STEP_STOP = 0
+_STEP_SKIP = 1
+_STEP_FAIL = 2
+_STEP_TAKE = 3
+
+
+def _doc_role_step(
+    token: str,
+    *,
+    has_stem: bool,
+    attribute_bridge: bool,
+) -> tuple[int, bool | None]:
+    """Classify one token after a doc-role introducer.
+
+    Returns ``(step, attribute_bridge)``; ``None`` keeps the caller's flag.
+    """
+    if token in _NAME_POINTER_TOKENS:
+        # Explicit title deixis — not an attribute NP; keep collecting.
+        return (_STEP_STOP if has_stem else _STEP_SKIP), (None if has_stem else False)
+    if token in _DOC_ROLE_TOKENS:
+        return (_STEP_STOP if has_stem else _STEP_SKIP), None
+    if token in _ATTRIBUTIVE_BRIDGE_TOKENS:
+        return (_STEP_STOP if has_stem else _STEP_SKIP), (None if has_stem else True)
+    if token in _CONTENT_STOP_TOKENS or len(token) < _MIN_NAME_MATCH_CHARS:
+        if has_stem:
+            return _STEP_STOP, None
+        if attribute_bridge:
+            # Still inside «документ с …» glue — keep scanning.
+            return _STEP_SKIP, None
+        # Role then ordinary glue («файлы а в СЭД») is not a filename stem.
+        return _STEP_FAIL, None
+    return _STEP_TAKE, None
+
+
 def _stem_parts_after_doc_role(words: Sequence[str], *, role_index: int) -> list[str]:
     """Content tokens immediately after a doc-role introducer (bounded).
 
@@ -1379,28 +1525,18 @@ def _stem_parts_after_doc_role(words: Sequence[str], *, role_index: int) -> list
     stem_parts: list[str] = []
     attribute_bridge = False
     for nxt in words[role_index + 1 :]:
-        if nxt in _NAME_POINTER_TOKENS:
-            if stem_parts:
-                break
-            # Explicit title deixis — not an attribute NP; keep collecting.
-            attribute_bridge = False
+        step, bridge = _doc_role_step(
+            nxt,
+            has_stem=bool(stem_parts),
+            attribute_bridge=attribute_bridge,
+        )
+        if bridge is not None:
+            attribute_bridge = bridge
+        if step is _STEP_STOP:
+            break
+        if step is _STEP_SKIP:
             continue
-        if nxt in _DOC_ROLE_TOKENS:
-            if stem_parts:
-                break
-            continue
-        if nxt in _ATTRIBUTIVE_BRIDGE_TOKENS:
-            if stem_parts:
-                break
-            attribute_bridge = True
-            continue
-        if nxt in _CONTENT_STOP_TOKENS or len(nxt) < _MIN_NAME_MATCH_CHARS:
-            if stem_parts:
-                break
-            if attribute_bridge:
-                # Still inside «документ с …» glue — keep scanning.
-                continue
-            # Role then ordinary glue («файлы а в СЭД») is not a filename stem.
+        if step is _STEP_FAIL:
             return []
         if attribute_bridge and not stem_parts:
             return []

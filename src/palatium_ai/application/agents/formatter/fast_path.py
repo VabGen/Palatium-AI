@@ -212,4 +212,7 @@ def _passthrough_signals(
         policy_refusal=task_input.policy_refusal,
         untrusted_source=untrusted,
         document_ask_without_attachments=document_ask_without_attachments,
+        # Only a *measured* absence reaches this far: a coverage gap («чего не хватило»)
+        # is not a statement about the document and must not block a verbatim ask.
+        measured_field_gap=bool(task_input.worker_missing) and task_input.worker_missing_scope in {"document", "partial_read"},
     )

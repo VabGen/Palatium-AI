@@ -62,7 +62,7 @@ def _truncate_at_word(text: str, max_chars: int) -> str:
     return piece.rstrip()
 
 
-def _decode_text(data: bytes, *, kind: str) -> str:
+def decode_text(data: bytes, *, kind: str) -> str:
     """Decode bytes with the first encoding that succeeds; never raise on bad bytes.
 
     The last-resort ``errors="replace"`` is lossy: U+FFFD replaces bytes the guess
@@ -93,7 +93,7 @@ class PlainTextParser:
 
     async def parse(self, data: bytes, *, mime_type: str, filename: str) -> ParsedDocument:
         """Decode bytes to text; decoding is CPU-only, so it stays on the loop."""
-        text = _decode_text(data, kind="text")
+        text = decode_text(data, kind="text")
         truncated = len(text) > self._max_chars
         body = text if not truncated else _truncate_at_word(text, self._max_chars)
         return ParsedDocument(
@@ -189,13 +189,141 @@ def _distinct_row_cells(cells: Iterable[Any]) -> list[Any]:
     return distinct
 
 
+def _cell_text(cell: Any) -> str:
+    """Visible text of a table cell, preserving field results and inline controls.
+
+    ``Cell.text`` joins the cell's paragraphs with ``Paragraph.text``, so the same
+    values the paragraph reader now sees (``fldSimple``, inline ``w:sdt``) would still be
+    dropped inside a table. Paragraphs keep their own line breaks — a two-line address
+    in one cell must not be glued to the next cell.
+    """
+    return "\n".join(_paragraph_text(paragraph) for paragraph in cell.paragraphs)
+
+
 def _table_row_text(row: Any) -> str:
     """Tab-separated visible text of one row, merged cells counted once."""
-    return "\t".join(cell.text for cell in _distinct_row_cells(row.cells) if cell.text.strip())
+    return "\t".join(_cell_text(cell) for cell in _distinct_row_cells(row.cells) if _cell_text(cell).strip())
+
+
+#: WordprocessingML namespace, spelled out so the docx adapter imports no extra module:
+#: python-docx is an optional extra and this file must stay importable without it.
+_W_NS: str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_W_R: str = f"{{{_W_NS}}}r"
+_W_T: str = f"{{{_W_NS}}}t"
+_W_TAB: str = f"{{{_W_NS}}}tab"
+_W_BR: str = f"{{{_W_NS}}}br"
+_W_CR: str = f"{{{_W_NS}}}cr"
+_W_NO_BREAK_HYPHEN: str = f"{{{_W_NS}}}noBreakHyphen"
+_W_P: str = f"{{{_W_NS}}}p"
+_W_TBL: str = f"{{{_W_NS}}}tbl"
+_W_SDT: str = f"{{{_W_NS}}}sdt"
+_W_SDT_CONTENT: str = f"{{{_W_NS}}}sdtContent"
+_W_TYPE: str = f"{{{_W_NS}}}type"
+
+
+def _run_text(run: Any) -> str:
+    """Visible text of one ``w:r`` — the same rules python-docx ``Run.text`` applies."""
+    parts: list[str] = []
+    for child in run:
+        tag = child.tag
+        if tag == _W_T:
+            parts.append(child.text or "")
+        elif tag == _W_TAB:
+            parts.append("\t")
+        elif tag in (_W_BR, _W_CR):
+            parts.append("\n")
+        elif tag == _W_NO_BREAK_HYPHEN:
+            parts.append("\u2011")
+    return "".join(parts)
+
+
+def _paragraph_text(paragraph: Any) -> str:
+    """Paragraph text including field results and inline content controls.
+
+    ``Paragraph.text`` joins only direct ``w:r``/``w:hyperlink`` children, so a value
+    rendered by a ``fldSimple`` form field or by an inline ``w:sdt`` content control
+    never reached the parser. Runs are still rendered with the ``Run.text`` rules
+    (tabs and line breaks kept as separators the extractors rely on), and tracked
+    deletions stay excluded because they carry ``w:delText``, not ``w:t``.
+    """
+    return "".join(_run_text(run) for run in paragraph._element.iter(_W_R))
+
+
+def _container_blocks(container: Any) -> list[str]:
+    """Visible blocks of a header/footer definition (paragraphs + table rows)."""
+    blocks = [_paragraph_text(paragraph) for paragraph in container.paragraphs]
+    blocks.extend(_table_row_text(row) for table in container.tables for row in table.rows)
+    return [block for block in blocks if block.strip()]
+
+
+def _iter_block_elements(container: Any) -> Any:
+    """Yield block-level body children in document order, descending into ``w:sdt``.
+
+    A content control wraps its blocks in ``w:sdtContent``; emitting the children there
+    at the position of the control is what keeps a form value next to the paragraph
+    that introduces it. A nested control recurses the same way.
+    """
+    for child in container.iterchildren():
+        if child.tag == _W_SDT:
+            content = child.find(_W_SDT_CONTENT)
+            if content is not None:
+                yield from _iter_block_elements(content)
+            continue
+        yield child
+
+
+def _body_blocks(document: Any) -> list[str]:
+    """Body text in the order the document actually reads.
+
+    ``document.paragraphs`` and ``document.tables`` are two independent views, so their
+    concatenation put every table after every paragraph — an invoice whose table sits
+    between «Основание:» and «Итого:» was read out of order, and a value could be torn
+    from the label that introduces it. The body's child elements are the canonical
+    sequence, so they are walked once, in order.
+    """
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    blocks: list[str] = []
+    for element in _iter_block_elements(document.element.body):
+        if element.tag == _W_P:
+            blocks.append(_paragraph_text(Paragraph(element, document)))
+        elif element.tag == _W_TBL:
+            blocks.extend(_table_row_text(row) for row in Table(element, document).rows)
+    return blocks
+
+
+def _header_footer_blocks(document: Any, *, footer: bool) -> list[str]:
+    """Header (or footer) text of every section, prefixed with the part it came from.
+
+    Requisites — invoice number and date, a bank name, «Исх. № …» — are routinely put
+    in the page header/footer, and ``document.paragraphs``/``document.tables`` only
+    walk the body, so those values were invisible to the agent. A header/footer that
+    inherits from the previous section has no definition of its own; reading it would
+    *create* one, so the defining section is the only one that emits the text.
+    """
+    label = "Нижний колонтитул" if footer else "Верхний колонтитул"
+    seen_parts: set[str] = set()
+    blocks: list[str] = []
+    for section in document.sections:
+        containers = (
+            (section.footer, section.first_page_footer, section.even_page_footer)
+            if footer
+            else (section.header, section.first_page_header, section.even_page_header)
+        )
+        for container in containers:
+            if container.is_linked_to_previous:
+                continue
+            part_name = str(container.part.partname)
+            if part_name in seen_parts:
+                continue
+            seen_parts.add(part_name)
+            blocks.extend(f"{label}: {block}" for block in _container_blocks(container))
+    return blocks
 
 
 class DocxParser:
-    """Parser for ``.docx`` backed by python-docx (paragraphs + table cells)."""
+    """Parser for ``.docx`` backed by python-docx (body, headers, footers, notes)."""
 
     _MEDIA_TYPES: ClassVar[frozenset[str]] = frozenset(
         {"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
@@ -208,6 +336,14 @@ class DocxParser:
     _MAX_UNCOMPRESSED_BYTES_PER_CHAR: ClassVar[int] = 4
     #: The only entry python-docx turns into paragraphs and table cells.
     _TEXT_PART: ClassVar[str] = "word/document.xml"
+    #: Auxiliary text parts this adapter also reads: notes, and header/footer parts.
+    _TEXT_PART_PREFIXES: ClassVar[tuple[str, ...]] = ("word/header", "word/footer")
+    _NOTE_PARTS: ClassVar[tuple[tuple[str, str], ...]] = (
+        ("word/footnotes.xml", "Сноска"),
+        ("word/endnotes.xml", "Концевая сноска"),
+    )
+    #: Note records that only hold the separator rule / continuation notice.
+    _NOTE_SKIP_TYPES: ClassVar[frozenset[str]] = frozenset({"separator", "continuationSeparator", "continuationNotice"})
     #: Realistic deflate on document XML peaks around 10x; 100x is a bomb.
     _MAX_COMPRESSION_RATIO: ClassVar[int] = 100
 
@@ -241,15 +377,56 @@ class DocxParser:
         except (PackageNotFoundError, BadZipFile, KeyError, ValueError, OSError) as exc:
             raise DocumentParseError("docx is corrupt or not a docx package") from exc
 
-        blocks = [paragraph.text for paragraph in document.paragraphs]
-        blocks.extend(_table_row_text(row) for table in document.tables for row in table.rows)
-        text = "\n".join(block for block in blocks if block.strip())
-        truncated = len(text) > self._max_chars
+        body = _body_blocks(document)
+        header = _header_footer_blocks(document, footer=False)
+        trailing = [*_header_footer_blocks(document, footer=True), *self._note_blocks(data)]
+        # Ancillary text is short and carries requisites, so it is reserved before the
+        # body is capped: a long contract must not lose its invoice number in a footer.
+        trailing_text = "\n".join(trailing)
+        reserve = min(len(trailing_text) + (1 if trailing_text else 0), self._max_chars)
+        body_text = "\n".join(block for block in body if block.strip())
+        body_cap = max(0, self._max_chars - reserve)
+        truncated = len(body_text) > body_cap
+        body_text = body_text[:body_cap]
+        text = "\n".join(part for part in (*header, body_text, trailing_text) if part)
+        truncated = truncated or len(text) > self._max_chars
         return ParsedDocument(
             pages=(ParsedPage(number=1, text=text[: self._max_chars]),),
             truncated=truncated,
             extraction_source="text_layer",
         )
+
+    def _note_blocks(self, data: bytes) -> list[str]:
+        """Footnote/endnote text, which lives outside ``word/document.xml``.
+
+        python-docx exposes no notes API: the parts are read straight from the zip.
+        Separator/continuation records carry no user text and are skipped. Notes are
+        auxiliary — a malformed notes part must not hide a body that already parsed.
+        """
+        from zipfile import BadZipFile, ZipFile
+
+        try:
+            import lxml.etree as etree  # pyright: ignore[reportMissingImports]
+        except ImportError:  # pragma: no cover - install-dependent
+            return []
+
+        blocks: list[str] = []
+        try:
+            with ZipFile(BytesIO(data)) as archive:
+                names = set(archive.namelist())
+                for part, label in self._NOTE_PARTS:
+                    if part not in names:
+                        continue
+                    root = etree.fromstring(archive.read(part))
+                    for note in root:
+                        if (note.get(_W_TYPE) or "").strip() in self._NOTE_SKIP_TYPES:
+                            continue
+                        text = " ".join((node.text or "").strip() for node in note.iter(_W_T) if (node.text or "").strip())
+                        if text:
+                            blocks.append(f"{label}: {text}")
+        except BadZipFile, OSError, etree.XMLSyntaxError:
+            return blocks
+        return blocks
 
     def _assert_archive_within_budget(self, data: bytes) -> None:
         """Refuse a decompression bomb before python-docx materialises any XML.
@@ -272,7 +449,10 @@ class DocxParser:
                     if total > total_budget:
                         msg = "docx expands beyond the configured parse budget"
                         raise DocumentParseError(msg)
-                    if info.filename == self._TEXT_PART and info.file_size > text_budget:
+                    name = info.filename.replace("\\", "/")
+                    is_note_part = any(name == part for part, _label in self._NOTE_PARTS)
+                    is_text_part = name == self._TEXT_PART or name.startswith(self._TEXT_PART_PREFIXES) or is_note_part
+                    if is_text_part and info.file_size > text_budget:
                         msg = "docx text part exceeds the configured parse budget"
                         raise DocumentParseError(msg)
         except BadZipFile as exc:
@@ -498,7 +678,7 @@ class HtmlParser:
             raise DocumentParseError(msg) from exc
 
         try:
-            document = lxml_html.fromstring(_decode_text(data, kind="html"))
+            document = lxml_html.fromstring(decode_text(data, kind="html"))
         except (TypeError, ValueError, etree.ParserError) as exc:
             raise DocumentParseError("html is corrupt or not parseable") from exc
 

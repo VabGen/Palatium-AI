@@ -1,0 +1,12 @@
+# Agent G grader freeze (P7 step 6, before the first G measurement).
+#
+# The sha256 below is the canonical hash of the G1–G50 grader module. It is checked by
+# tests/unit/test_agent_g_evals.py and stamped into every G report (docs/AGENT_G_BASELINE.md).
+# Update it ONLY with a conscious, documented criterion change: write the reason in this
+# file and in the PR that lands it, before any measurement is re-run. Editing the grader
+# after seeing a result is exactly the overfitting this freeze exists to prevent.
+#
+# History:
+#   2026-12-07  initial freeze (G1–G50 authored from the owner decisions of 2026-12-06;
+#               no measurement had been run yet).
+70691957914ffd13b5c56488a5883d63c8afc8e24d4b250dc2dec79c6cc93217  src/palatium_ai/domain/mcp/agent_g_eval.py

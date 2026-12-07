@@ -1,0 +1,110 @@
+{
+  "toggle": {
+    "cls": "LeftBarAnimatedIcon-svg",
+    "enter": "0.2",
+    "file": "toggle.svg",
+    "bytes": 7895
+  },
+  "newChat": {
+    "cls": "NewChatAnimatedIcon-svg",
+    "enter": "0.41667",
+    "file": "newChat.svg",
+    "bytes": 2694
+  },
+  "myKimi": {
+    "cls": "Mykimi5Timeline1Icon-svg",
+    "enter": "0.83333",
+    "file": "myKimi.svg",
+    "bytes": 4136
+  },
+  "plugins": {
+    "cls": "PlugIn2Timeline2Icon-svg",
+    "enter": "0.5",
+    "file": "plugins.svg",
+    "bytes": 3001
+  },
+  "scheduled": {
+    "cls": "ScheduledTasksAnimatedIcon-svg",
+    "enter": "0.41667",
+    "file": "scheduled.svg",
+    "bytes": 5047
+  },
+  "slides": {
+    "cls": "PptTimeline2Icon-svg",
+    "enter": "0.5",
+    "file": "slides.svg",
+    "bytes": 7998
+  },
+  "deepResearch": {
+    "cls": "MicroscopeTimeline1Icon-svg",
+    "enter": "0.66667",
+    "file": "deepResearch.svg",
+    "bytes": 8188
+  },
+  "docs": {
+    "cls": "PublisherDocsAnimatedIcon-svg",
+    "enter": "0.66667",
+    "file": "docs.svg",
+    "bytes": 5436
+  },
+  "sheets": {
+    "cls": "ExcelTimeline1Icon-svg",
+    "enter": "0.58333",
+    "file": "sheets.svg",
+    "bytes": 5904
+  },
+  "design": {
+    "cls": "ImageCreateTimeline1Icon-svg",
+    "enter": "0.58333",
+    "file": "design.svg",
+    "bytes": 6772
+  },
+  "build": {
+    "cls": "kimi-build-icon",
+    "enter": "0.58333",
+    "file": "build.svg",
+    "bytes": 1815
+  },
+  "newProject": {
+    "cls": "NewProjectAnimatedIcon-svg",
+    "enter": "0.41667",
+    "file": "newProject.svg",
+    "bytes": 3088
+  },
+  "collapse": {
+    "cls": "MoreAnimatedIcon-svg",
+    "enter": "0.5",
+    "file": "collapse.svg",
+    "bytes": 3133
+  },
+  "claw": {
+    "cls": "KimiClawAnimatedIcon-svg",
+    "enter": "0.41667",
+    "file": "claw.svg",
+    "bytes": 5273
+  },
+  "code": {
+    "cls": "KimiCodeAnimatedIcon-svg",
+    "enter": "0.5",
+    "file": "code.svg",
+    "bytes": 4662
+  },
+  "work": {
+    "cls": "LocalTimeline1Icon-svg",
+    "enter": "0.83333",
+    "file": "work.svg",
+    "bytes": 132654
+  },
+  "make3d": {
+    "cls": "K15BTimeline1Icon-svg",
+    "enter": "0.75",
+    "file": "make3d.svg",
+    "bytes": 40836
+  },
+  "openPlatform": {
+    "cls": "PlatformNewTimeline1Icon-svg",
+    "enter": "0.45",
+    "file": "openPlatform.svg",
+    "bytes": 4085
+  }
+}

@@ -53,6 +53,15 @@ class AttachmentORM(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     #: Lowercase hex SHA-256 of original blob; NULL for legacy rows until reingest.
     content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: Produced bytes provenance (ADR-0040); ``uploaded`` for every pre-0040 row.
+    origin: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="uploaded",
+        server_default=sa.text("'uploaded'"),
+    )
+    #: Formatter task the file was rendered from; NULL for uploads.
+    source_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,

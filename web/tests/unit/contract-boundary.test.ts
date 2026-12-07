@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDepartmentScope,
   checkTenantConsistency,
+  chromeDisplayName,
   isAssistantAction,
   isSedContext,
   normalizeThreadId,
@@ -54,7 +55,8 @@ describe('isSedContext', () => {
   });
 
   it.each([
-    ['a blank token', { token: '   ' }],
+    ['a blank token without sedToken', { token: '   ', sedToken: undefined }],
+    ['neither token nor sedToken', { token: '', sedToken: '' }],
     ['a missing user', { user: undefined }],
     ['a blank user id', { user: { id: '', orgId: 'org-1' } }],
     ['a blank org id', { user: { id: 'u-1', orgId: '' } }],
@@ -63,6 +65,16 @@ describe('isSedContext', () => {
     ['a non-array department scope', { scope: { tenantId: 'org-1', departmentIds: 'd-1' } }],
   ])('rejects %s', (_label, patch) => {
     expect(isSedContext({ ...validContext(), ...patch })).toBe(false);
+  });
+
+  it('accepts embed context with sedToken and no Palatium token yet', () => {
+    expect(
+      isSedContext({
+        sedToken: 'kancler-access',
+        user: { id: 'u-1', orgId: 'org-1' },
+        scope: { tenantId: 'org-1', departmentIds: [] },
+      })
+    ).toBe(true);
   });
 });
 
@@ -105,6 +117,12 @@ describe('checkTenantConsistency', () => {
 
   it('is unknown when the token carries no tenant claim (dev token)', () => {
     const context = validContext({ token: tokenWith({ sub: 'u-1' }) });
+
+    expect(checkTenantConsistency(context)).toBe('unknown');
+  });
+
+  it('is unknown before exchange when only sedToken is present', () => {
+    const context = validContext({ token: undefined, sedToken: 'kancler-access' });
 
     expect(checkTenantConsistency(context)).toBe('unknown');
   });
@@ -181,6 +199,19 @@ describe('preferredName', () => {
   it('returns null when there is nothing to address the user by', () => {
     expect(preferredName(undefined)).toBeNull();
     expect(preferredName({ id: 'u-1', orgId: 'org-1', fullName: '   ' })).toBeNull();
+  });
+});
+
+describe('chromeDisplayName', () => {
+  it('prefers fullName for profile chrome over firstName', () => {
+    expect(
+      chromeDisplayName({
+        id: 'u-1',
+        orgId: 'org-1',
+        firstName: 'Андрей',
+        fullName: 'Хомиченок А.В.',
+      })
+    ).toBe('Хомиченок А.В.');
   });
 });
 

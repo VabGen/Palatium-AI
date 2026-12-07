@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { IconGlyphChevronLeft } from '../icons/kimiGlyphs';
+import { IconGlyphChevronLeft, IconGlyphChevronRight } from '../icons/kimiGlyphs';
 import { t } from '../i18n';
 
 export type ProductChipItem = {
@@ -118,7 +118,7 @@ export function ProductChips({ chips, onSelect }: ProductChipsProps): ReactEleme
           onClick={() => scrollBy(1)}
         >
           <span className="product-chips__arrow-btn">
-            <IconGlyphChevronLeft size={20} />
+            <IconGlyphChevronRight size={20} />
           </span>
         </button>
       ) : null}

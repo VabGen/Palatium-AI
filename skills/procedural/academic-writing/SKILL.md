@@ -1,9 +1,11 @@
 ---
 name: academic-writing
-version: 1.0.0
+version: 1.0.1
+category: documents
 description: >-
-  Academic text and review. Триггеры: статья, научная, аннотация, abstract,
-  обзор литературы, рецензия, ревью, гипотеза, методология, ссылки.
+  Academic text and review, polish of academic English. Триггеры: статья, научная,
+  аннотация, abstract, обзор литературы, рецензия, ревью, гипотеза, методология,
+  ссылки, шлифовка, редактура, журнал, paper, polish, английский, journal.
 ---
 
 # Academic writing
