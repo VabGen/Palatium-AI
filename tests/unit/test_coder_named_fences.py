@@ -39,6 +39,17 @@ def test_coder_prompt_requires_named_fences() -> None:
     assert "back-to-back" in CODER_SYSTEM_PROMPT
 
 
+def test_coder_prompt_never_emits_run_status_prose() -> None:
+    """2026-12-09: "Not run." in a draft read as a broken runner chip in the chat.
+
+    The client owns Run and paints the sandbox answer; the draft only carries code.
+    """
+    assert '"Not run."' in CODER_SYSTEM_PROMPT
+    assert "requires_sandbox_exec" in CODER_SYSTEM_PROMPT
+    # No few-shot may still teach the old status line.
+    assert CODER_SYSTEM_PROMPT.count("Not run.") == 1
+
+
 def test_named_draft_keeps_filenames() -> None:
     _title, blocks = prose_to_blocks(_DRAFT)
     code = [block for block in blocks if isinstance(block, CodeBlock)]

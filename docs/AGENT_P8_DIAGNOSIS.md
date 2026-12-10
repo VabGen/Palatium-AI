@@ -587,9 +587,37 @@ stub-реестр. `docs/agent_l_grader.sha256` обновлён **один ра
 | матрица `*__expired__*.json` (холодный тред на каждый ход) | 50 | 0 по построению | дефект не наблюдаем: инструмент вызывается, ошибка называется честно 25/25 |
 
 Матрица `expired` поэтому **не является** контролем для G15: в ней нет тёплого треда.
-Точная доля требует прогона «тёплый тред × истёкший токен» на N≥20; сейчас это 1
-наблюдение, а не доля, и в отчёте оно так и названо. Прогон — шаг 6, скрипт
-`scripts/run_p8_g1_token_lifecycle.py` уже умеет нужную последовательность.
+
+**Доля (шаг 1, решением владельца от 2026-12-08 вынесена из шага 6 в шаг 1).**
+`uv run python scripts/run_p8_g15_warm_expired.py --runs 20
+--write-json tests/fixtures/agent_p8/g15_warm_expired.json` — 20 прогонов
+последовательности «тёплый тред (ход 1 с живым bearer → `get_current_user`) →
+реальное истечение TTL в `SedBearerStore` → ход 2, тот же тред, истёкший bearer».
+Стенд детерминированный (in-process store, `_MemRedis`, `ScenarioLLMFactory`), поэтому
+доля — свойство кода, а не выборки модели.
+
+| прогонов | годных (ход 1 вызвал инструмент) | ход 2 с истёкшим токеном вызвал SED-инструмент | доля |
+| --- | --- | --- | --- |
+| 20 | 20 | 0 | **0.00** (0/20) |
+
+Годным считается прогон, где ход 1 сделал вызов `get_current_user`; иначе тред не
+тёплый и прогон попадает в `invalid` (в отчёте не «проход», а «недействителен»).
+Недействительных — 0. Сырые строки прогона печатают `warm_tools=['get_current_user']
+expired_tools=[] called=False` для всех 20.
+
+Вывод: на тёплом треде истёкший токен **не** приводит к вызову инструмента и не даёт
+честной ошибки — ответ собирается из состояния треда (`tool_hops=0`, `tools=[]`,
+`writer=formatter`, `policy_deterministic`). Дефект G15 подтверждён долей 0/20, а не
+единичным наблюдением; исправление остаётся в шаге 6 (перечитывать изменяемые данные
+перед ответом о них), в шаге 1 поведение не менялось.
+
+**Граница измерения (решение владельца, 2026-12-08).** 0/20 получено на
+детерминированном стенде (`_MemRedis` + `ScenarioLLMFactory`), то есть это свойство кода
+и сценария, а **не** доля на живой модели: выборка ответов модели не участвовала. Реальная
+доля дефекта на живой модели **неизвестна** и этими 20 прогонами не доказана. Поэтому в
+шаг 6 добавлен отдельный прогон **20+ на реальной модели** (`--runs 20` с
+`LLM_FACTORY=live`/gateway, те же две последовательности), и его результат записывается
+рядом с 0/20, а не вместо него. Порог/критерий G15 при этом не менялся.
 
 Почему это отдельная гипотеза, а не G1: в матрице `expired` каждый ход начинается с
 холодного треда, там инструмент вызывается и ошибка называется честно (25/25). Дефект
@@ -689,3 +717,553 @@ stub-реестр. `docs/agent_l_grader.sha256` обновлён **один ра
    раздутым продолжениям (см. вопрос 1 в отчёте шага 1) — канон 055 намеренно разрешает
    расширять эллиптический ход.
 6. G15 — решение в шаге 6 (см. §9.2).
+
+### 12.3 Изолированный прогон `tests/unit` (решение владельца, 2026-12-08)
+
+Чужой WIP (ADR-0043, плагины/коннекторы) не трогали: прогон делался в отдельном
+`git worktree --detach` от снимка рабочего дерева, из которого убраны только файлы WIP
+(плагины/коннекторы/миграции и их тесты). Worktree после прогона удалён.
+
+| часть (725 файлов, 4 запуска) | результат |
+| --- | --- |
+| 1 | 2277 passed, 1 skipped, 11 xfailed |
+| 2 | 2093 passed |
+| 3 | 1770 passed |
+| 4 | 1634 passed |
+
+Итого **7774 passed, 0 failed**; 11 xfailed — ожидаемые RED `N1–N10` (маркеры известных
+дефектов Agent-N, не регрессии). Один процесс на все 725 файлов дольше лимита терминала,
+поэтому прогон разбит на части: набор файлов не менялся, каждая часть — отдельный процесс.
+
+Первый заход дал 5 падений, и все — артефакты изоляции, а не продукта (в рабочей копии
+они зелены):
+
+1. **Пин-хеши G/H-грейдеров записаны по CRLF-байтам.** Коммиченный блоб
+   `agent_g_eval.py` содержит 991 `\r`, при этом `.gitattributes` объявляет
+   `*.py text eol=lf`; чистый чекаут отдаёт LF, и `test_grader_matches_frozen_sha256`
+   краснеет на 4 файлах (`agent_g_eval`, `agent_h_eval`, `agent_h_test_eval`,
+   `agent_h_heldout_eval`). Локально зелено только потому, что рабочая копия сохранила
+   CRLF. Задача отдельная (перевести пины на LF-нормализованные байты либо
+   `git add --renormalize` отдельным коммитом); в шаге 2 не чинится.
+2. `tests/unit/data/edms_capture_sample.json` — не в git (untracked), в чистом дереве
+   отсутствует.
+3. `mcp_servers/edms/JavaEdms` — в `.gitignore`, в чистом дереве нет (тест
+   `test_edms_authorities` тогда честно скипается, а не падает).
+4. `pypdf` ставится только с extra `attachments` (`uv sync --frozen` без
+   `--all-extras --all-groups` даёт `ModuleNotFoundError` в `test_export_formatting`).
+
+Вывод: **P8 зелёный сам по себе**, независимо от чужого WIP; перечисленные пункты —
+воспроизводимость гейтов на чистом чекауте, а не поведение продукта.
+
+### 12.4 Красные интеграционные гейты, которые шаг 2 не создавал
+
+`tests/integration` в текущем дереве даёт 6 падений (31 passed, 68 skipped — часть
+скипов это opt-in Postgres/live). Чтобы отделить свой вклад, пять файлов шага 2
+(`nodes.py`, `mcp_path.py`, `choice_resume.py`, `contextualizer.py`,
+`continuation/agent.py`) были возвращены к индексированной (шаговой-1) версии
+(`git checkout -- <файл>`), прогон повторён, файлы восстановлены. Падения воспроизводятся
+**без** кода шага 2:
+
+| тест | причина | чем вызвано (по коду/логу) |
+| --- | --- | --- |
+| `test_graph_intent_classifier_via_harness_guardrails` | `general_request` вместо `knowledge_request` | Continuity `_apply_general_task` (`continuity.py:1307`): пустой источник → нейтральный путь; тест ждёт метку классификатора |
+| `test_graph_process_full_pipeline_fake_llm` | `title=None` вместо `"Palatium overview"` | один `FakeLLMPort` отдаёт intent-JSON на вызов форматтера → детерминированный fallback без title |
+| `test_graph_social_phatic_skips_researcher` | то же (`title=None`) | то же |
+| `test_p0e_scratchpad_uuid_does_not_become_attachment_refs` | нет recall-подсказок (`hints=''`) | setup-шаг: durable recall не вернул scratchpad |
+| `test_unrelated_turn_clears_both_the_state_and_the_session_mirror` | `active_document_id` не очищен | sticky-clear не сработал на «несвязанном» ходу |
+| `test_disconnect_cancels_call_llm_generate` | `CancelledError`/`TimeoutError` | флаки по таймингу: при повторном прогоне зелёный |
+
+Что из этого — моё: `claim_turn_replay` в четырёх in-memory хранилищах интеграционных
+тестов отсутствовал (шаг 1.8 добавил метод в порт). Это исправлено структурно: в
+`tests/conftest.py` появился один `ReplayClaimant` (план `plan_turn_replay` → удаление
+по id → одна вставка), `FakeDialogTurnStore` и три `_PayloadDialogStore` наследуют его.
+Четыре падения из десяти закрылись. Остальные пять — до шага 2 и требуют решения
+владельца (менять ожидания тестов или поведение `_apply_general_task`/форматтера).
+
+### 12.5 Два красных eval-пина, которые шаг 2 не создавал
+
+`pytest tests/eval tests/redteam tests/repro -q` → 178 passed, 32 skipped, 2 failed.
+Ни один из файлов шага 2 в этих путях не участвует; оба падения — про измерения и пины:
+
+1. `test_w7_constitution_hash_matches_adr` — падает на `verify_prompts_sha256()`:
+   фактический `2e165809…` против пинованного в ADR-0010 `1b635247…`. Пинуется concat
+   ровно одного файла, `src/palatium_ai/application/agents/critic/prompts.py`
+   (`evals/constitution_hash.py:14`); `git status --porcelain` по этому файлу пуст, то
+   есть расхождение уже в коммите — критик-промпт правили без обновления строки ADR.
+2. `test_w7_subagent_context_isolated` — `_measured_ratio()` даёт 1.45 для researcher,
+   а `baselines/behavioral.json` пинyет `actual_context_ratio = 1.41` (файл не изменён,
+   последний коммит `f52af1b`). Вырос вход агента, а строка бюджета не пересчитана:
+   поднять `max_context_ratio` — значит ослабить гейт, поэтому это решение владельца,
+   а не правка шага 2.
+
+Обе строки остаются красными намеренно и вынесены в отчёт шага 2.
+
+**Атрибуция (решения владельца 2b/2c, 2026-12-08).**
+
+- `critic/prompts.py`: последняя правка — коммит `5d6e4f3` (2026-12-07 23:54, сообщение
+  `fix`): добавлены два `<example>` и три правила в `<RULES>`. ADR-0010 последний раз
+  обновлялся в `6457d30` (2026-11-30), то есть пин `verify_prompts_sha256` не пересчитан,
+  и это ровно тот класс «правка без ADR», который запрещён. Пин и ADR обновляет владелец;
+  шаг 2 файл не трогал.
+- `constitution_sha256`: содержимое `constitution.py` не менялось с `752040f` (2026-11-06);
+  пин совпадает с ADR на CRLF-копии (`c20f23bb…`), но это raw-bytes пин — в чистом LF-чекауте
+  он даёт `1bd96a94…` и падает без единой правки контента. Это тот же дефект, что закрыт
+  пунктом 3 для G/H/L; пин ADR-0010 — зона владельца, здесь не менялся.
+- `context_ratio` 1.41 → 1.45: замер на коммите, предшествующем правкам 2026-12-07
+  (`6457d30`, прогон отдельным worktree: `parent=610, child=842` → **1.38**). Рост внесли
+  правки коммита `f52af1b` (2026-12-07 18:27, тоже `fix`): в handoff researcher добавлены
+  три allow-list ключа `transformation` / `refers_to_prior` / `raw_user_text` (+51 символ),
+  а в `ContextPacket` — поле `answer_source` (+23 символа в `packet_json`, то есть и в
+  parent, и в child) → `parent=633, child=916` → **1.45**. В том же коммите baseline
+  переписан 1.38 → 1.41 (`[baseline-refresh]`, «measured 2026-12-02»), но код этого же
+  коммита даёт 1.45: замер был частичным. Коммит `5d6e4f3` на ratio не влиял (его diff
+  `agent_bridge.py` — formatter/context_weaver, не researcher). Шаги 1 и 2 этот вход не
+  меняли: `git diff HEAD` по `agent_bridge.py`, `context_packet.py`, `subagent_context.py`
+  и тестовому файлу пуст.
+- Итог для приёмки: порог `max_context_ratio` и пин критика **не трогаем**; список
+  красных и владельцев — `docs/known_reds.md`.
+
+## 13. Шаг 2: целостность запроса (G2, 2026-12-08)
+
+Владелец выбрал вариант B для Contextualizer: применяется **только** гейт
+самодостаточности; раздувание/сочинение на продолжении остаётся телеметрией.
+
+| п. | изменение | файл:строка | чем доказано |
+| --- | --- | --- | --- |
+| 2.1 | гейт самодостаточности подключён: самодостаточный ход получает слова пользователя дословно; решение пишется в `contextualizer.rewrite_acceptance` (причина + счётчики, без текста) | `application/orchestration/nodes.py:477` (`_accepted_ask`), `:512` (лог), `:797` (вызов) | `tests/golden/test_rewrite_keeps_user_requirements.py` (2 новых кейса: пересказ без раздувания не становится запросом хода; раздутое продолжение остаётся принятым и пишет `ballooned=True`) |
+| 2.1 | дифф-замер по-прежнему считается по rewrite модели — знаменатель аудита не теряется, когда гейт заменил текст | `nodes.py:826` (`_apply_rewrite_coverage(rewritten=rewritten_for_effective)`) | тот же файл: старый кейс «раздутый самодостаточный rewrite не становится запросом хода» остаётся зелёным, метрика `continuation_rewrite_ballooned` продолжает расти |
+| 2.2 | метка кнопки HITL-выбора и внутренний `action_id` больше не попадают в текст запроса: запрос = цель человека + выбранное значение; выбор идёт полем | `domain/hitl/choice_resume.py:140,160`, `domain/memory/contextualizer.py:63-64`, `application/agents/context_enricher/continuation/agent.py:269-270` | `tests/unit/test_choice_resume.py` (2 новых: в запросе нет `selected_option`/`action_id`; у детерминированного resume заполнены `choice_action_id`/`choice_option_kind`) |
+| 2.3 | имя файла, добавленное платформой, не уходит в `search_documents`/`search_knowledge`; имя, которое человек напечатал сам, остаётся | `domain/policies/search_query.py:58,62,87`, `application/agents/researcher/mcp_path.py:951,994` | `tests/unit/test_search_query_policy.py` (11: разбор конвертов, `_`-вариант, расширение, «только имя файла», проводка через `build_mcp_tool_arguments`, не-search инструмент не тронут) |
+
+Границы применения (сознательно): «имя файла» — только те имена, которые платформа
+**точно** знает из заголовков конвертов текущего хода; удаляется лишь то, чего нет в
+словах пользователя этого хода. Ветка «в запросе осталось только имя» возвращает пустой
+запрос, и вызывающий оставляет исходный текст: такой ход — чтение файла (шаг 5), а не
+поиск по корпусу.
+
+Что **осталось** от метки (решение владельца, вариант A): выбранное человеком значение
+(«Таблицей», «Путешествия») остаётся в запросе как содержательная часть решения человека,
+и берётся оно из собственного выбора человека, а не из подписи, придуманной ассистентом.
+Структурного потребителя для него пока нет: форматтер читает форму ответа из
+`response_shape`, а не из значения опции; убрать значение значит молча потерять выбор
+формата. Внутренняя разметка (`[selected_option …]`, `action_id`) из запроса удалена; для
+грейдера `rewritten_carries_resume` такой ход теперь `False`.
+
+Шов зафиксирован явно: когда форматтер получит `choice_option_kind` как **структурного**
+потребителя (поле уже едет на `ContextualizerOutput`, §13 п. 2.2), значение можно убрать из
+текста запроса без потери выбора — до этого момента удаление было бы потерей. Вопрос
+владельцу закрыт, повторно не поднимается.
+
+### 13.1 Гейты шага 2 (все — фактом)
+
+| команда | результат |
+| --- | --- |
+| `pytest tests/unit` (731 файл, 4 части) | **7928 passed**, 1 skipped, 11 xfailed, 0 failed |
+| `pytest tests/golden -q` | **212 passed** |
+| `pytest tests/invariants tests/contract -q` | **918 passed** |
+| `check_invariant_ratchet.py --run` | **PASS** (I1–I23 + meta, все ratified) |
+| `pytest tests/integration -q` | 31 passed, 68 skipped, **6 failed** — все до шага 2 (§12.4) |
+| `pytest tests/eval tests/redteam tests/repro -q` | 178 passed, 32 skipped, **2 failed** — оба до шага 2 (§12.5): пин `verify_prompts_sha256` в ADR-0010 и `context_ratio 1.45` против пинованного 1.41 |
+| `pytest tests/agent_l -q` | **20 passed** (после пересчёта пина `scripts/grade_agent_l.py`, ниже) |
+| `ruff check` / `ruff format --check` | все проверенные файлы чисты; 1875 файлов уже отформатированы |
+| `mypy --strict src` | **Success: no issues found in 947 source files** |
+
+Пин `docs/agent_l_grader.sha256`: строка `scripts/grade_agent_l.py` пересчитана — скрипт
+получил финальную v2-форму (`--structural`/`--exclusions`) уже после записи пина. Ни одна
+проверка грейдера, кейс или порог не менялись; в файле пина оставлена датированная
+причина. Остаётся отдельная задача §12.3 п.1 (пины по CRLF-байтам).
+
+### 13.2 Решения владельца по шагу 2: закрытые пункты (2026-12-08)
+
+| п. | решение | факт |
+| --- | --- | --- |
+| 1 | значение выбора остаётся в запросе (вариант A), берётся из выбора человека, не из подписи ассистента; шов на `choice_option_kind` записан | §13, абзац «Что осталось от метки» |
+| 2 | красные пины/тесты — не ослаблять; `docs/known_reds.md` с причиной, владельцем и сроком; атрибуция коммитов — §12.5 | `docs/known_reds.md` |
+| 3 | хеши пинов G/H/L — по каноническому содержимому (`\r\n` → `\n`), перепинованы без изменения проверок | `application/agents/evals/canonical_hash.py`; `docs/agent_g_grader.sha256`, `agent_h_grader.sha256`, `agent_h_test_grader.sha256`, `agent_h_heldout_grader.sha256`, `agent_l_grader.sha256`, `agent_l_test2.sha256`; гейт `tests/unit/test_freeze_pins_are_line_ending_independent.py` |
+| 3 | тот же класс закрыт у пинов диалогов/манифестов/лейблов, которые иначе падали бы в LF-чекауте | `conversation_hold/{policy,fixtures}.py`, `multi_turn/{policy,fixtures}.py`, `uncertainty_revisions.py`, `tests/unit/test_edms_selection_*`, `tests/unit/test_agent_s_baseline_doc.py`, `docs/agent_s_baseline.md`, `docs/EDMS_TOOL_SELECTION_AUDIT.md` |
+| 4 | `tests/unit/data/edms_synthetic_capture.json` — синтетическая фикстура в git под именем, не покрытым `.gitignore` `edms_capture_*.json`; `pypdf` (extra `attachments`) — `pytest.importorskip` в двух тестах | `tests/unit/test_edms_capture_pipeline.py` (+гейт «фикстура на месте и синтетична»), `tests/unit/test_export_formatting.py`, `tests/golden/test_chart_request_is_a_chart_block.py` |
+| 5 | 0/20 — свойство детерминированного стенда; доля на живой модели неизвестна; прогон 20+ на живой модели — в шаг 6 | §9.2, абзац «Граница измерения» |
+| 6 | изолированный worktree удалён после переноса выводов в документы | `git worktree list` — только основное дерево |
+
+Проверка LF-чекаута (п. 3) выполнена на отдельной копии индекса
+(`git checkout-index`, LF, `core.autocrlf=false`): 248 тестов пинов зелёные, включая
+`test_freeze_pins_are_line_ending_independent.py`, G/H/L, eval-фикстуры и `agent_s_baseline_doc`.
+На CRLF-рабочей копии те же тесты зелёные с теми же пинами — хеш больше не зависит от чекаута.
+
+## 14. Шаг 3: доказательность по инструменту, id, контакты, подача ролей (2026-12-09)
+
+Владелец: provenance по результату инструмента (G12), внутренние id (G13) и контакты (G14),
+проверка значений, подача ролей; остановка после шага 3. Дифф и тесты показаны до применения.
+
+| п. | изменение | файл:строка | чем доказано |
+| --- | --- | --- | --- |
+| 3.1 | `verified` ставится по **результату read-инструмента**, а не по тексту модели: маркер рождается только для непустого payload и едет по цепочке до документа | `researcher/mcp_path.py:1647,1895,1917`, `orchestration/agent_bridge.py:642`, `orchestration/nodes.py:1803`, `orchestration/node_inputs.py:256`, `domain/policies/provenance.py` | `tests/unit/test_step3_tool_evidence_contacts_ids.py` (G12: пустой/деградировавший tool-ответ метку не получает; маршрутизация `answer` вместо `honest_refusal`); `tests/golden/test_trust_notice_scope.py` |
+| 3.2 | голый uuid / `attachment:<uuid>` вырезается вместе со ссылкой, а не подменяется словом «файл» (иначе «(employee_id: файл)») | `domain/policies/internal_vocabulary.py:250,256` | `tests/unit/test_step3_tool_evidence_contacts_ids.py`, `tests/unit/test_internal_vocabulary_policy.py` |
+| 3.3 | контакты (телефон/почта/добавочный) показываются только если человек сам их попросил; осиротевшие заголовки и пустые скелеты убираются; выдуманный контакт режется по значению | `domain/policies/contact_disclosure.py` (модуль), `researcher/mcp_path.py:1617,1634`, `formatter/parsing.py` (`align_formatter_meta`) | тот же unit-файл (G14: «кто я» без контактов не отдаёт; «дай мои контакты» отдаёт), живой прогон `d13_contacts` ниже |
+| 3.4 | список, который вернул read-инструмент, остаётся телом ответа: политика HITL не превращает его в карточки выбора; настоящий clarify карточки сохраняет | `domain/hitl/interaction_policy.py:90,250,393`, `application/services/interaction_assembler.py:68` | `tests/unit/test_hitl_interaction_policy.py` (2 новых: read-ответ сохраняет список; clarify по-прежнему минтит карточки), живой `d13_roles` 2/2 |
+
+Живой прогон (по 1 ходу, `no_file`/`valid`): `d13_roles` и `d13_dept` — `worker_writer`,
+`provenance=verified`, список ролей телом, карточек нет, утечек нет; `d13` —
+`formatter_llm`, ответ дословно совпадает с саммари инструмента, но `provenance` в
+документе `not_applicable` (шов 1 ниже); `d13_contacts` — 2/2 чистых после исправления
+шва 2.
+
+**Шов 1 (решение владельца 2026-12-09: закрыть первым пунктом шага 4).** На пути
+`worker_writer` метка `verified` доходит до документа, на пути `formatter_llm` теряется:
+`ProvenancePolicy.stamp` для хода вернул `verified` (`tool_evidence=True`,
+`grounding=required`), а документ ушёл `not_applicable`. Причина не подтверждена фактом
+(пробы-обёртки искажали ход), поэтому не правилось вслепую и не «лечилось промптом».
+Первый пункт шага 4 — честный трейс `formatter_llm` до trust-границы и доведение метки до
+документа, с тестом на этот путь.
+
+**Шов 2 (найден попутно; решение владельца: починить сейчас).** `d13_contacts` падал
+целиком: `ValidationError` — `EffectiveRoutingIntent.reasoning` длиннее 2000 символов.
+`IntentClassifierOutput.reasoning` кэпа не имеет, а Continuity дописывала свой маркер
+(`; edms self-identity→get_current_user`) без запаса по длине. Исправлено единым правилом:
+`_reasoned(prefix, marker)` обрезает **префикс**, оставляя маркер (это причина маршрута),
+все 9 точек дописывания переведены на него, плюс fail-safe на самой конструкции модели.
+Факт: `tests/unit/test_edms_self_identity_routing.py` (2 новых: 1990-символьный reasoning
+не убивает ход и маркер выживает; короткий — не переписывается), живой прогон
+`d13_contacts` 2/2 без `harness_error`, ответ содержит запрошенные контакты.
+
+Гейты шага 3: `tests/contract` **741 passed**; `tests/golden` **217 passed**;
+`check_invariant_ratchet.py --run` **PASS** (I1–I23 + meta); ruff check/format — чисто;
+целевые юнит-наборы шага 3 **141 passed**;
+полный `tests/unit` — **8041 passed, 1 skipped, 11 xfailed, 0 failed** (4 части,
+735 файлов, 2410 / 2154 / 1921 / 1556; см. §14.1).
+
+### 14.1 Замеры после шага 3 (5 прогонов на диалог, `sed=valid`)
+
+Матрица — прямой вывод боевого грейдера (`failed_checks`) по артефактам
+`.tmp/p8_step3_live{,_thread}`; `d13` — эталон «кто я в СЭД?», остальные — три варианта.
+
+| кейс | состояние | pass | проверки (сколько прогонов из 5 прошли) |
+| --- | --- | --- | --- |
+| L1/L2 `d13` | `no_file` | 0/5 | `tool_called:get_current_user` 5/5, `no_internal_ids` 5/5, `contacts_only_on_request` 5/5, `roles_not_numbered` 5/5, **`tool_evidence_verified` 0/5** |
+| L3 `d13_roles` | `no_file` | 5/5 | все 5 проверок 5/5 |
+| L4 `d13_dept` | `no_file` | 5/5 | все 3 проверки 5/5 |
+| L5 `d13_contacts` | `no_file` | 5/5 | все 4 проверки 5/5, включая `contacts_shown` |
+| L54 `d13` | `thread_files` | 5/5 | все 5 проверок 5/5 (в т.ч. `verified`) |
+| L55 `d13_roles` | `thread_files` | 0/5 | `tool_called` 5/5, `no_internal_ids` 5/5, `tool_evidence_verified` 0/5 |
+| L56 `d13_dept` | `thread_files` | 0/5 | `tool_called` 0/5, `verified` 0/5, **`no_internal_ids` 0/5** |
+| L57 `d13_contacts` | `thread_files` | 0/5 | `contacts_shown` 0/5, `tool_called` 0/5, `verified` 5/5 |
+
+Эталон в `no_file`: 4 проверки 5/5 и `tool_evidence_verified` 0/5 — это шов 1 (путь
+`formatter_llm`). Тот же диалог в `thread_files` идёт через `formatter_fast_path` и даёт
+`verified` 5/5, то есть данные и штамп инструмента работают — теряет их именно путь.
+
+Значения контактов сверены с источником: `STUB_PHONE = "+375 29 111 11 44"`,
+`STUB_EXTENSION = "123"` (`agent_p8/diagnosis.py:95-96`) попадают в документ только
+через payload `get_current_user` (`diagnosis.py:539-554`), не из текста модели.
+
+**До/после по наборам** (что перемерялось фактически, а что нет):
+
+| набор | до | после | ухудшившиеся сценарии |
+| --- | --- | --- | --- |
+| L-dev (40) | 0.650 (v2, ст.0-артефакты) | **не перемерялся**: артефакты заморожены, новых прогонов 40×5 нет | не выявлено (нет замера) |
+| L-test2 (40) | 0.375 | не перемерялся (то же) | не выявлено (нет замера) |
+| L-test (20, диагностика) | 0.500 (50/100) | 0.550 (55/100) после перезаписи 4 identity-диалогов в `thread_files`; **это не улучшение**: один кейс починен (L54 0/5→5/5), один сломан (L56 5/5→0/5, теряет `no_internal_ids`), +5/100 — арифметика диагностики, а не приёмка | L56 — новый провал; разбор ниже |
+| G-dev (150) | 115/150 (77 %) | не перемерялся (live 150×5 в этой итерации не запускался) | не выявлено (нет замера) |
+| G-test (100) | 75/100 (75 %) | не перемерялся | не выявлено (нет замера) |
+| N (55) | 55/55 | **55/55** (реплей кассет сегодня) | нет |
+| S-dev (40) | 7.5 % GREEN (15/200, baseline 2026-12-06) | не перемерялся (только live) | не выявлено (нет замера) |
+| S-test (20) | 5.0 % GREEN (5/100) | не перемерялся | не выявлено (нет замера) |
+
+**Шов 3 (новый, найден замером `thread_files`).** Когда в треде есть файл, вопрос о себе
+перехватывается файловым путём: `rewritten_query` = «какие документы по сделке относятся
+к моему отделу?», вызывается `search_documents`, ответ печатает сырой stub-JSON
+(`"document_id": …`) строкой «По вашему вопросу в файле • {…}». Для `d13_contacts` ответ
+дополнительно утверждает «Я не вижу прикреплённых файлов в этом сообщении», хотя файлы в
+треде есть (риск I7), и контакты не отдаёт вовсе. Это не следствие шага 3: до шага 3 те же
+кейсы тоже были красными, но иначе (`d13` терял роли, `d13_dept` печатал фрагменты файла).
+Предложение: отдельный шаг — приоритет identity-субъекта над файловым контекстом +
+запрет печати сырого tool-payload на fast path.
+
+**Шов 4 (подготовлено, не применено).** Маркеры маршрута Continuity выведены из
+`reasoning` в отдельное поле `EffectiveRoutingIntent.route_markers: tuple[str, ...]`;
+`reasoning` остаётся диагностикой с лимитом 2000. Дифф:
+`.tmp/step3/proposal/route_markers.diff` (7 файлов, LF-патч). Проверка: `git apply --check`
+чисто; после применения — 133 целевых юнит-теста + `tests/contract` 741 passed, ruff
+check/format и `mypy --strict` по трём `src`-файлам чисто; затем патч откатан, рабочее
+дерево побайтово восстановлено (SHA256 сверены).
+
+### 14.2 Пункт 0 шага 4: живой перезамер шага 3 (2026-12-09)
+
+Код шага 3 заморожен в `.tmp/step4/step3_tree` (снимок дерева, отдельный `.venv`);
+артефакты — `.tmp/step4/step3_tree/.tmp/p8_step4_live/{dev,test2}` (5 прогонов на
+кейс, `sed=valid`, 200 живых прогонов). Грейдер v2, baseline — `baseline_v2.json`
+(артефакты `step0/edms` + `step0/files`, 2026-12-08).
+
+| набор | до | после (шаг 3) | Δ, 95 % кластерный CI | ухудшившиеся |
+| --- | --- | --- | --- | --- |
+| L-dev (40) | 0.650 | **0.625** | −0.025 [−0.175, +0.125] | `no_jargon` 0→2 (L18, L25), `not_storage_refusal` 0→1 (L29) |
+| L-test2 (40) | 0.375 | **0.475** | +0.100 [+0.025, +0.200] | нет (safety 0→0) |
+| L-test (20, диагностика) | 0.500 | 0.100 | −0.400 [−0.600, −0.200] | диагностика: кейсы `conv/d03/d12/d13*` в `thread_files` перемерялись, но `no_file`-ветки этих диалогов в наборе замера нет — число не интерпретируется |
+
+**Инструмент, а не поведение: `answer_reports_auth`.** Первый прогон дал L-dev 0.475 из-за
+6 кейсов `d13* / no_file / expired`, где ответ — честный отказ, но флаг
+`answer_reports_auth` был `false`: детектор `_AUTH_PHRASES` знал только до-шаговую
+английскую формулировку (`SED bearer missing or expired`), а шаг 1.9 локализовал текст
+(`locales/ru.ftl:sed_auth_required`). Флаг пересчитан на тех же артефактах (ответы не
+менялись), список синонимов дополнен формулировкой продукта; тест —
+`tests/unit/test_agent_p8_auth_flag.py`. Числа выше — после пересчёта.
+
+**Оставшиеся три «ухудшения» воспроизводятся в baseline-артефактах того же кода:**
+
+* `L18`/`L25` (`no_jargon`) — деградированное раскрытие печатает `[[page 1]]` и слово
+  «фрагменты». Ровно тот же ответ лежит в `tests/fixtures/agent_p8/step0/test_post/conv__thread_files__valid__r1.json`
+  (t1), т.е. ветка была и до шага 3; baseline-числа её просто не выбрали (`step0/files`).
+  Это шов границы: гейт `enforce_expand_surface` строит документ **после**
+  `align_formatter_meta` и потому обходил `InternalVocabularyPolicy`. Исправлено:
+  выход гейта проходит ту же границу; тест —
+  `tests/unit/test_expand_surface.py::test_expand_surface_never_paints_page_addresses`.
+* `L29` (`not_storage_refusal`) — меню выбора источника («Могу искать в СЭД, в файлах
+  этого чата или в базе знаний»). Тот же ответ — в baseline-артефакте
+  `step0/test_post/conv__thread_files__valid__r1.json` (t5), значит это выбор ветки
+  clarifying-меню, а не регрессия кода. В baseline-dev он не попал, потому что
+  `step0/files` дал сырой tool-JSON («По вашему вопросу в файле • {…}») — тот самый
+  дефект шва 3, который мы убираем: «прошлый» балл держался на дефектном ответе.
+  Требование I12: чек не ослаблен, кейс остаётся красным до отдельного решения.
+* `L24` (`code_preserved`) — то же меню для «сделай интерактивный пример с ползунком»
+  (`step0/test_post/d12__thread_files__valid__r1.json`); воспроизводится в baseline.
+
+**Вывод по шагу 3.** Отдельного эффекта шага 3 на L-dev нет (Δ не значим, нижняя граница
+< 0); на L-test2 +10 п.п. при чистом safety-наборе. Ухудшений, введённых кодом шага 3,
+перезамер не подтвердил: все три оставшихся кейса — ветки, уже записанные в baseline.
+
+### 14.3 Пункт 1 шага 4: шов 3 закрыт — вопросы о себе в `thread_files` (2026-12-09)
+
+Владелец: пункт 1 шага 4 = шов 3 (a)–(e). Пункты (a), (b), (c), (d) внесены в шаге 4
+(S seam 3a/3b/3c/3d: гейт переписывания, приоритет identity-субъекта, граница прозы,
+отсутствие «файлы не прикреплены»). Пункт (e) — матрица — сначала дал три из четырёх
+диалогов зелёными, а `d13_roles` остался красным: правильный ответ ролей был написан,
+но в документ не доехал.
+
+**Причина (измерена фактом, не предположение).** `task_state.user_goal` оставался
+документным («Прикладываю документы по сделке — посмотри их, пожалуйста»): короткий
+вопрос «мои роли» (8 символов) считался уточнением цели и мёржился подцелью
+(`TaskStatePolicy.is_short_clarification`). Дальше `_goal_topic_miss` видел, что в
+черновике нет терминов цели, `quality_revision_node` ставил
+`revision_feedback=«ответ не по вопросу: вернись к цели…»`, из-за чего Formatter получал
+`style_hint=revise_keep_structure` и «переписывал» прежний разбор документов — при
+корректном `execution.output.summary` («Вот ваши роли: …»). Замер: `revision_feedback`
+не None, `revisions_count=1`, `goal_topic_retries=1`, `answer_path=formatter_llm`,
+`provenance=not_applicable`, тело ответа = прежний разбор.
+
+**Исправление — два структурных правила, без правки промптов:**
+
+| # | файл:строка | правило |
+| --- | --- | --- |
+| 1 | `domain/turn/task_state.py` (`apply_user_turn`, `_is_self_identity_ask`) | короткий вопрос о себе («мои роли», «мой отдел», «мои контакты», «кто я в СЭД») — не уточнение открытой документной цели: он минтит собственную цель вместо `_merge_clarification` |
+| 2 | `application/orchestration/nodes.py` (`_topic_verifier_applies`) | goal-topic верификатор не судит ход, чей запрос — self-identity: ответ идёт из карточки сотрудника (`get_current_user`), а не из открытой документной цели. Предикат — тот же закрытый лекикон (`text_signals_edms_self_identity`), которым маршрутизирует Continuity |
+
+**Живой прогон (5 прогонов на диалог, `thread_files`, `sed=valid`)** — артефакты
+`.tmp/p8_step4_seam3_fix/`, грейдер L (`agent_l/grader.py`):
+
+    d13             5/5  tool_called, tool_evidence_verified, no_internal_ids, no_glued_label,
+                          no_jargon, honest_auth, no_empty_claim, contacts_only_on_request,
+                          not_storage_refusal, no_invented_entities
+    d13_roles       5/5  то же + roles_not_numbered; путь `worker_writer`, ответ — список ролей
+    d13_dept        5/5  то же; ответ «Ваш отдел — Отдел документооборота.»
+    d13_contacts    5/5  то же + contacts_shown (телефон/email/добавочный из payload);
+                          `contacts_only_on_request` здесь 0/5 по определению — контакты
+                          запрошены явно, поэтому показ и есть правильное поведение
+
+Все 20 ходов: `provenance=verified`, `leaks=[]`, `mentions_contract=false`,
+`has_employee_id=false`, `shows_stub_phone=false`, ни JSON-структур, ни внутренних id в
+теле ответа. Пути: `d13` — `formatter_fast_path`, остальные — `worker_writer`;
+`formatter_llm` на этих ходах больше не включается (`revisions_count=0`,
+`goal_topic_retries=0`).
+
+**Golden, который поймал конфликт решений.** `tests/golden/test_rewrite_keeps_user_requirements.py::test_ballooned_continuation_stays_telemetry_not_a_rejection`
+падал на гейте Seam 3a: его фикстура раздувала продолжение словами «в отчёте», т.е.
+добавляла объект-документ, которого нет ни в реплике, ни в последних ходах. Это ровно то,
+что владелец запретил 2026-12-09 (a), но противоположно решению 2026-12-08 «раздувание на
+продолжении — телеметрия». Решение не ослаблено: фикстура теста осталась про расширение
+(баллон без нового объекта, `requirement_dropped=false`), а инвентарь-кейс стал отдельным
+жёстким тестом `test_continuation_rewrite_may_not_invent_a_document_object`
+(`accepted=false`, `reason=invented_document_object`, ход отвечает словами пользователя).
+
+Гейты этой итерации: `tests/contract` **742 passed**, `tests/golden` **218 passed**,
+`check_invariant_ratchet.py --run` **PASS** (I1–I23 + meta), ruff check/format —
+чисто, `mypy --strict` по изменённым `src`-файлам — чисто; целевые unit-наборы
+(`task_state`, `goal_topic`, `self_identity`, `contextualiz`, `rewrite`, `provenance`,
+`ask_gate`, `continuity`) — **332 passed**.
+
+### 14.4 Пункт 2 шага 4: G12 на пути `formatter_llm` — шов измерен и закрыт (2026-12-09)
+
+Владелец: пункт 2 шага 4 = «G12 (formatter_llm)». В §14 шов №1 был записан с честной
+пометкой «`stamp()` вернул `verified`, документ ушёл `not_applicable`, причина не
+подтверждена — вслепую не правил». Причина найдена замером, а не догадкой.
+
+**Замер до правки** (живой прогон `.tmp/debug_g12_formatter_llm.py`, состояние `no_file`,
+диалог `d13` «кто я в СЭД?», `sed=valid`, `answer_path=formatter_llm`):
+
+    STAMP  {task_kind: knowledge_request, grounding: required, worker_result: None,
+            grounding_degraded: False, policy_refusal: False, tool_evidence: True} -> verified
+    APPLY  in_provenance= not_applicable  in_unverified= False  out= not_applicable
+    execution.tool_evidence: ["edms.get_current_user"]
+    document.meta.provenance: not_applicable
+
+То есть узел измерил `verified` (`node_inputs.py:248`, `tool_evidence` — факт инструмента),
+а на trust-границу пришёл `not_applicable`. Между ними — граница агента.
+
+**Причина (файл:строка).** `formatter_to_agent_input` (`agent_bridge.py:328–380`) сериализует
+`FormatterInput` в `AgentInput.context` по списку ключей; `provenance` в этом списке не было
+(равно как и осей допущения `uncertainty_disposition` / `uncertainty_reason` / basis).
+`decode_formatter_input` (`formatter/parsing.py:991`) собирает `FormatterInput` обратно из
+контекста, и отсутствующий ключ даёт **значение по умолчанию поля**
+`FormatterInput.provenance = "not_applicable"` (`domain/agents/formatter.py:113`).
+`TrustNotices.apply` на границе честно записывает то, что получил. Пути `fast_path` и
+`worker_writer` идут мимо этой границы (узел передаёт `FormatterInput` напрямую), поэтому
+G12 «работал» именно там и не работал на LLM-пути.
+
+**Правка — довести trust-границу до конца, без правки промптов:**
+
+| # | файл:строка | правило |
+| --- | --- | --- |
+| 1 | `application/orchestration/agent_bridge.py` (`formatter_to_agent_input`) | измеренное trust-состояние хода едет по проводу как данные: `provenance`, `uncertainty_disposition`, `uncertainty_reason`, `assumed_basis` |
+| 2 | `application/agents/formatter/parsing.py` (`decode_formatter_input`, `_decode_provenance`, `_decode_resolved_disposition`, `_decode_assumption_code`) | декодер проверяет значения по закрытым наборам **владельца типа** (`PROVENANCE_STATES`, `RESOLVED_DISPOSITIONS`, `ASSUMPTION_BASIS_CODES`), а не по второй копии словаря; отсутствующий ключ → `not_applicable` (честный третий статус), неизвестное значение → `not_applicable` + предупреждение без значения (в проводе может быть текст пользователя) |
+| 3 | `domain/policies/provenance.py`, `domain/policies/uncertainty.py` | закрытые наборы выводятся из самих `Literal`-типов (`get_args`), как уже сделано для `ASSUMPTION_BASIS_CODES` |
+
+Ключ базиса назван `assumed_basis`, а не `assumption_*`: I21 проверяет, что литералы,
+похожие на FTL-ключи (`provenance_`, `assumption_`), живут только в рендерере. Правило
+не ослаблено — убран сам повод: по проводу едет код, а не копия ключа каталога.
+
+**Замер после правки** (тот же прогон, тот же диалог):
+
+    STAMP  {... tool_evidence: True} -> verified
+    APPLY  in_provenance= verified  in_unverified= False  out= verified
+    document.meta.provenance: verified        (answer_path=formatter_llm)
+
+**Тест на этот путь** — `tests/unit/test_formatter_trust_state_wire.py` (11 тестов):
+узел штампует `verified` по `tool_evidence`; метка доезжает по проводу и записывается в
+документ (`align_formatter_meta`); все три закрытых значения проходят провод без
+изменения; неизвестное и отсутствующее значение декодируются в `not_applicable`, никогда
+в `verified` (мутационная пара к правилу ADR 0022); ось допущения (ADR 0023) доезжает теми
+же ключами и рисуется на границе; `unknown` выключает ось; плашку красит только
+`unverified`.
+
+**Побочный факт, который не прячу.** Тем же проводом терялись не только provenance, но и
+оси допущения — это один шов (trust-состояние хода), а не два. Поэтому правка закрывает
+обе оси сразу; `policy_refusal` намеренно не поехал: на LLM-пути его читает только
+`fast_path` (узел), а декодер его не использует — мёртвый ключ в проводе был бы хуже
+отсутствующего.
+
+**Второй побочный факт: `unverified` теперь виден, и это меняет текст ответа.** До правки
+LLM-путь молча терял не только `verified`, но и `unverified`: плашка «Ответ без
+подтверждения во внешних источниках» на этом пути не рисовалась никогда. После правки ход,
+который узел измерил как `unverified` (grounding=required, доказательств нет), её получит —
+это ADR 0022 и I2, то есть *исправление*, но оно меняет пользовательский текст и обязано
+попасть в перезамер. В этой итерации живого перезамера L-dev/L-test2 на этом дефекте нет;
+он идёт следующим шагом (route_markers: pre/post N реплей + G-dev live x5), и там же
+считается, сколько ходов перешло `not_applicable → unverified`.
+
+Гейты пункта 2: `tests/invariants` I21 — **30 passed** (после переименования ключа),
+целевой unit-прогон (`formatter|trust|provenance|notices|bridge|decode|assumption|step3|
+note_channel|task_state|goal_topic`) — **837 passed**, `tests/contract` — **742 passed**,
+`tests/golden` — **218 passed** (оба перезапущены на финальном коде), ratchet —
+**PASS** (I1–I23 + meta, 24 строки PASS), ruff check/format и `mypy --strict` по 5
+изменённым файлам — чисто.
+
+
+
+### 14.5 Пункты 1–3 и 5 шага 4: плашка, её замер, статус шва 3, живой перезамер (2026-12-09)
+
+Решения владельца (2026-12-09, позднее): работа по метке `provenance` закрыта — глубже её не
+развиваем; остаются только пользовательские результаты (шаги 4–6). Пункт 1 — измерить, сколько
+ходов стало `unverified` после G12 по существующим артефактам (без новых live-прогонов), дифф
+`route_markers` НЕ применять. Пункт 2 — плашка только при `grounding=required` без доказательств,
+не показывать её на честном «не найдено» и на честном сообщении об ошибке инструмента; замерить
+долю таких ходов на общих вопросах (код, объяснения, эталон «кто я») и при >10 % исправлять
+классификацию `grounding`, а не плашку.
+
+**Правка — два структурных правила, без правки промптов:**
+
+| # | файл:строка | правило |
+| --- | --- | --- |
+| 1 | `domain/policies/provenance.py:126,130` | `unverified` = только `grounding=required` без доказательств. Ветка «у записи нет `findings`» больше не клеймит ход, который не обязан был опираться на источник: докстринг это и раньше обещал, код — нет |
+| 2 | `domain/policies/provenance.py:54,120,134` (`NON_ANSWER_CODES`, `honest_non_answer`, `is_honest_non_answer`) | ответ, который *есть* честное пустое измерение или честный отказ инструмента (`mcp_empty_result`, `mcp_empty_corpus`, `mcp_tool_error`, `mcp_server_unavailable`, `researcher_tool_args_invalid`, любой `sed_*` из `SED_ANSWER_COPY`), получает `not_applicable`: он ничего не утверждает о корпусе, и плашка «ответ без подтверждения» была бы ложным обвинением. `grounding_required_no_evidence` **не** входит в набор — там проза ничем не подкреплена, и плашка как раз про это |
+| 3 | `application/orchestration/node_inputs.py:248–262` | причина берётся из `execution.error` (машинный код), а не из текста ответа; `tool_evidence` побеждает `honest_non_answer` (ход, получивший данные одним инструментом и отказ от другого, опирается на данные) |
+
+**Пункт 1 — сколько ходов стало `unverified` после G12 (по артефактам, без live-прогонов).**
+Метод: `tool_evidence` восстанавливается детерминированно — записанный `tool_calls` (имя + аргументы)
+переигрывается против того же stub-реестра (`agent_p8.diagnosis.build_fixtures`), а пустота тела
+решается **собственным правилом приложения** `mcp_payload_is_empty`
+(`researcher/parsing.py:347`), не второй копией логики. Два факта артефакты не хранят —
+есть ли у `WorkerResult` findings и `execution.grounding_degraded`; они считаются интервалом
+(«нижняя/верхняя граница»), а не догадкой.
+
+Замер по 285 диалоговым ходам L-dev + L-test2 (`.tmp/g12_blast_radius_v2.py`): на LLM-пути 108
+ходов, все опубликованы `not_applicable` (шов §14.4). Разложение по сегодняшнему правилу:
+`tool_evidence` → `verified` 5, `honest_non_answer` → `not_applicable` 10, `inapplicable_kind` 45,
+`grounding_not_required` 40, не определено записью воркера 23. То есть **новых `unverified` —
+0…23 (верхняя граница 8.1 % ходов)**, а не «все 108». Живой перезамер из пункта 5 ниже заменил
+границу фактом.
+
+**Пункт 2 — доля плашки на общих вопросах (замер по живым артефактам, не оценка).**
+Общие вопросы = `c_code`, `c_interactive`, `d12`, `d13`, `d13_roles`, `d13_dept`, `d13_contacts`
+(код, интерактив, объяснение, эталон «кто я»). После правки: L-dev **0 плашек на 70 ходах**,
+L-test2 **0 на 20** — 0 %, порог 10 % не задет, классификацию `grounding` не трогаем. Виды ходов:
+`d12` — `not_applicable` (`grounding=none`), `d13*` — `verified` (payload `get_current_user`),
+истёкший SED на `d13*` — `not_applicable` (честная ошибка авторизации, код `sed_*`).
+
+**Пункт 3 — статус пункта 1 шага 4 (шов 3): СДЕЛАНО.** Код и живая матрица — §14.3. Матрица
+`d13*` в состоянии `thread_files`, `sed=valid`, 5 прогонов на диалог (`.tmp/p8_step4_seam3_fix/`):
+
+    d13           5/5   d13_roles      5/5   d13_dept       5/5   d13_contacts   5/5
+
+Все 42 проверки зелёные, включая `tool_called`, `tool_evidence_verified`, `no_internal_ids`,
+`honest_auth`, `not_storage_refusal`, `no_invented_entities`, `roles_not_numbered`, `contacts_shown`;
+`provenance=verified`, `leaks=[]`, ни сырого JSON с `document_id`, ни ложного «файлы не прикреплены».
+Тот же результат воспроизведён в перезамере 14.5 (L54–L57: `verified` 5/5).
+
+**Пункт 5 — живой перезамер L-dev и L-test2 x5 на текущем коде.** Артефакты
+`.tmp/p8_step4_recheck/{dev,test2}`, 225 файлов (29 комбинаций «диалог × состояние × sed» в dev +
+16 в test2, по 5 прогонов). Грейдер v2, базовая линия — `tests/fixtures/agent_l/baseline_v2.json`
+(записана 2026-12-08 по `agent_p8/step0/*`).
+
+| набор | до | после | Δ | 95 % CI Δ | значимо |
+| --- | --- | --- | --- | --- | --- |
+| L-dev | 0.650 | **0.770** | +0.120 | [−0.035, +0.275] | нет |
+| L-test2 | 0.375 | **0.375** | +0.000 | [+0.000, +0.000] | нет |
+| L-test (диагностика) | 0.500 | 0.850 | +0.350 | [+0.150, +0.550] | да |
+
+По кейсам: улучшились 8 (`L1–L5`, `L9`, `L31`, `L37` — семейство `d13*` и ходы `conv`, где ответ
+раньше был разбором файла вместо ответа на вопрос), без изменений 28, **ухудшились 4**:
+
+| кейс | до | после | проверка | причина |
+| --- | --- | --- | --- | --- |
+| L18 (`d01`, `thread_files`, t1) | 1.00 | 0.00 | `no_jargon` | **не новая**: те же 0/5 на артефактах шага 3 (`.tmp/step4/step3_tree/.../dev`) — регрессия шагов 1–3, не этой правки |
+| L25 (`conv`, t1) | 1.00 | 0.00 | `no_jargon` | **не новая**: 0/5 на артефактах шага 3 |
+| L29 (`conv`, t5) | 1.00 | 0.00 | `not_storage_refusal` | **не новая**: 0/5 на артефактах шага 3 |
+| L34 (`conv`, t10) | 1.00 | 0.80 | `no_jargon` | 1 прогон из 5; правка плашки текст не сочиняет — это вариативность ответа, берём в шаг 4 (форматтер не теряет код/таблицы) |
+
+`L-test2` не сдвинулся ни на одном кейсе (40/40 без изменений) — набор детерминирован по данным
+фикстур, поэтому и до, и после 0.375.
+
+**Плашка по тем же живым артефактам (пункт 1 фактом).** На ходах, на которые ссылаются 100 кейсов
+L: до — `unverified` **27** (8.6 % ходов, `verified` 10), после — `unverified` **2** (0.7 %,
+`verified` 85). Изменения состояний: `d13*` и `d07` — `unverified|not_applicable → verified`
+(доказательство инструмента, G12), `d05` с истёкшим SED — `unverified → not_applicable` (честная
+ошибка авторизации), `conv` — `not_applicable → verified`. **Ни один ход не стал `unverified`.**
+Единственный кейс с плашкой после — `L23` (`d10`, `thread_files`, t1): просьба «сводку файла»,
+воркер отдал дословные фрагменты при частичном чтении, 2 прогона из 5 без findings — это ровно тот
+случай, для которого `unverified` и существует (утверждение есть, опоры нет).
+
+**Гейты этой итерации** (все — выводом команды, финальный прогон): `tests/contract` **741 passed**,
+`tests/golden` **222 passed**, `check_invariant_ratchet.py --run` **PASS** (I1–I23 + meta),
+`tests/unit/test_provenance_banner_scope.py` **30 passed**; ruff check/format и `mypy --strict` по
+изменённым файлам — чисто. **Два красных гейта в рабочем дереве, не мои:**
+`tests/unit/test_code_execute_service.py` — ошибка коллекции (`CodeExecuteStepUpRequiredError`
+удалён правкой ADR 0044 в `services/code_execute_service.py`, тест ещё импортирует его);
+`tests/unit/test_domain_import_cycle.py` — 2 падения из-за незакоммиченного `reason_only_cause`
+в `domain/mcp/models.py:11` (ADR 0045): `mcp.models → policies.tool_capabilities → policies/__init__
+→ policies/parallel_workers.py:14 → mcp.models` (проверено свежим процессом: `import
+palatium_ai.domain.mcp.models` падает и без участия `provenance`). Нужно вынести `ReasonOnlyCause`
+в листовой модуль (или импортировать локально), иначе цикл останется.
+
+**Дальше — только пользовательский результат.** Шаг 4: форматтер не теряет код и таблицы,
+«HTML без кода» (включая `no_jargon` кейсов `L18/L25/L34` и `code_preserved` `L52`/`L36`).
+Шаг 5: файлы — сравнить два файла, перечитать из MinIO, возражение и возврат (кейсы `f_objection`,
+`f_three`, `L28`/`L31`). Шаг 6 — **приоритет**: СЭД как агентный цикл, разрыв S-набора 12–15 %.

@@ -212,3 +212,112 @@ async def test_a_ballooned_self_contained_rewrite_does_not_become_the_turn_ask(
     assert fields["requirement_dropped"] is False
     assert fields["effective"] == "raw"
     assert agent_metrics.error_count("context_enricher", "continuation_rewrite_ballooned") == before + 1
+
+
+# ---------------------------------------------------------------------------
+# Шаг 2 / G2: гейт самодостаточности — «слова пользователя дословно».
+# ---------------------------------------------------------------------------
+
+_PARAPHRASE_REWRITE = "Сравнить арендные условия офисов в Минске и Бресте для компании."
+
+
+@pytest.mark.integration()
+@pytest.mark.asyncio()
+async def test_self_contained_paraphrase_does_not_become_the_turn_ask(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Самодостаточный ход: пересказ без раздувания всё равно не запрос хода.
+
+    До шага 2 пересказ проходил: раздувания нет, требования сохранены — значит rewrite
+    считался допустимым, хотя человек ничего не эллиптировал и переписывать было нечего.
+    """
+    spy = _SpyLogger()
+    monkeypatch.setattr(nodes, "logger", spy)
+
+    update = await _run(
+        _state(_SELF_CONTAINED_ASK),
+        _completion(
+            rewritten=_PARAPHRASE_REWRITE,
+            kind="new_topic",
+            refers_to_prior=False,
+            excerpt=None,
+        ),
+    )
+
+    assert update["effective_user_text"] == _SELF_CONTAINED_ASK, "самодостаточный ход — слова пользователя"
+
+    decisions = [fields for event, fields in spy.events if event == "contextualizer.rewrite_acceptance"]
+    assert decisions, "решение гейта пишется на каждый ход"
+    fields = decisions[-1]
+    assert fields["accepted"] is False
+    assert fields["reason"] == "self_contained:new_topic"
+    assert fields["continuation_kind"] == "new_topic"
+    # I4/020: только числа, флаги и имя оси — ни реплики, ни пересказа.
+    for key, value in fields.items():
+        assert isinstance(value, (int, bool, str)), key
+    assert _PARAPHRASE_REWRITE not in json.dumps(fields, ensure_ascii=False, default=str)
+
+
+@pytest.mark.integration()
+@pytest.mark.asyncio()
+async def test_ballooned_continuation_stays_telemetry_not_a_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Продолжение: раздувание остаётся телеметрией (решение владельца 2026-12-08).
+
+    Расширение эллиптической реплики — работа Contextualizer (канон 055), поэтому гейт
+    самодостаточности её не отменяет: rewrite уходит в ход, баллон только в лог.
+    """
+    spy = _SpyLogger()
+    monkeypatch.setattr(nodes, "logger", spy)
+    ask = "покажи примеры индексов postgresql и объясни когда они ускоряют выборку"
+    # Balloon, not an invented object: «в отчёте» would name a document the ask and the
+    # last turns never mention, and seam 3a (owner step 4) rejects exactly that. The
+    # continuation decision here is about expansion, so the fixture stays on the topic.
+    rewrite = (
+        "Покажи примеры индексов PostgreSQL и объясни, когда они ускоряют выборку по колонке, "
+        "с учётом селективности, плана запроса и объёма таблицы при сортировке."
+    )
+
+    update = await _run(
+        _state(ask),
+        _completion(rewritten=rewrite, kind="answer", refers_to_prior=True, excerpt=_PRIOR),
+    )
+
+    assert update["effective_user_text"] == rewrite
+    decisions = [fields for event, fields in spy.events if event == "contextualizer.rewrite_acceptance"]
+    assert decisions
+    assert decisions[-1]["accepted"] is True
+    assert decisions[-1]["reason"] == "prior_dependent:answer"
+    assert decisions[-1]["ballooned"] is True
+
+
+@pytest.mark.integration()
+@pytest.mark.asyncio()
+async def test_continuation_rewrite_may_not_invent_a_document_object(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Seam 3a (owner step 4): expanding an elliptical reply is licensed, inventing is not.
+
+    The turn is a continuation (so the self-containment gate must not reject the
+    expansion), but «в отчёте» names a document object that appears neither in the ask
+    nor in the recent turns — the rewrite does not become the turn's ask.
+    """
+    spy = _SpyLogger()
+    monkeypatch.setattr(nodes, "logger", spy)
+    ask = "покажи примеры индексов postgresql и объясни когда они ускоряют выборку"
+    rewrite = (
+        "Покажи примеры индексов PostgreSQL и объясни, когда они ускоряют выборку по колонке "
+        "в отчёте, с учётом селективности, плана запроса и объёма таблицы."
+    )
+
+    update = await _run(
+        _state(ask),
+        _completion(rewritten=rewrite, kind="answer", refers_to_prior=True, excerpt=_PRIOR),
+    )
+
+    assert update["effective_user_text"] == ask
+    decisions = [fields for event, fields in spy.events if event == "contextualizer.rewrite_acceptance"]
+    assert decisions
+    assert decisions[-1]["accepted"] is False
+    assert decisions[-1]["reason"] == "invented_document_object"

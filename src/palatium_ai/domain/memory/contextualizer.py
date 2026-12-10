@@ -58,6 +58,10 @@ class ContextualizerOutput(BaseModel):
     # True when the slot Intent sees as missing is already filled: a completed HITL
     # pick (deterministic resume) or a prior-bound anaphora resolved from history.
     choice_slot_filled: bool = False
+    #: Machine coordinates of a completed HITL pick (step 2 / G2). The pick is carried as
+    #: data — the ask text keeps the person's own words and never the card's internal id.
+    choice_action_id: str | None = Field(default=None, max_length=120)
+    choice_option_kind: str | None = Field(default=None, max_length=40)
 
 
 class ContextualizerTaskResult(TaskResult):

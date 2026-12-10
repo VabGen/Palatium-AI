@@ -47,8 +47,6 @@ const SERVER_REASON_COPY: Record<string, MessageKey> = {
   code_execute_unavailable: 'code.error.unavailable',
   /** ADR 0029: invalid Run payload (400). */
   code_execute_request_invalid: 'code.error.requestInvalid',
-  /** ADR 0044: deployment needs MFA step-up, so the click falls back to the card (409). */
-  code_execute_step_up_required: 'code.error.stepUp',
 };
 
 /** Localized copy for a known server reason code, or `null` when the code is not ours. */

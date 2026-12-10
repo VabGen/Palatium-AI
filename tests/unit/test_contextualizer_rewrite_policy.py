@@ -112,3 +112,53 @@ def test_all_prior_dependent_kinds_are_accepted(kind: str) -> None:
 
     assert decision.accept is True
     assert decision.reason == f"prior_dependent:{kind}"
+
+
+def test_self_profile_ask_is_never_rewritten() -> None:
+    """Шов 3a: «мой отдел» — вопрос о себе, а не о файлах треда."""
+    decision = _decide(
+        "мой отдел",
+        "какие документы по сделке относятся к моему отделу?",
+        kind="answer",
+    )
+
+    assert decision.accept is False
+    assert decision.reason == "self_profile_ask"
+
+
+def test_self_profile_ask_keeps_original_without_prior() -> None:
+    decision = RewriteAcceptancePolicy.decide(
+        raw_ask="дай мои контакты",
+        rewritten="дай контакты отдела продаж",
+        has_assistant_prior=False,
+        continuation_kind="new_topic",
+    )
+
+    assert decision.accept is False
+
+
+def test_rewrite_cannot_invent_document_object_outside_dialog() -> None:
+    """Шов 3a: новая сущность-документ, которой нет ни в сообщении, ни в репликах."""
+    decision = RewriteAcceptancePolicy.decide(
+        raw_ask="Продолжай.",
+        rewritten="Продолжи разбор условий оплаты в договоре поставки.",
+        has_assistant_prior=True,
+        continuation_kind="answer",
+        recent_context="Пользователь: подготовь сводку по обращениям.\nАссистент: Сводка готова.",
+    )
+
+    assert decision.accept is False
+    assert decision.reason == "invented_document_object"
+
+
+def test_rewrite_may_reuse_antecedent_from_recent_turns() -> None:
+    """Антецедент допустим: объект назван в последних репликах, значит это не выдумка."""
+    decision = RewriteAcceptancePolicy.decide(
+        raw_ask="А по срокам?",
+        rewritten="Сравни сроки оплаты в договоре поставки с прошлым ответом.",
+        has_assistant_prior=True,
+        continuation_kind="answer",
+        recent_context="Пользователь: что в договоре поставки?\nАссистент: Договор поставки — срок 30 дней.",
+    )
+
+    assert decision.accept is True

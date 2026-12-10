@@ -164,6 +164,7 @@ def test_intent_prompt_declares_only_closed_axis_values() -> None:
         IdentityAskAxisKind,
         MemoryMutationKind,
         ResponseShape,
+        TaskClass,
         TaskKind,
         TransformationKind,
         UnderspecificationKind,
@@ -178,6 +179,8 @@ def test_intent_prompt_declares_only_closed_axis_values() -> None:
     }
     expected = {
         "task_kind": frozenset(kind for kind in get_args(TaskKind) if kind != "multi_step_workflow"),
+        # P9 C2: the class axis is closed too; the provider schema rejects anything else.
+        "task_class": frozenset(get_args(TaskClass)),
         "underspecification_kind": frozenset(get_args(UnderspecificationKind)),
         "grounding": frozenset(get_args(GroundingMode)),
         "transformation": frozenset(get_args(TransformationKind)),

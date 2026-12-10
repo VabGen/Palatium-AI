@@ -932,6 +932,14 @@ try:  # pragma: no cover - optional dependency
         "Intent labels the parser had to default, by closed kind (absent|unknown).",
         ["kind"],
     )
+    # P9 C2: task_class is a separate axis from task_kind, so its defaults get their own
+    # series instead of polluting the task_kind counter. A defaulted class means the turn
+    # takes the safe general path; it never becomes a refusal.
+    _palatium_intent_task_class_defaulted_total: _PromCounter | _NoopMetric = _PromCounter(
+        "palatium_intent_task_class_defaulted_total",
+        "Task classes the parser had to default, by closed kind (absent|unknown).",
+        ["kind"],
+    )
     # D9-2: gate events (speed) and gate duration (the 24h alert). Two series on purpose:
     # a reason label on the duration series would blind ``min_over_time`` whenever the
     # reason changed inside the window (MASTER_PLAN §3.2.7 п.2).
@@ -1067,6 +1075,7 @@ except ImportError:  # pragma: no cover - fallback
     _palatium_intent_retry_total = _NoopMetric()
     _palatium_expand_outcome_total = _NoopMetric()
     _palatium_intent_label_defaulted_total = _NoopMetric()
+    _palatium_intent_task_class_defaulted_total = _NoopMetric()
     _palatium_intent_retry_gate_closed_total = _NoopMetric()
     _palatium_intent_retry_gate_closed_state = _NoopMetric()
 
@@ -1240,6 +1249,11 @@ class AgentMetrics:
             return
         _palatium_intent_label_defaulted_total.labels(kind=kind).inc()
 
+    def record_intent_task_class_defaulted(self, kind: IntentLabelDefaultedKind) -> None:
+        if kind not in _INTENT_LABEL_DEFAULTED_KINDS:
+            return
+        _palatium_intent_task_class_defaulted_total.labels(kind=kind).inc()
+
     def record_intent_retry_gate_closed(self, reason: IntentRetryGateReason) -> None:
         """Events of a closed gate; the caller also sets the 0/1 gauge."""
         if reason not in _INTENT_RETRY_GATE_REASONS:
@@ -1261,6 +1275,7 @@ class AgentMetrics:
             _palatium_intent_retry_total.labels(outcome=outcome).inc(0)
         for kind in sorted(_INTENT_LABEL_DEFAULTED_KINDS):
             _palatium_intent_label_defaulted_total.labels(kind=kind).inc(0)
+            _palatium_intent_task_class_defaulted_total.labels(kind=kind).inc(0)
         for gate_reason in sorted(_INTENT_RETRY_GATE_REASONS):
             _palatium_intent_retry_gate_closed_total.labels(reason=gate_reason).inc(0)
         _palatium_intent_retry_gate_closed_state.set(0)

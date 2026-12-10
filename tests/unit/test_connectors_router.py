@@ -179,7 +179,7 @@ def test_callback_without_the_cookie_is_rejected_before_the_service(
     response = client.get("/api/connectors/google/callback", params={"state": _STATE, "code": "c"})
 
     assert response.status_code == 302
-    assert response.headers["location"] == "/ui/plugins?connector_status=invalid"
+    assert response.headers["location"] == "/ui/?connector_status=invalid#/plugins"
     assert service.completed == []
 
 
@@ -190,7 +190,7 @@ def test_callback_with_a_mismatched_cookie_is_rejected(monkeypatch: pytest.Monke
 
     response = client.get("/api/connectors/google/callback", params={"state": _STATE, "code": "c"})
 
-    assert response.headers["location"] == "/ui/plugins?connector_status=invalid"
+    assert response.headers["location"] == "/ui/?connector_status=invalid#/plugins"
     assert service.completed == []
 
 
@@ -204,7 +204,7 @@ def test_callback_finishes_the_sign_in_and_returns_to_the_connector_card(
     response = client.get("/api/connectors/google/callback", params={"state": _STATE, "code": "code-1"})
 
     assert response.status_code == 302
-    assert response.headers["location"] == "/ui/plugins?connector=gmail&connector_status=connected"
+    assert response.headers["location"] == "/ui/?connector=gmail&connector_status=connected#/plugins"
     assert service.completed == [
         {"provider": "google", "state": _STATE, "code": "code-1", "error": None},
     ]
@@ -224,7 +224,7 @@ def test_callback_reports_a_provider_denial_as_a_machine_status(
         params={"state": _STATE, "error": "access_denied"},
     )
 
-    assert response.headers["location"] == "/ui/plugins?connector_status=denied"
+    assert response.headers["location"] == "/ui/?connector_status=denied#/plugins"
     # Текст провайдера остаётся в логе: в адресе только машинный статус.
     assert "access_denied" not in response.headers["location"]
 
@@ -235,7 +235,7 @@ def test_callback_maps_an_expired_state_to_invalid(monkeypatch: pytest.MonkeyPat
 
     response = client.get("/api/connectors/google/callback", params={"state": _STATE, "code": "c"})
 
-    assert response.headers["location"] == "/ui/plugins?connector_status=invalid"
+    assert response.headers["location"] == "/ui/?connector_status=invalid#/plugins"
 
 
 def test_callback_maps_a_broken_exchange_to_failed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -244,7 +244,7 @@ def test_callback_maps_a_broken_exchange_to_failed(monkeypatch: pytest.MonkeyPat
 
     response = client.get("/api/connectors/google/callback", params={"state": _STATE, "code": "c"})
 
-    assert response.headers["location"] == "/ui/plugins?connector_status=failed"
+    assert response.headers["location"] == "/ui/?connector_status=failed#/plugins"
 
 
 def test_callback_maps_any_other_oauth_error_to_failed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -253,7 +253,7 @@ def test_callback_maps_any_other_oauth_error_to_failed(monkeypatch: pytest.Monke
 
     response = client.get("/api/connectors/microsoft/callback", params={"state": _STATE, "code": "c"})
 
-    assert response.headers["location"] == "/ui/plugins?connector_status=failed"
+    assert response.headers["location"] == "/ui/?connector_status=failed#/plugins"
 
 
 def test_callback_keeps_the_configured_redirect_and_its_query(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -296,7 +296,7 @@ def test_callback_without_the_service_returns_to_the_ui_with_failed(
     response = client.get("/api/connectors/google/callback", params={"state": _STATE, "code": "c"})
 
     assert response.status_code == 302
-    assert response.headers["location"] == "/ui/plugins?connector_status=failed"
+    assert response.headers["location"] == "/ui/?connector_status=failed#/plugins"
 
 
 def test_callback_drops_the_state_cookie_when_done(monkeypatch: pytest.MonkeyPatch) -> None:

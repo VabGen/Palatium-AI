@@ -7,7 +7,9 @@ from uuid import uuid4
 
 import pytest
 
+from palatium_ai.application.agents.context_enricher.continuation.agent import _hitl_choice_resume_output
 from palatium_ai.domain.agents.intent import IntentClassifierOutput
+from palatium_ai.domain.agents.messages import AgentInput
 from palatium_ai.domain.hitl.cards import HITLCardView, HITLOption
 from palatium_ai.domain.hitl.choice_resume import (
     ChoiceResumePolicy,
@@ -182,3 +184,68 @@ def test_continuity_after_hitl_topic_pick_does_not_reopen_clarify() -> None:
     assert effective.prior_context is None
     assert effective.suppress_intent_hitl is True
     assert effective.continuation_kind == "answer"
+
+
+def test_rewritten_ask_carries_no_internal_marker_or_card_id() -> None:
+    """Шаг 2 / G2: метка кнопки и внутренний ``action_id`` не попадают в текст запроса.
+
+    Выбор передаётся полем (``choice_action_id`` / ``choice_option_kind`` на выходе
+    Contextualizer), а в запросе остаётся цель человека и выбранное значение.
+    """
+    selection = ChoiceResumePolicy.selection_from_card(_card(label="Путешествия"), "analysis_risk")
+    parsed = ChoiceResumePolicy.try_parse_graph_user_text(ChoiceResumePolicy.graph_user_text(selection))
+    assert parsed is not None
+
+    rewritten = ChoiceResumePolicy.rewrite_query_for_resume(
+        parsed=parsed,
+        prior_user_text="раскажи анекдот на тему",
+        prior_assistant_excerpt="Уточните тему…",
+    )
+
+    assert "selected_option" not in rewritten
+    assert "action_id" not in rewritten
+    assert "analysis_risk" not in rewritten
+    assert rewritten == "раскажи анекдот на тему\nПутешествия"
+
+
+def test_resume_output_keeps_the_pick_as_data_minus_the_ask_marker() -> None:
+    """Детерминированный resume: поля заполнены, запрос без метки и ``action_id``."""
+    selection = ChoiceResumePolicy.selection_from_card(_card(label="Путешествия"), "analysis_risk")
+    envelope = ChoiceResumePolicy.graph_user_text(selection)
+    parsed = ChoiceResumePolicy.try_parse_graph_user_text(envelope)
+    assert parsed is not None
+
+    dialog = DialogTurnWindow(
+        thread_id="t1",
+        turns=(
+            DialogTurn(
+                id=uuid4(),
+                thread_id="t1",
+                role="user",
+                content="раскажи анекдот на тему",
+                seq=0,
+                created_at=datetime.now(UTC),
+            ),
+            DialogTurn(
+                id=uuid4(),
+                thread_id="t1",
+                role="assistant",
+                content="Уточните тему анекдота: путешествия, работа, …",
+                seq=1,
+                created_at=datetime.now(UTC),
+            ),
+        ),
+    )
+    output = _hitl_choice_resume_output(
+        AgentInput(task_id=uuid4(), trace_id="tr-1", instruction=envelope),
+        dialog,
+        parsed,
+    )
+
+    assert isinstance(output.output, ContextualizerOutput)
+    assert output.output.choice_slot_filled is True
+    assert output.output.choice_action_id == "analysis_risk"
+    assert output.output.choice_option_kind == "custom"
+    assert "selected_option" not in output.output.rewritten_query
+    assert "analysis_risk" not in output.output.rewritten_query
+    assert "Путешествия" in output.output.rewritten_query

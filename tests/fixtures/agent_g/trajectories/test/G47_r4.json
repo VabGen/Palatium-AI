@@ -17,18 +17,18 @@
     },
     {
       "role": "assistant",
-      "text": "Добро пожаловать",
+      "text": "Welcome",
       "locale": "ru-RU",
-      "task_kind": "knowledge_request",
-      "answer_source": "thread_attachments",
+      "task_kind": "general_request",
+      "answer_source": "knowledge_corpus",
       "requires_review": false,
       "fence_chars": 929
     }
   ],
-  "answer_excerpt": "Добро пожаловать",
-  "success": false,
-  "red_class": "assistant",
+  "answer_excerpt": "Welcome",
+  "success": true,
+  "red_class": null,
   "reasons": [
-    "missing_any_of:welcome"
+    "agent_g_goal_ok"
   ]
 }

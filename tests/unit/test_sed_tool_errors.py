@@ -24,6 +24,7 @@ import pytest
 
 import palatium_ai.application.tools.mcp as mcp_module
 
+from mcp_servers.edms.edms_adapter.client.errors import EdmsClientError
 from palatium_ai.application.agents.formatter.messages import localized_message
 from palatium_ai.application.services.intent_service import IntentService, _sed_auth_required_frame
 from palatium_ai.application.tools.mcp import MCPToolCallParams, call_mcp_tool
@@ -86,6 +87,29 @@ def test_typed_error_reads_the_code_and_ignores_non_sed_bodies() -> None:
     assert typed_tool_error("plain text") is None
 
 
+@pytest.mark.parametrize("code", _ADAPTER_CODES)
+def test_adapter_error_envelope_is_typed_from_the_real_producer(code: str) -> None:
+    """Конверт берётся у настоящего ``as_dict()``: ручной словарь прятал рассинхрон."""
+    payload = EdmsClientError(
+        code=code,
+        message="SED rejected the user token",
+        hint="Refresh the user JWT and retry",
+    ).as_dict()
+    assert typed_tool_error(json.dumps(payload, ensure_ascii=False)) == code
+
+
+def test_adapter_boolean_error_marker_is_read_through_code() -> None:
+    """Реальный конверт адаптера: ``error: true`` — маркер, код лежит в ``code``."""
+    assert typed_tool_error(json.dumps({"error": True, "code": "sed_token_missing"})) == "sed_token_missing"
+    assert typed_tool_error(json.dumps({"error": True, "code": "unknown_directory"})) is None
+    assert typed_tool_error(json.dumps({"error": True, "message": "no code"})) is None
+
+
+def test_a_named_foreign_error_is_not_reinterpreted_through_code() -> None:
+    body = {"error": "directory_not_wired", "code": "sed_token_missing"}
+    assert typed_tool_error(json.dumps(body)) is None
+
+
 class _SedEnvelopeRegistry(FakeMCPRegistry):
     """Адаптер СЭД: успешный конверт, внутри которого лежит функциональный отказ."""
 
@@ -102,11 +126,13 @@ class _SedEnvelopeRegistry(FakeMCPRegistry):
     ) -> MCPToolResult:
         _ = allow_unpinned
         self.calls.append((server_name, tool_call))
-        body = {
-            "error": self._code,
-            "message": "SED rejected the user token",
-            "hint": "Refresh the user JWT and retry",
-        }
+        # The payload comes from the real producer, not a hand-built dict: a mismatch
+        # between adapter ``as_dict`` and the Host parser is the defect this covers.
+        body = EdmsClientError(
+            code=self._code,
+            message="SED rejected the user token",
+            hint="Refresh the user JWT and retry",
+        ).as_dict()
         return MCPToolResult(
             content=[{"type": "text", "text": json.dumps(body, ensure_ascii=False)}],
             isError=False,

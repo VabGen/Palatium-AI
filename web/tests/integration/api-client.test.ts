@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiError, exchangeEdmsToken, fetchDialogTurns, processIntent } from '../../src/api/client';
 import { getAuthToken, setAuthToken, setRuntimeMode, setSedToken } from '../../src/runtime/auth';
 import { TRACE_HEADER } from '../../src/lib/trace';
+import { isThreadAccessDenied } from '../../src/lib/threadAccess';
 import { server } from '../msw';
 import type { DialogTurnResponse, FormatterTaskResult } from '../../src/types/contentDocument';
 
@@ -384,5 +385,43 @@ describe('fetchDialogTurns', () => {
     server.use(http.get('*/api/sessions/th-1/turns', () => HttpResponse.json({ items: [turn] })));
 
     await expect(fetchDialogTurns('th-1')).resolves.toEqual([turn]);
+  });
+
+  it('carries the refusal token from the body, so the UI can tell a denial from a 403', async () => {
+    // F29: the ownership gate answers `{"detail": "session_access_denied"}`. The code is
+    // the decision; the message stays catalog copy, never the raw token.
+    server.use(
+      http.get('*/api/sessions/th-1/turns', () =>
+        HttpResponse.json({ detail: 'session_access_denied' }, { status: 403 })
+      )
+    );
+
+    const error = await fetchDialogTurns('th-1').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(403);
+    expect((error as ApiError).code).toBe('session_access_denied');
+    expect((error as ApiError).message).not.toBe('session_access_denied');
+    expect(isThreadAccessDenied(error)).toBe(true);
+  });
+
+  it('leaves a proxy/WAF 403 without a code, so it is not read as a thread denial', async () => {
+    // The same status from a system that never saw the thread: no token → no barrier.
+    server.use(
+      http.get(
+        '*/api/sessions/th-1/turns',
+        () =>
+          new HttpResponse('<html>403 Forbidden</html>', {
+            status: 403,
+            headers: { 'Content-Type': 'text/html' },
+          })
+      )
+    );
+
+    const error = await fetchDialogTurns('th-1').catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(403);
+    expect((error as ApiError).code).toBeNull();
+    expect(isThreadAccessDenied(error)).toBe(false);
   });
 });

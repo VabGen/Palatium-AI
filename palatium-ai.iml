@@ -8,6 +8,7 @@
       <sourceFolder url="file://$MODULE_DIR$/mcp_servers/edms/edms-ai-assistant" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/.tox/.venv" />
       <excludeFolder url="file://$MODULE_DIR$/.venv" />
+      <excludeFolder url="file://$MODULE_DIR$/.tmp/step4/step3_tree/.venv" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

@@ -62,6 +62,9 @@ class FormatterInput(BaseModel):
     #: continuation, an ask about the thread). A prior-bound spoken turn reads the dialog
     #: as whole turns instead of the single open-thread fact.
     refers_to_prior: bool = False
+    #: Thread fact (seam 3d, owner step 4): the thread already carries attachments.
+    #: The user-facing boundary may not claim «файлы не прикреплены» while true (I7).
+    has_thread_files: bool = False
     #: Verbatim user ask before Contextualizer enrichment. When non-empty, the writer
     #: prompt uses this as ``user_text``; ``context_packet.user_text`` remains the
     #: rewritten retrieval/routing query (I23 / ADR 0028).

@@ -31,6 +31,7 @@ from palatium_ai.domain.ports.document_parser import ParsedDocument, ParsedPage
 from palatium_ai.infrastructure.hitl.memory_store import InMemoryHitlCardStore
 from tests.conftest import (
     FakeLLMPort,
+    ReplayClaimant,
     SequentialFakeLLMPort,
     make_analyst_agent,
     make_coder_agent,
@@ -80,7 +81,7 @@ class _ThreadSessionService:
             bucket.update(patch)
 
 
-class _PayloadDialogStore:
+class _PayloadDialogStore(ReplayClaimant):
     """In-memory dialog store that keeps turn payload (needed for SB2 rehydrate)."""
 
     def __init__(self) -> None:

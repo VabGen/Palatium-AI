@@ -78,7 +78,8 @@ class ConnectorsConfig(BaseConfig):
         le=60,
         validation_alias="CONNECTORS_OAUTH_TIMEOUT_SECONDS",
     )
-    #: Куда callback возвращает браузер. Пусто — встроенный UI (``/ui/plugins``).
+    #: Куда callback возвращает браузер. Пусто — встроенный UI, страница «Плагины»
+    #: (``/ui/#/plugins``: путь монтирования SPA + hash-вид; см. ``connectors._DEFAULT_RETURN_TARGET``).
     post_connect_redirect: str | None = Field(
         default=None,
         validation_alias="CONNECTORS_POST_CONNECT_REDIRECT",

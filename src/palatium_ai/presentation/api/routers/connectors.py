@@ -30,7 +30,7 @@ from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from palatium_ai.application.services.connector_oauth_service import (
     ConnectorOAuthError,
@@ -38,6 +38,11 @@ from palatium_ai.application.services.connector_oauth_service import (
     OAuthExchangeFailedError,
     OAuthProviderDeniedError,
     OAuthStateInvalidError,
+)
+from palatium_ai.application.services.mailbox_credential_service import (
+    MailboxCredentialInvalidError,
+    MailboxCredentialService,
+    MailboxProbeFailedError,
 )
 from palatium_ai.domain.integrations.catalog import plugin_spec
 from palatium_ai.infrastructure.security.oauth_state_store import state_fingerprint
@@ -54,6 +59,22 @@ router = APIRouter()
 _STATE_COOKIE = "palatium_oauth_state"
 _STATE_COOKIE_PATH = "/api/connectors"
 
+#: Куда браузер возвращается после согласия, если ``CONNECTORS_POST_CONNECT_REDIRECT`` пуст.
+#:
+#: Это **два** факта в одном адресе, и нужны оба:
+#:
+#: * ``/ui/`` — куда смонтирован SPA: FastAPI отдаёт ``index.html`` на любой ``/ui*``
+#:   (``presentation/app.py::_mount_chat_ui``);
+#: * ``#/plugins`` — какую страницу открыть: веб-роутер читает только hash
+#:   (``web/src/lib/shellView.ts::shellViewFromHash``), путь он не разбирает.
+#:
+#: Пока здесь стоял путь ``/ui/plugins``, браузер открывал ``/ui/plugins`` без hash,
+#: роутер видел пустой hash и показывал чат: тост ``connector_status`` не появлялся,
+#: а пользователь после входа оказывался не на карточке коннектора (дефект S4.1).
+#: Контракт закреплён тестом ``tests/contract/test_connector_return_target.py`` —
+#: он же читает фикстуру, которую проверяет веб-тест ``connector-return.test.ts``.
+_DEFAULT_RETURN_TARGET = "/ui/#/plugins"
+
 _PUBLIC_MESSAGES: dict[str, str] = {
     "connector_unknown": "Unknown connector",
     "connector_not_configured": "Sign-in for this connector is not configured on this deployment",
@@ -61,6 +82,29 @@ _PUBLIC_MESSAGES: dict[str, str] = {
     "oauth_state_invalid": "The sign-in attempt has expired; start again",
     "oauth_denied": "The provider refused the sign-in",
     "oauth_exchange_failed": "The provider did not confirm the sign-in",
+}
+
+#: Тексты формы ящика. Ни один не повторяет введённое значение: поле называется
+#: словами, а пароль остаётся только в запросе.
+_MAILBOX_MESSAGES: dict[str, str] = {
+    "mailbox_invalid_host": "The mail server address is not valid",
+    "mailbox_invalid_port": "The mail server port is not supported",
+    "mailbox_invalid_login": "The mailbox login is not valid",
+    "mailbox_invalid_password": "The mailbox password is not valid",
+    "mailbox_host_not_allowed": "The mail server address is not allowed",
+    "mailbox_unreachable": "The mail server is unreachable",
+    "mailbox_timeout": "The mail server did not respond in time",
+    "mailbox_tls_failed": "The mail server certificate could not be verified",
+    "mailbox_auth_rejected": "The mail server rejected the login or password",
+}
+
+#: HTTP-статус отказа пробника: «не пустили» — это не «сломался сервер».
+_PROBE_STATUS: dict[str, int] = {
+    "mailbox_host_not_allowed": status.HTTP_400_BAD_REQUEST,
+    "mailbox_auth_rejected": status.HTTP_400_BAD_REQUEST,
+    "mailbox_unreachable": status.HTTP_502_BAD_GATEWAY,
+    "mailbox_tls_failed": status.HTTP_502_BAD_GATEWAY,
+    "mailbox_timeout": status.HTTP_504_GATEWAY_TIMEOUT,
 }
 
 
@@ -74,6 +118,26 @@ class DisconnectResponse(BaseModel):
     """``False`` — связи не было; повторное отключение не ошибка."""
 
     disconnected: bool
+
+
+class MailboxCredentialsRequest(BaseModel):
+    """Форма ящика IMAP/SMTP. ``SecretStr`` не печатается в логах и в ошибках модели."""
+
+    model_config = {"extra": "forbid"}
+
+    imap_host: str
+    imap_port: int | None = None
+    smtp_host: str
+    smtp_port: int | None = None
+    login: str
+    password: SecretStr
+
+
+class MailboxConnectResponse(BaseModel):
+    """Ящик проверен и сохранён. Значения формы сюда не возвращаются — ни одного."""
+
+    connected: bool
+    account_label: str
 
 
 @router.post("/{plugin_id}/connect", response_model=ConnectResponse)
@@ -157,6 +221,61 @@ async def disconnect(plugin_id: str, request: Request) -> DisconnectResponse:
     return DisconnectResponse(disconnected=removed)
 
 
+@router.post("/{plugin_id}/credentials", response_model=MailboxConnectResponse)
+async def save_mailbox_credentials(
+    plugin_id: str,
+    payload: MailboxCredentialsRequest,
+    request: Request,
+    response: Response,
+) -> MailboxConnectResponse:
+    """Сохранить ящик IMAP/SMTP: форма → живой вход → шифрование → связь (S4.3).
+
+    Пароль принимается только здесь и не возвращается: ответ — факт связи и подпись
+    аккаунта. Проверка входа идёт **до** записи, поэтому отвергнутый ящик не оставляет
+    в секрет-сторе ни шифротекста, ни строки связи.
+    """
+    principal = get_principal(request)
+    service = _maybe_mailbox_service(request)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "connector_not_ready", "message": _PUBLIC_MESSAGES["connector_not_ready"]},
+        )
+    try:
+        connected = await service.connect(
+            plugin_id=plugin_id,
+            user_id=principal.subject,
+            org_id=principal.org_id or "",
+            imap_host=payload.imap_host,
+            imap_port=payload.imap_port,
+            smtp_host=payload.smtp_host,
+            smtp_port=payload.smtp_port,
+            login=payload.login,
+            password=payload.password.get_secret_value(),
+        )
+    except ConnectorOAuthError as exc:
+        raise _http_error(exc) from exc
+    except MailboxCredentialInvalidError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": exc.code,
+                "field": exc.field,
+                "message": _MAILBOX_MESSAGES.get(exc.code, _MAILBOX_MESSAGES["mailbox_invalid_login"]),
+            },
+        ) from exc
+    except MailboxProbeFailedError as exc:
+        raise HTTPException(
+            status_code=_PROBE_STATUS.get(exc.code, status.HTTP_502_BAD_GATEWAY),
+            detail={
+                "code": exc.code,
+                "message": _MAILBOX_MESSAGES.get(exc.code, _MAILBOX_MESSAGES["mailbox_unreachable"]),
+            },
+        ) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return MailboxConnectResponse(connected=True, account_label=connected.account_label)
+
+
 # ── helpers ────────────────────────────────────────────────────────────────
 
 
@@ -178,6 +297,11 @@ def _provider_from_path(segment: str) -> str:
 def _maybe_service(request: Request) -> ConnectorOAuthService | None:
     """Сервис входа или ``None``: POST обязан отказать JSON-ом, callback — редиректом."""
     return get_app_resources(request.app).connector_oauth_service
+
+
+def _maybe_mailbox_service(request: Request) -> MailboxCredentialService | None:
+    """Сервис формы ящика или ``None``: без ключа шифрования форма не принимается."""
+    return getattr(get_app_resources(request.app), "mailbox_credential_service", None)
 
 
 def _service(request: Request) -> ConnectorOAuthService:
@@ -230,7 +354,7 @@ def _finish(
 
 def _return_url(request: Request, *, plugin_id: str | None, outcome: str) -> str:
     settings: ConnectorsConfig = request.app.state.settings.connectors
-    base = settings.post_connect_redirect_or_none() or "/ui/plugins"
+    base = settings.post_connect_redirect_or_none() or _DEFAULT_RETURN_TARGET
     parts = urlsplit(base)
     params: list[tuple[str, str]] = [("connector_status", outcome)]
     if plugin_id is not None:
@@ -238,7 +362,13 @@ def _return_url(request: Request, *, plugin_id: str | None, outcome: str) -> str
     query = parts.query
     suffix = urlencode(params)
     rebuilt = f"{parts.scheme}://{parts.netloc}{parts.path}" if parts.scheme else parts.path
-    return f"{rebuilt}?{query}&{suffix}" if query else f"{rebuilt}?{suffix}"
+    # Query идёт **до** fragment: `/ui/?connector=…#/plugins`. Иначе браузер отправит
+    # `#/plugins?connector_status=…` целиком во fragment, а `PluginsPage` читает статус
+    # из `window.location.search` (см. `_DEFAULT_RETURN_TARGET`).
+    target = f"{rebuilt}?{query}&{suffix}" if query else f"{rebuilt}?{suffix}"
+    if parts.fragment:
+        target = f"{target}#{parts.fragment}"
+    return target
 
 
 def _state_ttl(request: Request) -> int:

@@ -15,9 +15,15 @@ from __future__ import annotations
 
 import io
 
+import pytest
+
 from docx import Document
 from openpyxl import load_workbook
 from PIL import Image
+
+#: ``pypdf`` lives in the optional ``attachments`` extra (ADR-0039); a lean checkout must
+#: still collect the golden suite instead of dying on import (owner item 4).
+pytest.importorskip("pypdf")
 from pypdf import PdfReader
 
 from palatium_ai.application.agents.formatter.document_markdown import document_to_markdown

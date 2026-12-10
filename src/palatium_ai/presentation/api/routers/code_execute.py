@@ -9,7 +9,6 @@ import structlog
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from palatium_ai.application.services.code_execute_service import CodeExecuteStepUpRequiredError
 from palatium_ai.application.services.hitl_respond_facade import code_execute_result_document
 from palatium_ai.application.services.hitl_service import HitlInvalidActionError
 from palatium_ai.application.services.session_locale import resolve_thread_response_locale
@@ -18,7 +17,6 @@ from palatium_ai.domain.hitl.cards import HITLCardView
 from palatium_ai.presentation.api.refusal_reasons import (
     CODE_EXECUTE_DISABLED,
     CODE_EXECUTE_REQUEST_INVALID,
-    CODE_EXECUTE_STEP_UP_REQUIRED,
     CODE_EXECUTE_UNAVAILABLE,
 )
 from palatium_ai.presentation.resources import get_app_resources
@@ -132,12 +130,6 @@ async def execute_code(body: CodeExecuteRequest, request: Request) -> CodeExecut
             source_text=body.source_text,
             attachment_ids=body.attachment_ids,
         )
-    except CodeExecuteStepUpRequiredError as exc:
-        logger.info("code_execute.step_up_required", thread_id=body.thread_id)
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=CODE_EXECUTE_STEP_UP_REQUIRED,
-        ) from exc
     except PermissionError as exc:
         logger.info("code_execute.disabled", reason=str(exc)[:200])
         raise HTTPException(

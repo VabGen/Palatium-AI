@@ -82,8 +82,10 @@
 ### 1.3. Точность индекса (recall@1/@5/@8)
 
 набор: `tests/fixtures/edms_selection/labels.jsonl`, **116 реплик**, 9 доменов, sha256
-`e134c030c6dc8df747483672f0eedb7f18da0b27217718f1a88c20d78930cc6d` (заморожен, залочен тестом
-`tests/unit/test_edms_selection_labels.py::test_labels_hash_is_frozen`). 7 строк — «негативные» (GAP W8.4/W8.8,
+`dad9f9625e8ed08236771ee4544aaaca3cc6ad867c385b8dc2d0205c1a6cb5d7` (канонический: `\r\n` схлопнут
+до `\n`; заморожен, залочен тестом `tests/unit/test_edms_selection_labels.py::test_labels_hash_is_frozen`).
+Значения в этом отчёте от 2026-12-06 посчитаны по CRLF-рабочей копии; сами файлы не менялись
+(причина и правило — `application/agents/evals/canonical_hash.py`). 7 строк — «негативные» (GAP W8.4/W8.8,
 FORBIDDEN delete/sign/send, wildcard archive) — они не входят в знаменатель recall (**109** оцениваемых).
 11 реплик содержат латиницу (двуязычные), есть опечатка («паручения»), разговорные («ну и кто там крайний»).
 
@@ -756,9 +758,9 @@ Baseline воспроизводится двумя путями: (а) `--runs 5`
 
 | Файл | Строк | Оцениваемых (есть `expect`) | Негативов | sha256 |
 |---|---|---|---|---|
-| `tests/fixtures/edms_selection/labels.jsonl` (не изменён) | 116 | 109 | 7 | `e134c030c6dc8df747483672f0eedb7f18da0b27217718f1a88c20d78930cc6d` |
-| `tests/fixtures/edms_selection/labels_dev.jsonl` (новый) | 74 | 70 | 4 | `078946190481022547857580b5159cb76febee4e460da201411134564fe3fc1a` |
-| `tests/fixtures/edms_selection/labels_test.jsonl` (новый) | 42 | 39 | 3 | `4bb3df98a4b279c6b1d029f2d0a217c299daf5a85dbb13098c95cccc2d2be395` |
+| `tests/fixtures/edms_selection/labels.jsonl` (не изменён) | 116 | 109 | 7 | `dad9f9625e8ed08236771ee4544aaaca3cc6ad867c385b8dc2d0205c1a6cb5d7` |
+| `tests/fixtures/edms_selection/labels_dev.jsonl` (новый) | 74 | 70 | 4 | `412129079c80f4a310b8317d74c4eb7e0cc81c6e987a94d835c593e61de5339f` |
+| `tests/fixtures/edms_selection/labels_test.jsonl` (новый) | 42 | 39 | 3 | `af09c4ba67504f2f3c22695dcbc9ffa34b180ff16797a368400a52f85dc18250` |
 
 Правило разреза (воспроизводимое, без RNG): внутри каждого домена строки сортируются по `id`,
 каждая третья уходит в test. Все 9 доменов присутствуют в обеих половинах, негативы — 4/3.

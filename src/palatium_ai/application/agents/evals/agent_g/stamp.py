@@ -14,9 +14,9 @@ new measurement.
 
 from __future__ import annotations
 
-import hashlib
-
 from pathlib import Path
+
+from palatium_ai.application.agents.evals.canonical_hash import sha256_canonical_file
 
 #: ``stamp.py`` → agent_g → evals → agents → application → palatium_ai → src → <repo>.
 _PACKAGE_ROOT = Path(__file__).resolve().parents[4]
@@ -27,12 +27,13 @@ HASH_FILE = REPO_ROOT / "docs" / "agent_g_grader.sha256"
 
 
 def sha256_file(path: Path) -> str:
-    """Lowercase hex sha256 of the file bytes (the same bytes the runner imports)."""
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    """Canonical (LF-normalised) sha256: the same digest in a CRLF and an LF checkout.
+
+    A raw-byte hash made the freeze depend on ``core.autocrlf``: the author's CRLF copy
+    matched the pin while a clean LF checkout reported the same criteria as "unfrozen".
+    See ``application/agents/evals/canonical_hash.py`` for the rule and its bounds.
+    """
+    return sha256_canonical_file(path)
 
 
 def grader_sha256() -> str:

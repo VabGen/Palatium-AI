@@ -24,6 +24,7 @@ from palatium_ai.domain.agents.formatter import FormatterTaskResult
 from palatium_ai.domain.content import DocumentRevision
 from palatium_ai.domain.hitl.cards import HITLCardView, HITLResolveRequest, HITLResolveResult
 from palatium_ai.domain.hitl.step_up import HitlStepUpChallenge
+from palatium_ai.presentation.api.refusal_reasons import SESSION_ACCESS_DENIED
 from palatium_ai.presentation.resources import get_app_resources
 from palatium_ai.presentation.security.deps import get_principal, principal_is_admin, require_manager
 from palatium_ai.presentation.security.ownership import load_session_for_principal
@@ -94,7 +95,8 @@ def _map_hitl_error(exc: Exception) -> HTTPException:
     if isinstance(exc, KillSwitchEngagedError):
         return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
     if isinstance(exc, SessionOwnershipError):
-        return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+        # F29: the body is the closed-vocabulary token; the domain message stays in the log.
+        return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SESSION_ACCESS_DENIED)
     if isinstance(exc, ValueError):
         return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     raise exc

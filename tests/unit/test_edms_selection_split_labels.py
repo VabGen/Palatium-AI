@@ -14,11 +14,12 @@ The original ``labels.jsonl`` is not edited: its frozen hash in
 
 from __future__ import annotations
 
-import hashlib
 import json
 
 from collections import defaultdict
 from pathlib import Path
+
+from palatium_ai.application.agents.evals.canonical_hash import sha256_canonical_file
 
 _REPO = Path(__file__).resolve().parents[2]
 _FIXTURES = _REPO / "tests" / "fixtures" / "edms_selection"
@@ -26,12 +27,12 @@ _LABELS = _FIXTURES / "labels.jsonl"
 _DEV = _FIXTURES / "labels_dev.jsonl"
 _TEST = _FIXTURES / "labels_test.jsonl"
 
-#: sha256 of the untouched S0 set — same value as the sibling freeze test.
-FROZEN_LABELS_SHA256 = "e134c030c6dc8df747483672f0eedb7f18da0b27217718f1a88c20d78930cc6d"
-#: sha256 of ``labels_dev.jsonl`` (74 rows, tuning half).
-FROZEN_DEV_SHA256 = "078946190481022547857580b5159cb76febee4e460da201411134564fe3fc1a"
-#: sha256 of ``labels_test.jsonl`` (42 rows, reported half).
-FROZEN_TEST_SHA256 = "4bb3df98a4b279c6b1d029f2d0a217c299daf5a85dbb13098c95cccc2d2be395"
+#: Canonical sha256 (``\r\n`` collapsed before hashing — item 3), same value as the sibling.
+FROZEN_LABELS_SHA256 = "dad9f9625e8ed08236771ee4544aaaca3cc6ad867c385b8dc2d0205c1a6cb5d7"
+#: canonical sha256 of ``labels_dev.jsonl`` (74 rows, tuning half).
+FROZEN_DEV_SHA256 = "412129079c80f4a310b8317d74c4eb7e0cc81c6e987a94d835c593e61de5339f"
+#: canonical sha256 of ``labels_test.jsonl`` (42 rows, reported half).
+FROZEN_TEST_SHA256 = "af09c4ba67504f2f3c22695dcbc9ffa34b180ff16797a368400a52f85dc18250"
 
 _EXPECTED_DEV_ROWS = 74
 _EXPECTED_TEST_ROWS = 42
@@ -74,17 +75,17 @@ def _split_ids() -> tuple[set[str], set[str]]:
 
 
 def test_original_labels_hash_is_still_the_frozen_one() -> None:
-    measured = hashlib.sha256(_LABELS.read_bytes()).hexdigest()
+    measured = sha256_canonical_file(_LABELS)
     assert measured == FROZEN_LABELS_SHA256, (
         "labels.jsonl changed. The split was cut from the frozen set; re-cut it and re-freeze both halves with a reviewed diff."
     )
 
 
 def test_halves_hash_match_the_frozen_values() -> None:
-    assert hashlib.sha256(_DEV.read_bytes()).hexdigest() == FROZEN_DEV_SHA256, (
+    assert sha256_canonical_file(_DEV) == FROZEN_DEV_SHA256, (
         "labels_dev.jsonl changed. Dev is the tuning half — an edit invalidates every number tuned on it."
     )
-    assert hashlib.sha256(_TEST.read_bytes()).hexdigest() == FROZEN_TEST_SHA256, (
+    assert sha256_canonical_file(_TEST) == FROZEN_TEST_SHA256, (
         "labels_test.jsonl changed. Test is the reported half — an edit makes the reported recall meaningless."
     )
 

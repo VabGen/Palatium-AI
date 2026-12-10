@@ -102,3 +102,60 @@ def test_a_roster_ask_keeps_the_department_roster() -> None:
 def test_dative_mne_is_not_a_self_marker() -> None:
     """«Покажи мне документы отдела» — документный запрос; «мне» не делает его личным."""
     assert text_asks_edms_self_profile("покажи мне документы отдела") is False
+
+
+def test_a_long_intent_reasoning_cannot_kill_the_self_identity_turn() -> None:
+    """P8 d13_contacts: marker append pushed ``reasoning`` over its 2000-char field.
+
+    ``IntentClassifierOutput.reasoning`` carries no cap of its own, while
+    ``EffectiveRoutingIntent.reasoning`` is capped at 2000. Continuity appended
+    «; edms self-identity→get_current_user» to a ~2000-char classifier rationale, the
+    model raised ``string_too_long`` and the *whole turn* died before answering — the
+    user never got the card the tool had already returned. The marker is the reason this
+    route was taken, so it must survive the trim rather than be the part cut off.
+    """
+    from palatium_ai.domain.agents.intent import IntentClassifierOutput
+    from palatium_ai.domain.policies import ContinuityPolicy
+
+    raw = IntentClassifierOutput(
+        task_kind="identity_question",
+        requires_mcp=False,
+        candidate_capabilities=(),
+        confidence=0.9,
+        reasoning="р" * 1990,
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=None,
+        dialog=None,
+        raw_intent=raw,
+        user_text="дай мои контакты",
+    )
+
+    assert effective.task_kind == "knowledge_request"
+    assert effective.answer_source == "edms_corpus"
+    assert len(effective.reasoning) <= 2000
+    assert effective.reasoning.endswith("edms self-identity→get_current_user")
+
+
+def test_short_reasoning_keeps_the_marker_verbatim() -> None:
+    """The cap must not rewrite ordinary diagnostics: prefix intact, marker appended."""
+    from palatium_ai.domain.agents.intent import IntentClassifierOutput
+    from palatium_ai.domain.policies import ContinuityPolicy
+
+    raw = IntentClassifierOutput(
+        task_kind="identity_question",
+        requires_mcp=False,
+        candidate_capabilities=(),
+        confidence=0.9,
+        reasoning="direct ask for stored profile fact",
+    )
+    effective = ContinuityPolicy.resolve(
+        contextualizer=None,
+        dialog=None,
+        raw_intent=raw,
+        user_text="мои роли",
+    )
+
+    assert effective.reasoning.endswith("edms self-identity→get_current_user")
+    # No truncation happened: the classifier's own rationale is carried whole.
+    assert "direct ask for stored profile fact" in effective.reasoning

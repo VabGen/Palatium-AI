@@ -28,6 +28,7 @@ from palatium_ai.domain.content import (
     ParagraphBlock,
 )
 from palatium_ai.domain.policies.expand_answer import ExpandAnswerPolicy
+from palatium_ai.domain.policies.internal_vocabulary import InternalVocabularyPolicy
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
 
 logger = get_logger(__name__)
@@ -177,11 +178,16 @@ def enforce_expand_surface(document: ContentDocument, task_input: FormatterInput
     else:
         agent_metrics.record_expand_outcome("extractive")
         confidence = max(float(document.meta.confidence or 0.0), 0.7)
-    return document_from_extractive_answer(
-        degraded,
-        locale=document.locale or locale or "und",
-        source_refs=document.meta.source_refs,
-        confidence=confidence,
+    # The gate builds this document *after* ``align_formatter_meta`` ran, so this is the
+    # only user-facing body that would otherwise skip the internal-vocabulary boundary:
+    # page addresses (``[[page 1]]``) from the file fence leaked as bullet text (L18/L25).
+    return InternalVocabularyPolicy.sanitize_document(
+        document_from_extractive_answer(
+            degraded,
+            locale=document.locale or locale or "und",
+            source_refs=document.meta.source_refs,
+            confidence=confidence,
+        )
     )
 
 

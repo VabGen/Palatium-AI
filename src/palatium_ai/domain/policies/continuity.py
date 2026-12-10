@@ -158,6 +158,21 @@ _HITL_RESUME_MARKER = "HITL_CHOICE_RESUME"
 # Rewrite enrichment beyond typo/whitespace cleanup → depends on prior (055 structural).
 _REWRITE_ENRICHMENT_MIN_CHARS = 24
 _REWRITE_NOVEL_TOKEN_MIN_CHARS = 4
+#: ``EffectiveRoutingIntent.reasoning`` is a 2000-char field; every ``; marker`` Continuity
+#: appends must fit inside it (the classifier's own reasoning carries no cap).
+_REASONING_CAP = 2000
+
+
+def _reasoned(prefix: str, marker: str) -> str:
+    """Append a route marker to a diagnostic string without overflowing the field.
+
+    The marker is the reason the route was taken, so it is the part that must survive:
+    the prefix is what gets trimmed (``[:2000]`` on the whole string would cut the
+    explanation instead). P8 d13_contacts lost the entire turn to
+    ``reasoning: String should have at most 2000 characters``.
+    """
+    room = _REASONING_CAP - len(marker)
+    return f"{(prefix or '')[:room].rstrip()}{marker}"
 
 
 class EffectiveRoutingIntent(BaseModel):
@@ -268,6 +283,14 @@ class ContinuityPolicy:
         if ChoiceResumePolicy.try_parse_graph_user_text(raw) is not None:
             return rewritten or raw
         if has_turn_attachments and raw:
+            return raw
+        # Seam 3b (owner step 4): «мой отдел» / «дай мои контакты» — вопрос о себе, а не
+        # о треде. Переписывание такого хода подменяет референта (файлы прошлого хода),
+        # поэтому слова пользователя сохраняются и здесь, не только в гейте
+        # ``RewriteAcceptancePolicy`` (fold пути тоже проходит через этот метод).
+        from palatium_ai.domain.mcp.edms_lexicon import text_asks_edms_self_profile
+
+        if raw and text_asks_edms_self_profile(raw):
             return raw
         if not raw or not rewritten:
             return rewritten or raw
@@ -821,7 +844,10 @@ class ContinuityPolicy:
             prior_context=cls._clip_prior(living.prior_context),
             suppress_intent_hitl=suppress,
             trust_prior_for_workers=living.trust_prior_for_workers,
-            reasoning=living.reasoning,
+            # Fail-safe on the field's own limit: every builder above already appends its
+            # marker through ``_reasoned`` (marker survives), but a composed prefix from a
+            # recovery route must still never crash the whole turn on validation.
+            reasoning=living.reasoning[:_REASONING_CAP],
         )
 
     @staticmethod
@@ -900,7 +926,12 @@ class ContinuityPolicy:
             trust_prior_for_workers = False
             prior_context = None
             file_reference = FILE_REFERENCE_DEFAULT
-            reasoning = f"{reasoning}; edms self-identity→get_current_user"
+            # ``reasoning`` is the same 2000-char field the model validator enforces, and
+            # the marker is appended to an Intent reasoning that carries no cap of its own
+            # (``grounding_reason`` above is trimmed to its 500 the same way). The helper
+            # trims the prefix so the suffix — the actual reason for this route — survives:
+            # P8 d13_contacts failed validation and lost the whole turn.
+            reasoning = _reasoned(reasoning, "; edms self-identity→get_current_user")
             return (
                 task_kind,
                 axis,
@@ -936,7 +967,7 @@ class ContinuityPolicy:
             trust_prior_for_workers = False
             prior_context = None
             file_reference = FILE_REFERENCE_DEFAULT
-            reasoning = f"{reasoning}; sed session closes user.org→edms"
+            reasoning = _reasoned(reasoning, "; sed session closes user.org→edms")
             return (
                 task_kind,
                 axis,
@@ -969,9 +1000,9 @@ class ContinuityPolicy:
                 answer_source_override = "edms_corpus"
                 grounding = "none"
                 grounding_reason = (f"{(grounding_reason or '').rstrip()}; unanswered org-slot→edms (sed session)")[:500]
-                reasoning = f"{reasoning}; unanswered org-slot→edms (sed session)"
+                reasoning = _reasoned(reasoning, "; unanswered org-slot→edms (sed session)")
             else:
-                reasoning = f"{reasoning}; unanswered org-slot→escape re-ask"
+                reasoning = _reasoned(reasoning, "; unanswered org-slot→escape re-ask")
         # SED living overview: employee lives in СЭД, not empty memory prose.
         if memory_overview and has_sed:
             task_kind = "knowledge_request"
@@ -985,7 +1016,7 @@ class ContinuityPolicy:
             trust_prior_for_workers = False
             prior_context = None
             file_reference = FILE_REFERENCE_DEFAULT
-            reasoning = f"{reasoning}; sed→edms me (living identity overview)"
+            reasoning = _reasoned(reasoning, "; sed→edms me (living identity overview)")
         return (
             task_kind,
             axis,
@@ -1037,7 +1068,7 @@ class ContinuityPolicy:
             memory_overview = IdentityAskPolicy.slot(axis) is None
             task_kind = "social_conversation"
             axis = "none"
-            reasoning = f"{reasoning}; identity→living (no narrow slot lookup)"
+            reasoning = _reasoned(reasoning, "; identity→living (no narrow slot lookup)")
         if force_memory_overview:
             memory_overview = True
             task_kind = "social_conversation"
@@ -1083,7 +1114,7 @@ class ContinuityPolicy:
             grounding_reason = (f"{(grounding_reason or '').rstrip()}; phatic social→grounding=none (no retrieve)")[:500]
             requires_mcp = False
             file_reference = FILE_REFERENCE_DEFAULT
-            reasoning = f"{reasoning}; phatic social→no file retrieve"
+            reasoning = _reasoned(reasoning, "; phatic social→no file retrieve")
         # Dialog-meta («о чём я тебя спрашивал»): extractive user-turn list, never a file fence.
         dialog_meta_overview = False
         from palatium_ai.domain.policies.dialog_meta import DialogMetaPolicy
@@ -1100,7 +1131,7 @@ class ContinuityPolicy:
             trust_prior_for_workers = False
             prior_context = None
             answer_source_override = None
-            reasoning = f"{reasoning}; dialog-meta→extractive user asks (no fence)"
+            reasoning = _reasoned(reasoning, "; dialog-meta→extractive user asks (no fence)")
         # Identity / living overview must never keep a storage re-read (alive screenshots).
         if memory_overview or task_kind == "identity_question":
             file_reference = FILE_REFERENCE_DEFAULT
@@ -1112,7 +1143,7 @@ class ContinuityPolicy:
                 continuation_kind = "new_topic"
                 trust_prior_for_workers = False
                 prior_context = None
-                reasoning = f"{reasoning}; identity→living overview (no fence)"
+                reasoning = _reasoned(reasoning, "; identity→living overview (no fence)")
         return _LivingAxes(
             task_kind=task_kind,
             axis=axis,
@@ -1445,7 +1476,10 @@ class ContinuityPolicy:
         elif str(snap.raw_task) == "general_request":
             # Fail-closed veto: the model's label never outranks a code-owned source signal.
             snap.raw_task = "knowledge_request"
-            snap.intent_reasoning = (f"{snap.intent_reasoning}; general_task veto ({general.reason}) → knowledge_request")[:2000]
+            snap.intent_reasoning = _reasoned(
+                snap.intent_reasoning,
+                f"; general_task veto ({general.reason}) → knowledge_request",
+            )
         decision = AnswerSourcePolicy.resolve(
             AnswerSourceInputs(
                 user_text=ask,

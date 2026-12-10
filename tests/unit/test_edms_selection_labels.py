@@ -10,7 +10,6 @@ numbers in ``docs/EDMS_TOOL_SELECTION_AUDIT.md`` must be measured again afterwar
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 
@@ -18,14 +17,15 @@ from pathlib import Path
 
 import pytest
 
+from palatium_ai.application.agents.evals.canonical_hash import sha256_canonical_file
 from palatium_ai.domain.mcp.tool_policy import pinned_tool_names
 
 _REPO = Path(__file__).resolve().parents[2]
 _LABELS = _REPO / "tests" / "fixtures" / "edms_selection" / "labels.jsonl"
 
-#: sha256 of the file bytes (LF endings, UTF-8), as measured by
-#: ``scripts/edms_selection_audit.py`` and quoted in the audit doc.
-FROZEN_LABELS_SHA256 = "e134c030c6dc8df747483672f0eedb7f18da0b27217718f1a88c20d78930cc6d"
+#: Canonical sha256 of the file content (LF; ``\r\n`` is collapsed before hashing — item 3).
+#: The value below is the reviewed one; ``scripts/edms_selection_audit.py`` prints the same.
+FROZEN_LABELS_SHA256 = "dad9f9625e8ed08236771ee4544aaaca3cc6ad867c385b8dc2d0205c1a6cb5d7"
 
 _EXPECTED_ROWS = 116
 _EXPECTED_DOMAINS = {
@@ -51,7 +51,7 @@ def _rows() -> list[dict[str, object]]:
 
 
 def test_labels_hash_is_frozen() -> None:
-    measured = hashlib.sha256(_LABELS.read_bytes()).hexdigest()
+    measured = sha256_canonical_file(_LABELS)
     assert measured == FROZEN_LABELS_SHA256, (
         "Labelled S0 set changed. Re-measure recall in docs/EDMS_TOOL_SELECTION_AUDIT.md "
         "and re-freeze the hash together with a reviewed diff of the rows."

@@ -30,7 +30,13 @@ if str(_SCRIPTS) not in sys.path:
 
 from scenario_observe import HopLogCapture, read_state, run_turn  # noqa: E402
 from scenario_ports import CallLedger  # noqa: E402
-from scenario_stack import ScenarioLLMFactory, build_scenario_stack, configure_logging, load_env_file  # noqa: E402
+from scenario_stack import (  # noqa: E402
+    ScenarioLLMFactory,
+    build_scenario_stack,
+    configure_logging,
+    load_env_file,
+    pin_tier_model,
+)
 
 from palatium_ai.application.agents.evals.agent_g.live_runner import (  # noqa: E402
     GLiveCaseResult,
@@ -54,12 +60,14 @@ class SoftHopLogCapture(HopLogCapture):
         return
 
 
-def _prepare_settings(env_file: Path) -> Settings:
+def _prepare_settings(env_file: Path, *, tier_model: str | None = None) -> Settings:
     os.environ["LOG_JSON"] = "1"
     os.environ["RESPONSE_CACHE_ENABLED"] = "false"
     os.environ.setdefault("MCP_SERVERS", "")
     os.environ[BOUNDED_FLAG_ENV] = "false"
     loaded = load_env_file(env_file)
+    # Harness-only tier pin (owner decision 5): inside this process, never exported.
+    pin_tier_model(tier_model)
     print(f"env: {env_file.name} supplied {len(loaded)} missing key(s)", file=sys.stderr)
     settings = Settings()
     configure_logging(settings)
@@ -115,6 +123,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--suite", choices=("dev", "test"), default="dev", help="dev = G1–G30, test = G31–G50")
     parser.add_argument("--cases", nargs="*", default=None, help="Subset, e.g. G1 G6")
     parser.add_argument("--env-file", type=Path, default=Path("env/.env"))
+    parser.add_argument(
+        "--tier-model",
+        default=None,
+        help="Pin every LLM tier to this gateway alias inside this process (e.g. tier-frontier)",
+    )
     parser.add_argument("--write", type=Path, default=None, help="Write the markdown report here")
     parser.add_argument("--write-trajectories", action="store_true")
     args = parser.parse_args(argv)
@@ -137,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
             print(report)
         return 0
 
-    settings = _prepare_settings(args.env_file.resolve())
+    settings = _prepare_settings(args.env_file.resolve(), tier_model=args.tier_model)
     results = asyncio.run(
         _run_all(
             settings=settings,

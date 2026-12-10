@@ -64,6 +64,32 @@ UnderspecificationKind = Literal[
     "discrete_choice",
 ]
 
+#: What the person is *asking for*, as a work product — orthogonal to ``TaskKind``
+#: (which is the route) and to ``AnswerSource`` (which is the world). P9 C2: the task
+#: class must be decided BEFORE a source is chosen, because it decides how strict
+#: grounding may be (C3: field-value checking only for ``extraction``) and whether a
+#: deterministic render is allowed at all (C1). A new class is a contract change.
+TaskClass = Literal[
+    "extraction",
+    "retelling",
+    "analysis",
+    "legal_check",
+    "comparison",
+    "draft",
+    "transformation",
+    "edms_search",
+    "conversation",
+    "complaint",
+    "meta_question",
+    "general_task",
+]
+TASK_CLASS_DEFAULT: TaskClass = "general_task"
+TASK_CLASSES: tuple[TaskClass, ...] = cast("tuple[TaskClass, ...]", get_args(TaskClass))
+
+#: Below this self-reported confidence the class is not trusted for a policy branch:
+#: the turn takes the safe general path (source-verified answer), never a refusal (C2).
+TASK_CLASS_MIN_CONFIDENCE: float = 0.7
+
 ContinuationKind = Literal["format", "answer", "new_topic", "clarify"]
 
 # How a format-continuation transforms prior (orthogonal to continuation_kind).

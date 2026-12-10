@@ -63,9 +63,6 @@ CODE_EXECUTE_DISABLED: Final = "code_execute_disabled"
 CODE_EXECUTE_UNAVAILABLE: Final = "code_execute_unavailable"
 #: Invalid payload / ownership / size (400).
 CODE_EXECUTE_REQUEST_INVALID: Final = "code_execute_request_invalid"
-#: Deployment enforces MFA step-up for high-risk approve (409): the client falls back
-#: to the approval card, because step-up is re-authentication, not a redundant click.
-CODE_EXECUTE_STEP_UP_REQUIRED: Final = "code_execute_step_up_required"
 
 #: Every reason the API may answer with. The client must translate each one; a code
 #: outside this set is a bug on the server side, not an untranslated line.
@@ -88,7 +85,6 @@ REFUSAL_REASONS: Final[frozenset[str]] = frozenset(
         CODE_EXECUTE_DISABLED,
         CODE_EXECUTE_UNAVAILABLE,
         CODE_EXECUTE_REQUEST_INVALID,
-        CODE_EXECUTE_STEP_UP_REQUIRED,
     }
 )
 
@@ -100,7 +96,6 @@ __all__ = [
     "ATTACHMENT_THREAD_REQUIRED",
     "CODE_EXECUTE_DISABLED",
     "CODE_EXECUTE_REQUEST_INVALID",
-    "CODE_EXECUTE_STEP_UP_REQUIRED",
     "CODE_EXECUTE_UNAVAILABLE",
     "MEMORY_DISABLED_FOR_SESSION",
     "MEMORY_REQUEST_INVALID",

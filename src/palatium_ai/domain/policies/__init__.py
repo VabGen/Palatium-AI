@@ -30,6 +30,7 @@ from .formatter_fast_path import (
     FormatterPassthroughSignals,
 )
 from .formatter_memory_merge import FormatterMemoryMergeDecision, FormatterMemoryMergePolicy
+from .fragment_dump import FragmentDumpPolicy, FragmentDumpRepair
 from .grounded_answer import (
     GroundedAnswerDecision,
     GroundedAnswerPolicy,
@@ -139,6 +140,8 @@ __all__ = [
     "FormatterMemoryMergeDecision",
     "FormatterMemoryMergePolicy",
     "FormatterPassthroughSignals",
+    "FragmentDumpPolicy",
+    "FragmentDumpRepair",
     "GroundedAnswerDecision",
     "GroundedAnswerPolicy",
     "GroundedOutcome",

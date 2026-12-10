@@ -14,7 +14,6 @@ from palatium_ai.application.services.code_execute_sanitize import (
 from palatium_ai.application.services.code_execute_service import (
     CODE_EXEC_TASK_PREFIX,
     CodeExecuteService,
-    CodeExecuteStepUpRequiredError,
 )
 from palatium_ai.application.services.hitl_respond_facade import HitlRespondFacade
 from palatium_ai.application.services.hitl_service import HitlService
@@ -199,10 +198,15 @@ async def test_run_click_disabled_raises(
 
 
 @pytest.mark.asyncio()
-async def test_run_click_refuses_when_step_up_is_mandatory(
+async def test_run_click_runs_even_when_step_up_is_mandatory(
     code_execute_stack: tuple[CodeExecuteService, FakeCodeSandboxRunner, HitlService],
 ) -> None:
-    """MFA step-up is re-authentication, not a redundant click: fail closed, run nothing."""
+    """ADR 0044 §2026-12-09: the Run click is consent for a no-network sandbox.
+
+    Step-up exists so a person notices a *model-initiated* high-risk mutation; on this
+    path the person pressed Run on their own fence, so the deployment-wide step-up flag
+    must not turn the click into a second card.
+    """
     _service, runner, _hitl = code_execute_stack
     step_up_hitl = HitlService(
         InMemoryHitlCardStore(),
@@ -218,14 +222,17 @@ async def test_run_click_refuses_when_step_up_is_mandatory(
         limits=CodeExecuteLimits(),
     )
 
-    with pytest.raises(CodeExecuteStepUpRequiredError):
-        await guarded.run_now(
-            thread_id="t-stepup",
-            owner_user_id="u1",
-            org_id="org-1",
-            source_text='print("never")',
-        )
-    assert runner.last_create_kwargs is None
+    result = await guarded.run_now(
+        thread_id="t-stepup",
+        owner_user_id="u1",
+        org_id="org-1",
+        source_text='print("stepped-through")',
+    )
+
+    assert result["outcome"] == "ok"
+    assert "stepped-through" in str(result["stdout"])
+    # Isolation was applied by the real runner contract, not bypassed.
+    assert runner.last_create_kwargs is not None
 
 
 def test_code_execute_result_document_renders_stdout_for_run_click() -> None:

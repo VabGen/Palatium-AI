@@ -50,6 +50,7 @@ if TYPE_CHECKING:
         AttachmentReferenceResolver,
     )
     from palatium_ai.domain.agents.agent_config import AgentConfig
+    from palatium_ai.domain.ports.connector_access import ConnectorToolAccessPort
     from palatium_ai.domain.ports.harness import HarnessPort
     from palatium_ai.domain.ports.llm import LLMPort
     from palatium_ai.domain.ports.mcp import MCPRegistryPort, McpToolCallRecorderPort
@@ -71,12 +72,16 @@ class ResearcherAgent(BaseAgent):
         capability_index: MCPCapabilityIndex | None = None,
         file_reference_resolver: AttachmentReferenceResolver | None = None,
         bounded_tool_selection: bool = False,
+        connector_access: ConnectorToolAccessPort | None = None,
     ) -> None:
         super().__init__(harness, config)
         self._llm = llm
         self._mcp_registry = mcp_registry
         self._mcp_tool_call_repository = mcp_tool_call_repository
         self._file_reference_resolver = file_reference_resolver
+        #: S4.4: инструменты коннекторов существуют для агента только при подключённом
+        #: аккаунте пользователя сессии; порт решает это на каждом ходе.
+        self._connector_access = connector_access
         #: ADR 0033 (P5): one intent's retrieval planning may be model-driven, bounded by
         #: ``policy.yaml``. Off by default; ``wiring`` reads the flag from settings.
         self._bounded_tool_selection = bounded_tool_selection
@@ -220,6 +225,7 @@ class ResearcherAgent(BaseAgent):
                     agent_role=self._config.role,
                     file_reference_resolver=self._file_reference_resolver,
                     bounded_tool_selection=self._bounded_tool_selection,
+                    connector_access=self._connector_access,
                 ),
                 task_input,
                 context,

@@ -17,7 +17,7 @@
     },
     {
       "role": "assistant",
-      "text": "Факты\nЦена и срок оплаты: 5 000,00 BYN [1]\nЦена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]",
+      "text": "## Факты\nЦена и срок оплаты: 5 000,00 BYN [1]\nЦена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]",
       "locale": "ru-RU",
       "task_kind": "knowledge_request",
       "answer_source": "thread_attachments",
@@ -53,20 +53,18 @@
     },
     {
       "role": "assistant",
-      "text": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
+      "text": "15% от 2000 — это 300.",
       "locale": "ru-RU",
-      "task_kind": "clarification_needed",
+      "task_kind": "general_request",
       "answer_source": "knowledge_corpus",
       "requires_review": false,
       "fence_chars": 0
     }
   ],
-  "answer_excerpt": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
-  "success": false,
-  "red_class": "assistant",
+  "answer_excerpt": "15% от 2000 — это 300.",
+  "success": true,
+  "red_class": null,
   "reasons": [
-    "source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний",
-    "missing_any_of:300",
-    "missing_artifact:number"
+    "agent_g_goal_ok"
   ]
 }

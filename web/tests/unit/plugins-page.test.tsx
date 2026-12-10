@@ -277,7 +277,8 @@ describe('plugins page', () => {
   });
 
   it('re-reads the URL after the provider redirect and shows the usable card', async () => {
-    window.history.replaceState(null, '', '/?connector=gmail&connector_status=connected');
+    /* Тот самый адрес, который отдаёт callback: query + hash-вид «Плагины». */
+    window.history.replaceState(null, '', '/?connector=gmail&connector_status=connected#/plugins');
     listPlugins.mockResolvedValue([
       installedCard,
       { ...signInCard, connection: 'connected', action: 'use', reason: null },
@@ -287,6 +288,7 @@ describe('plugins page', () => {
 
     /* Статус убран из адреса: F5 не повторит «подключено» и не покажет тост снова. */
     expect(window.location.search).toBe('');
+    expect(window.location.hash).toBe('#/plugins');
     expect(within(cardOf('Gmail')).getByRole('button', { name: 'Использовать' })).toBeTruthy();
   });
 

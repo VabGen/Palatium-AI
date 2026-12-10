@@ -264,6 +264,10 @@ def _hitl_choice_resume_output(
         prior_assistant_excerpt=(prior[:_EXCERPT_MAX_CHARS] if prior else None),
         reasoning=(f"deterministic HITL choice resume kind={parsed.resume_kind} action_id={parsed.action_id}; slot filled."),
         choice_slot_filled=True,
+        # The card's coordinates travel as data (step 2): the worker ask carries the
+        # person's goal and the picked value, never the internal action id.
+        choice_action_id=parsed.action_id,
+        choice_option_kind=parsed.option_kind,
     )
     return AgentOutput(
         task_id=input.task_id,

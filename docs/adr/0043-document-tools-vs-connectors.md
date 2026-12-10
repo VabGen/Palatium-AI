@@ -124,6 +124,10 @@
   перечитывает `GET /api/plugins`. Ввод секретов в UI не появился: это по-прежнему
   блокер S3, и диалог говорит об этом прямо, а не обещает установку.
 - **S4** — Google: Drive (read) → Gmail (read, затем send за HITL) → Calendar.
+- **S4.4** — фильтр инструментов коннектора по `user_id` + HITL на запись (см. ниже).
+- **S4.5** — структурное действие «Подключить» в ответе: `open_plugins` в
+  `ContentDocument` + рендер на фронтенде. Ответ S4.4 называет раздел словами; ссылки
+  в прозе нет, пока нет контракта action-блоков (известный шов).
 - **S5** — Microsoft Graph: Outlook mail/calendar.
 - **S6** — IMAP/SMTP мультиящик.
 
@@ -236,13 +240,73 @@
     `use` без повторного согласия.
   - решение «callback — public endpoint» записано в `AuthMiddleware`
     (`_PUBLIC_OAUTH_CALLBACK`) и проверено `tests/unit/test_api_auth_week0.py`.
-- **S6** — форма ящика IMAP/SMTP + шифрование креденшелов. *Не начато:* в S4.1
-  `ConnectorsConfig.secret_key` уже тот же, `admin_configured=null` отдаётся, но
-  формы ввода в UI ещё нет; кнопка `connect_account` пока только открывает диалог
-  требований.
-- **S4.2** — Gmail read → send за HITL; **S4.3** — Calendar.
+- **S4.4** — набор инструментов коннектора по `user_id` сессии + HITL на запись.
+  *Сделано (2026-12-08):*
+  - правило доступа — домен `domain/integrations/tool_access.py`: строка каталога
+    (`action == "use"`) открывает инструменты, остальные строки дают машинный код
+    `connector_not_connected | connector_expired | connector_not_configured |
+    connector_unavailable`; порт — `domain/ports/connector_access.py`, чтение связей —
+    application-сервис `application/services/connector_tool_access.py` (пустой `user_id` →
+    всё закрыто и в БД не ходим; падение хранилища → `connector_unavailable`, текст
+    исключения не логируется);
+  - фильтр стоит на **всех** путях выбора: `MCPCapabilityIndex.discover/resolve_best(
+    allowed_servers=…)` фильтрует выдачу, а не кэш (инвентарь один на развёртывание,
+    права — на пользователя), `ExecutionPlanner` и bounded loop передают множество из
+    личности хода; повторная проверка в `execute_mcp_capability` закрывает план,
+    построенный в прошлом ходе или восстановленный из checkpoint;
+  - HITL: read-глаголы коннектора (`search/list/get/read/fetch/find/download/export/
+    count/query/whoami/profile/labels/folders/status/me`) подтверждения не требуют,
+    всё остальное и **любое незнакомое имя** — требуют (fail-closed); список закрытый и
+    живёт в домене, а не в промпте;
+  - отказ отвечает шаблоном каталога (`locales/ru.ftl`, `en.ftl`) и попадает в
+    терминальные отказы, поэтому ревизия не повторяет заведомо невозможный вызов;
+  - токены в гейт не попадают: `PluginConnection` хранит только `secret_ref`, карточка
+    HITL редактирует аргументы, текст инструмента чистится до промпта;
+  - тесты: `tests/unit/test_connector_tool_access.py`,
+    `tests/unit/test_connector_agent_security.py`, golden
+    `tests/golden/test_connector_tool_is_never_invented.py`.
+  - пин `attachment_map.system` пересчитан
+    (`uv run python scripts/refresh_prompt_pins.py --write`): проводка S4.4 добавила в
+    `application/wiring.py` импорт и аргументы `build_intent_service`, а пин хэширует
+    **файл целиком**, поэтому пофайловый sha разошёлся при неизменном тексте промпта
+    (константа `_ATTACHMENT_MAP_SYSTEM_PROMPT` сверена с HEAD дословно). Ловится
+    `tests/unit/test_prompt_pin_hygiene.py`; без пересчёта красным падал весь
+    `tests/unit`.
+  - **Исправлен дефект S4.1 на этом же пути:** callback уводил браузер на `/ui/plugins`
+    без hash, а веб-роутер читает только hash — пользователь после входа оказывался в
+    чате, `PluginsPage` не монтировался. Адрес возврата теперь
+    `/ui/?connector=<id>&connector_status=<status>#/plugins` (`/ui/` — точка
+    монтирования SPA, `#/plugins` — вид), контракт закреплён
+    `tests/contract/test_connector_return_target.py` + `web/tests/unit/connector-return.test.ts`
+    на общей фикстуре.
+  - **Известный шов (задача S4.5):** ответ агента про неподключённый коннектор называет
+    действие словами («Подключите в разделе „Плагины“»), но **не содержит ссылки**.
+    Встраивать URL в прозу нельзя: контракта action-ссылок в `ContentDocument` нет, а
+    link-gate может срезать адрес. Нужен структурный блок
+    `{"type": "open_plugins", "connector": "<id>"}` в `ContentDocument` и обработка на
+    фронтенде — отдельным PR, вместе с тестом на то, что ссылка не потеряется в
+    preview/PDF/DOCX.
+- **S4.2** — Gmail read → send за HITL.
+- **S4.3** — форма ящика IMAP/SMTP (Email). *Бэкенд сделан (2026-12-09):*
+  - домен `domain/integrations/mailbox.py` проверяет форму до любого I/O: голый DNS-адрес
+    без схемы/пути/порта, только почтовые порты (993/143/465/587), логин и пароль без
+    управляющих символов; отказ называет поле и машинный код, но **не значение**;
+  - `domain/integrations/mailbox_probe.py` — контракт живой проверки; инфраструктура
+    (`infrastructure/connectors/mailbox_probe.py`) выполняет IMAP LOGIN и SMTP AUTH
+    **до** сохранения и отвергает приватные/loopback адреса (`is_global`), чтобы форма
+    не стала сканером внутренней сети;
+  - `application/services/mailbox_credential_service.py` шифрует полезную нагрузку тем же
+    `ConnectorSecretBox` (AAD = `user_id:plugin_id`) и пишет связь последней; отказ
+    пробника/записи не оставляет ни секрета, ни строки (компенсация);
+  - `POST /api/connectors/{id}/credentials` принимает `SecretStr`, возвращает только
+    `connected` + подпись аккаунта, ставит `Cache-Control: no-store`; владелец берётся из
+    принципала, не из тела; в логах только plugin id и код отказа;
+  - тесты: `tests/unit/test_mailbox_credentials.py`,
+    `tests/unit/test_mailbox_credential_service.py` (изоляция A/B по `user_id`),
+    `tests/unit/test_mailbox_router.py`.
+  - **Осталось (S4.3b):** форма ввода в UI — `PluginInstallDialog` пока показывает
+    «Скоро»; бэкенд уже принимает и проверяет данные.
 - **S5** — тот же механизм для Entra ID (общий код OAuth, разный провайдер).
-- **S6** — форма ящика IMAP/SMTP + шифрование креденшелов.
 
 ### Решено заранее для S4.1: redirect URI и минимальные scopes
 

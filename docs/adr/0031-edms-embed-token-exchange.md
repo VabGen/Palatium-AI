@@ -28,6 +28,10 @@ access JWT Канцлера в `localStorage.token` и профиль в `sessio
    Канцлер bearer кладётся в Redis как `edms:sed_bearer:{sub}:{jti}` + ZSET-индекс
    `edms:sed_bearer_idx:{sub}` (до 5 сессий на sub, вытеснение старейшей).
    TTL записи = `min(EDMS_SED_BEARER_TTL_CAP, exp Канцлера − now)`.
+   TTL Palatium JWT = `min(EDMS_EXCHANGE_TTL_SECONDS, TTL записи)`: виджет
+   обновляет сессию только по 401, поэтому JWT не должен переживать привязку —
+   иначе возникает окно, где сессия валидна, а все EDMS-инструменты получают
+   `sed_token_missing` без 401 и без re-exchange.
 4. Host→MCP: `X-EDMS-User-Bearer` из **store** по `(sub, jti)` принципала
    (`EDMS_SED_BEARER_SOURCE=store`); без `jti` / без записи → fail-closed.
    Mint `aud=mcp:edms` не смешивается с SED token.

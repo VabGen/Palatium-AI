@@ -82,19 +82,25 @@ non-goals (Formatter locale verify, PII fail-soft, off-graph MK/TI).
 видимого сигнала в PR. Пины ниже — CI-контракт (`test_w7_constitution_hash_matches_adr`).
 SoT расчёта: `application/agents/evals/constitution_hash.py`.
 
-**Вход в `constitution_sha256`** (sha256 одного файла, полный 64 hex):
+**Вход в `constitution_sha256`** (канонический sha256 одного файла: байты после
+`CRLF` → `LF`, полный 64 hex; правило `application/agents/evals/canonical_hash.py`):
 
 - `src/palatium_ai/domain/policies/constitution.py`
 
 **Вход в `verify_prompts_sha256`** (sha256 конкатенации байтов файлов в
-стабильном path-order + `\0`-разделитель; полный 64 hex):
+стабильном path-order + `\0`-разделитель; те же канонические байты; полный 64 hex):
 
 - `src/palatium_ai/application/agents/critic/prompts.py`
 
 ```
-constitution_sha256: c20f23bbdc2cadb413639423003f46e22b28734fddf09ec0fb526a1c281399e7
+constitution_sha256: 1bd96a94b1ef1164ef7588be4756e1d244acffffac732cb4f50d27885406f3da
 verify_prompts_sha256: 1b635247f01d6815de3c42abca6931bf284de3aa744b4860366367a60a84da6d
 ```
+
+`constitution_sha256` пересчитан 2026-12-09 (решение владельца, шаг 4): старый пин
+`c20f23bb…` был raw-bytes и совпадал только на CRLF-копии рабочего дерева, в LF-чекауте
+давал `1bd96a94…`. Содержимое Constitution не менялось — нормализована только форма
+входа в хеш, как у остальных пинов репозитория (C17).
 
 `verify_prompts_sha256` пересчитан 2026-11-25 после контрактного патча промпта critic
 (T2: граница «черновик = данные», рубрика 9–10/6–8/<6, самоаттестация без tool-result не

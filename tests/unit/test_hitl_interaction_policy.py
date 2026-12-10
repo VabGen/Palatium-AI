@@ -455,3 +455,48 @@ def test_social_turn_menu_shape_is_not_a_selector() -> None:
     assert plan.reason == "informational_answer"
     assert plan.choice_actions == ()
     assert plan.required_choice is False
+
+
+def test_a_read_tool_answer_keeps_its_list_as_the_body() -> None:
+    """«мои роли» answered by ``get_current_user``: the roles are the answer.
+
+    Live P8 d13_roles (5/5): a four-item role list became a required choice card and
+    the answer text shrank to «Ваши роли в системе» plus a placeholder, so the user
+    never saw the roles the tool had just returned.
+    """
+    doc = _menu_doc(
+        items=[
+            "Ведущий специалист Отдела документооборота",
+            "Специалист по договорной работе",
+            "Пользователь СЭД",
+            "Член экспертного совета",
+        ],
+        title="Ваши роли в системе",
+    )
+    plan = HitlInteractionPolicy.plan(
+        doc,
+        requires_review=False,
+        task_kind="knowledge_request",
+        selected_strategy="direct_tool_call",
+    )
+    assert plan.menu_shaped is True
+    assert plan.reason == "tool_read_answer"
+    assert plan.choice_actions == ()
+    assert plan.required_choice is False
+    assert plan.force_structural is False
+    assert plan.promoted_from == "none"
+
+
+def test_a_clarify_turn_still_mints_the_choice_cards() -> None:
+    """A genuine «which document?» keeps its cards: the read guard is not a blanket."""
+    doc = _menu_doc(items=["ДП-12/2026.pdf", "АР-66/2026.pdf", "Заявление.docx"])
+    plan = HitlInteractionPolicy.plan(
+        doc,
+        requires_review=False,
+        task_kind="knowledge_request",
+        selected_strategy="clarify",
+        requires_user_choice=True,
+    )
+    assert len(plan.choice_actions) == 3
+    assert plan.required_choice is True
+    assert plan.reason != "tool_read_answer"

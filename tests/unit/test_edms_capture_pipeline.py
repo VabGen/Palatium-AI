@@ -13,7 +13,11 @@ import pytest
 from mcp_servers.edms.edms_adapter.models import CurrentUser, DocumentCard, DocumentHit, SliceDto
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SAMPLE = Path(__file__).resolve().parent / "data" / "edms_capture_sample.json"
+#: Hand-authored capture (example.test, placeholder UUIDs). The name deliberately does not
+#: match `.gitignore`'s ``edms_capture_*.json``: that rule protects *real* captures from
+#: being committed, and this file is the synthetic one the unit test may rely on. Before
+#: owner item 4 the fixture lived only in the author's WIP and a clean checkout failed.
+_SAMPLE = Path(__file__).resolve().parent / "data" / "edms_synthetic_capture.json"
 
 
 def _load_script(name: str):
@@ -221,3 +225,19 @@ def test_sample_capture_import_parses_models(tmp_path: Path, import_mod) -> None
     assert len(page.content) == 3
     assert (docs_dir / "EDMS_STAND_PROBE.md").is_file()
     assert (docs_dir / "EDMS_FIXTURE_DIFF.md").is_file()
+
+
+def test_the_sample_fixture_is_committed_and_synthetic() -> None:
+    """Reproducibility gate (owner item 4): a clean checkout must find this file.
+
+    It used to live only as an untracked ``edms_capture_sample.json`` (matched by
+    ``.gitignore``'s ``edms_capture_*.json``), so ``tests/unit`` was red outside the
+    author's working copy. The fixture is in git under a non-ignored name and carries no
+    real stand: ``example.test``, placeholder UUIDs, a capture-only placeholder person.
+    """
+    assert _SAMPLE.is_file(), f"missing synthetic capture fixture {_SAMPLE.name}"
+    payload = json.loads(_SAMPLE.read_text(encoding="utf-8"))
+    assert payload["_schema"] == "edms_capture_v1"
+    assert payload["_stand_origin"] == "https://example.test"
+    text = _SAMPLE.read_text(encoding="utf-8")
+    assert "eyJ" not in text, "a JWT must never be committed, even an expired one"

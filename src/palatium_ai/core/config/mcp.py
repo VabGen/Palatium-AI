@@ -99,6 +99,11 @@ class MCPConfig(BaseConfig):
         ge=60,
         le=86_400,
         validation_alias="EDMS_EXCHANGE_TTL_SECONDS",
+        description=(
+            "Upper bound for the minted Palatium JWT; the actual TTL is "
+            "min(this, SED bearer binding TTL) so the widget's 401 refresh always "
+            "rebinds the SED token before it disappears from the store."
+        ),
     )
     # Exact Origin allow-list for POST /api/auth/edms-exchange (CSV). Empty OK at
     # boot only in development (gate still 403); staging/production refuse empty.

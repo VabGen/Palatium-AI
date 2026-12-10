@@ -33,6 +33,7 @@ from palatium_ai.infrastructure.hitl.memory_store import InMemoryHitlCardStore
 from palatium_ai.infrastructure.memory.in_memory_store import InMemoryMemoryPort
 from tests.conftest import (
     FakeLLMPort,
+    ReplayClaimant,
     SequentialFakeLLMPort,
     make_analyst_agent,
     make_coder_agent,
@@ -83,7 +84,7 @@ class _ThreadSessionService:
             bucket.update(patch)
 
 
-class _PayloadDialogStore:
+class _PayloadDialogStore(ReplayClaimant):
     def __init__(self) -> None:
         self._turns: dict[str, list[DialogTurn]] = {}
 

@@ -44,6 +44,7 @@ from palatium_ai.application.orchestration.policy import (
     turn_policy_with_tool_loop,
 )
 from palatium_ai.application.orchestration.turn_budget import raise_current_turn_budget
+from palatium_ai.application.services.connector_tool_access import allowed_connector_servers
 from palatium_ai.application.tools.mcp import MCPToolCallOutcome
 from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
@@ -180,7 +181,7 @@ async def try_bounded_tool_loop(
             plan_tool_call=task_input.context_packet.execution_plan.requires_tool_call,
         )
         return None
-    candidates = await _read_only_candidates(deps)
+    candidates = await _read_only_candidates(deps, user_id=context.user_id)
     if not candidates:
         logger.info("researcher.bounded_loop.skipped", reason="no_candidates", task_kind=kind)
         _record(LoopRun(stop_reason="no_candidates", hops=0, llm_calls=0, tokens=0), deps=deps)
@@ -236,15 +237,17 @@ def _turn_needs_tools(task_input: ResearcherInput) -> bool:
     return bool(packet.requires_mcp or packet.execution_plan.requires_tool_call)
 
 
-async def _read_only_candidates(deps: McpPathDeps) -> tuple[ToolCandidate, ...]:
+async def _read_only_candidates(deps: McpPathDeps, *, user_id: str | None) -> tuple[ToolCandidate, ...]:
     """The closed set: capability-index bindings that are read-only and need no HITL.
 
     Filtering happens here, not in the prompt: a write tool or a HITL-gated tool is never
     a candidate, so «модель выбрала запись» is not a reachable state (ADR 0033 keeps the
-    HITL gate exactly where it was).
+    HITL gate exactly where it was). ``user_id`` — личность хода: коннекторы без связи
+    у этого пользователя в набор не попадают (S4.4).
     """
     try:
-        bindings = await deps.capability_index.discover()
+        allowed_servers = await allowed_connector_servers(deps.connector_access, user_id=user_id)
+        bindings = await deps.capability_index.discover(allowed_servers=allowed_servers)
     except Exception:
         logger.warning("researcher.bounded_loop.discovery_failed", exc_info=True)
         return ()

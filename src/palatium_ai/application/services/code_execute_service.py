@@ -44,21 +44,11 @@ __all__ = [
     "CODE_EXEC_TASK_PREFIX",
     "AttachmentOwnerGate",
     "CodeExecuteService",
-    "CodeExecuteStepUpRequiredError",
 ]
 
 
-class CodeExecuteStepUpRequiredError(RuntimeError):
-    """Step-up is mandatory in this deployment, so a click cannot replace the card.
-
-    Raised before anything is stashed: the caller falls back to ``request_run`` and the
-    user completes the MFA-bound approve, which is re-authentication rather than a
-    redundant confirmation.
-    """
-
-
 class CodeExecuteService:
-    """Mint HITL card for Run; sandbox runs only after approve with matching hash."""
+    """Run user-supplied Python in the isolated sandbox (ADR 0029 / 0044)."""
 
     def __init__(
         self,
@@ -123,13 +113,13 @@ class CodeExecuteService:
         result. The click is recorded in the audit chain before anything executes;
         ``execute_after_approval`` stays the single execution entry point.
 
-        Fail-closed exception: when the deployment enforces MFA step-up for high-risk
-        approve, the click is *not* enough — step-up is re-authentication, not a
-        redundant confirmation — so the caller must use the card path
-        (:class:`CodeExecuteStepUpRequiredError`).
+        Step-up (MFA) is deliberately **not** asked for here (owner decision, ADR 0044
+        §«Уточнение 2026-12-09»): it exists to make a *human* notice a model-initiated
+        high-risk mutation. This request is neither — the person pressed Run on their own
+        fence, the code runs with no network and no shared filesystem, and the audit line
+        binds the click to the hash. Step-up stays on the card path and on every other
+        high-risk MCP write.
         """
-        if self._hitl.step_up_mandatory:
-            raise CodeExecuteStepUpRequiredError
         payload = await self._prepare_pending(
             thread_id=thread_id,
             owner_user_id=owner_user_id,

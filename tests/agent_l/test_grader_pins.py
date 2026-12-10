@@ -6,7 +6,6 @@ Changing them requires the owner's approval and a new `docs/agent_l_grader.sha25
 
 from __future__ import annotations
 
-import hashlib
 import re
 
 from pathlib import Path
@@ -21,6 +20,7 @@ from palatium_ai.application.agents.evals.agent_l import (
     load_cases,
     run_check,
 )
+from palatium_ai.application.agents.evals.canonical_hash import sha256_canonical_file
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PIN_FILE = REPO_ROOT / "docs" / "agent_l_grader.sha256"
@@ -50,13 +50,15 @@ def test_pin_file_covers_the_applied_v2_grader_and_gate_files() -> None:
     assert "src/palatium_ai/application/agents/evals/agent_l/grader_v2.py" in pins
     assert "scripts/agent_l_replay.py" in pins
     assert "tests/fixtures/agent_l/exclusions.json" in pins
-    # Cases were not touched by the cutover: the v1-era case hash still holds.
-    assert pins["tests/fixtures/agent_l/cases.jsonl"] == "015a4b19e825d28deb3f1219f14c566d7bef76310c3c36591a0f74de51733d12"
+    # Cases were not touched by the cutover: the pre-cutover case hash still holds
+    # (canonical form since owner item 3 — same content, LF-normalised digest).
+    assert pins["tests/fixtures/agent_l/cases.jsonl"] == "dc392be48a08d5ff7961848e7b61006fe0df23b2692db9fe2ba54fe8b1e580b3"
 
 
 @pytest.mark.parametrize("relpath", sorted(_pins()))
 def test_pinned_artifact_hash_matches(relpath: str) -> None:
-    actual = hashlib.sha256((REPO_ROOT / relpath).read_bytes()).hexdigest()
+    # Canonical hash: a Windows CRLF checkout and a clean LF checkout agree (item 3).
+    actual = sha256_canonical_file(REPO_ROOT / relpath)
     assert actual == _pins()[relpath], f"{relpath} changed; regenerate the pin with owner approval"
 
 

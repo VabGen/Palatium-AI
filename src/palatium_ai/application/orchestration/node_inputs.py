@@ -145,6 +145,10 @@ def build_researcher_input(
         raw_user_text=str(state.get("user_text") or "").strip(),
         response_locale=selectors.resolved_response_locale(state),
         answer_source=selectors.resolved_answer_source(state),
+        # P9 C2/C3 (SPEC-009): the class travels raw with its own confidence; the worker
+        # asks ``TaskClassPolicy`` whether the label is trusted before narrowing P4.
+        task_class=selectors.resolved_task_class(state),
+        task_class_confidence=selectors.resolved_task_class_confidence(state),
     )
 
 
@@ -245,6 +249,8 @@ def build_formatter_input(
     # for a *claimed* answer the measurement could not back.
     from palatium_ai.domain.policies.provenance import ProvenancePolicy
 
+    tool_evidence = bool(execution is not None and getattr(execution, "tool_evidence", ()))
+    execution_error = getattr(execution, "error", None)
     provenance: ProvenanceState = ProvenancePolicy.stamp(
         task_kind=str(snapshot.task_kind),
         grounding=selectors.resolved_grounding(state),
@@ -253,7 +259,11 @@ def build_formatter_input(
         policy_refusal=policy_refusal,
         # A successful read tool produced a payload: measured proof even when the payload
         # has no quotable prose (G12). The marker travels from the tool path, not the model.
-        tool_evidence=bool(execution is not None and getattr(execution, "tool_evidence", ())),
+        tool_evidence=tool_evidence,
+        # Owner 2026-12-09: an answer that *is* an honest empty result or an honest tool
+        # failure makes no claim about the corpus, so the "not confirmed" banner would
+        # mislabel it. The code is a measured worker outcome, never read from the wording.
+        honest_non_answer=ProvenancePolicy.is_honest_non_answer(execution_error),
     )
 
     packet = snapshot.context_packet(
@@ -301,6 +311,9 @@ def build_formatter_input(
         # computed once pre-graph (``phatic_opening``), not re-derived from the answer.
         phatic_opening=state.get("phatic_opening"),
         refers_to_prior=selectors.resolved_refers_to_prior(state),
+        # Seam 3d (owner step 4): the boundary may not claim «файлы не прикреплены»
+        # while the thread carries attached files (I7).
+        has_thread_files=bool(state.get("has_thread_files")),
         raw_user_text=str(state.get("user_text") or "").strip(),
         # Два канала из одного прохода recall (D4b-2): пин треда — не подсказка памяти.
         memory_hints=channels.hints,

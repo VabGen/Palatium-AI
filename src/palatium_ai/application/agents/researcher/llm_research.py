@@ -32,6 +32,7 @@ from palatium_ai.application.agents.researcher.prompts import (
     RESEARCHER_EXPAND_SYSTEM_NOTE,
     RESEARCHER_SYSTEM_PROMPT,
     RESEARCHER_UNGROUNDED_SYSTEM_NOTE,
+    render_capability_facts,
 )
 from palatium_ai.application.agents.researcher.schema import ResearcherSynthesisWire
 from palatium_ai.application.agents.skill_hydrate import as_low_trust_tool_content, hydrate_skill_references
@@ -55,6 +56,8 @@ from palatium_ai.domain.policies.file_reference import FileReferencePolicy
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
 from palatium_ai.domain.policies.researcher_observation import ResearcherObservationPolicy
+from palatium_ai.domain.policies.task_class import TaskClassPolicy
+from palatium_ai.domain.policies.tool_capabilities import reachable_capability_groups
 from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 from palatium_ai.domain.policies.value_grounding import (
     FIELD_LABELS_RU,
@@ -86,6 +89,7 @@ def _researcher_system_prompt(
     wants_expand: bool,
     fence_body: str,
     answer_source: str = "",
+    capability_facts: str = "",
 ) -> str:
     system = RESEARCHER_SYSTEM_PROMPT
     edms_world = (answer_source or "").strip() == "edms_corpus"
@@ -97,6 +101,8 @@ def _researcher_system_prompt(
         system = f"{system}\n{RESEARCHER_EDMS_SYSTEM_NOTE}"
     if wants_expand and fence_body:
         system = f"{system}\n{RESEARCHER_EXPAND_SYSTEM_NOTE}"
+    if capability_facts:
+        system = f"{system}\n{capability_facts}"
     return system
 
 
@@ -197,6 +203,18 @@ async def run_llm_research(
         response_shape=task_input.context_packet.response_shape,
     )
     fence_body = file_body_from_fence(task_input.context_packet.untrusted_context)
+    # A ``reason_only`` turn owes no tool call. Without the role's real reach the writer
+    # narrates a limit it never had («security policy», «clean slate») — facts come from
+    # the allow-list ∩ pinned registry, the cause from the planner (tool_capabilities).
+    capability_facts = (
+        render_capability_facts(
+            reachable_capability_groups(config.allowed_tools),
+            answer_source=str(task_input.answer_source or task_input.context_packet.answer_source),
+            task_kind=str(task_input.context_packet.task_kind),
+        )
+        if task_input.context_packet.execution_plan.strategy == "reason_only"
+        else ""
+    )
     wants_expand = expand_requested(
         task_input.context_packet.candidate_capabilities,
         transformation=task_input.transformation,
@@ -231,6 +249,7 @@ async def run_llm_research(
                 wants_expand=wants_expand,
                 fence_body=fence_body,
                 answer_source=str(task_input.context_packet.answer_source),
+                capability_facts=capability_facts,
             ),
             project_agents_md=project_agents_md,
             skill_catalog=skill_catalog,
@@ -323,6 +342,14 @@ def _researcher_user_payload(
             fence_body,
             ask=_expand_ask(task_input),
         )
+    plan = task_input.context_packet.execution_plan
+    if plan.strategy == "reason_only":
+        # Per-turn fact, kept out of the cached system prefix: the *cause* changes every
+        # turn while the reachable-group facts stay role-stable (see ``render_capability_facts``).
+        payload["tool_execution"] = {
+            "strategy": plan.strategy,
+            "reason_only_cause": plan.reason_only_cause,
+        }
     payload.update(
         {
             "user_text": task_input.context_packet.user_text,
@@ -505,12 +532,19 @@ def value_grounded_fence_output(
     Public because the agent calls it before the MCP gate: a continuation («продолжай»)
     can be routed as ``retrieve_then_reason``, and a fence that already carries the
     document must answer it without a tool round-trip (N4).
+
+    Trusted ``extraction`` only (P9 C3, SPEC-009): the deterministic findings answer is
+    the *work product* of a field ask, not a replacement for prose. A retelling / analysis
+    turn keeps its model answer even when the ask happens to name a requisite word, so
+    this path must not intercept it.
     """
     body = _fence_plain_body(task_input)
+    # P9 C3: only a *trusted* extraction may be answered by the deterministic findings
+    # path; a low-confidence label keeps the model's prose answer.
+    if not body or not TaskClassPolicy.is_strict_extraction(task_input.task_class, task_input.task_class_confidence):
+        return None
     attachment_id = _fence_attachment_id(task_input)
     user_ask, ask_class = _grounding_ask(task_input)
-    if not body:
-        return None
     if attachment_id is None:
         return None
     # P7-A4: the fast path reads the turn's resolved source, not the ask's vocabulary. The

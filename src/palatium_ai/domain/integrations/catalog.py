@@ -327,6 +327,9 @@ _CONNECTORS: Final[tuple[_Spec, ...]] = (
                 key="MAILBOX_LOGIN",
                 purpose="Логин ящика",
                 kind="account",
+                # Логин — не секрет: его печатают в форме обычным полем и показывают
+                # подписью карточки. Секретен только пароль ниже.
+                secret=False,
             ),
             PluginCredential(
                 key="MAILBOX_PASSWORD",
@@ -339,6 +342,11 @@ _CONNECTORS: Final[tuple[_Spec, ...]] = (
 )
 
 _SPECS: Final[tuple[_Spec, ...]] = (*_DOCUMENT_TOOLS, *_CONNECTORS)
+
+#: ``MCP-сервер → id плагина``. Единственное место, где сказано, какой сервер внешний:
+#: гейт инструментов агента (``tool_access.py``) и каталог обязаны читать эту карту, а
+#: не заводить вторую таблицу «известных коннекторов».
+PLUGIN_SPECS_SERVER_MAP: Final[Mapping[str, str]] = {spec.server: spec.id for spec in _CONNECTORS if spec.server is not None}
 
 
 def plugin_spec(plugin_id: str) -> PluginSpec | None:

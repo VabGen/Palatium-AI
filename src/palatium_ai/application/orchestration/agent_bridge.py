@@ -363,7 +363,21 @@ def formatter_to_agent_input(
             # thread is already open (the meta-leak guard reads the same value back).
             "phatic_opening": task_input.phatic_opening or "",
             "refers_to_prior": "true" if task_input.refers_to_prior else "false",
+            # Seam 3d (owner step 4): thread fact for the I7 guard at the answer boundary.
+            "has_thread_files": "true" if task_input.has_thread_files else "false",
             "raw_user_text": task_input.raw_user_text,
+            # ADR 0022/0023: the *measured* trust state is data and must cross the agent
+            # boundary. It used to stop here, so the decoder's field defaults re-labelled
+            # an LLM-formatted turn ``not_applicable`` while the node had stamped
+            # ``verified`` from ``tool_evidence`` (G12, live 2026-12-09) — and an
+            # assumption mark was dropped the same way, without a trace.
+            # The basis travels as ``assumed_basis``: what crosses is the closed reason
+            # code, never a catalog key — the name must not read like FTL copy (I21 owns
+            # the copy, this wire owns the measurement).
+            "provenance": task_input.provenance,
+            "uncertainty_disposition": task_input.uncertainty_disposition or "",
+            "uncertainty_reason": task_input.uncertainty_reason,
+            "assumed_basis": task_input.assumption_basis or "",
             # Профиль и состояние хода едут раздельными ключами: факт о пользователе — не
             # подсказка памяти, а состояние — не текст документа (I8, SPEC-002 §4).
             "profile_facts_json": json.dumps(

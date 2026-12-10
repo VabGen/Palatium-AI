@@ -11,6 +11,8 @@ from the prior blocks alone, return ``None`` and let Formatter call the LLM.
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 from typing import Final
 
@@ -233,6 +235,45 @@ class MechanicalRestructurePolicy:
             out.append(KeyValueBlock(type="kv", items=items))
             converted = True
         return tuple(out) if converted else None
+
+    @classmethod
+    def promote_title_rows_to_headings(cls, blocks: tuple[ContentBlock, ...]) -> tuple[ContentBlock, ...] | None:
+        """Section titles the model wrote as rows → ``HeadingBlock``.
+
+        The model often writes a numbered or bulleted section title as its own line
+        («1. Предмет договора», «**2. Правовое последствие**») with the body in the
+        following blocks. The parser keeps that line a paragraph, so the published
+        answer reads as a flat fragment run — the transcript claimed a structure the
+        document does not have. Only a short one-line row *that a body follows* is a
+        title: a trailing bullet row stays the list row it is. No words are added.
+        """
+        out: list[ContentBlock] = []
+        converted = False
+        for index, block in enumerate(blocks):
+            nxt = blocks[index + 1] if index + 1 < len(blocks) else None
+            title = cls.title_row_text(block) if isinstance(nxt, (ParagraphBlock, KeyValueBlock)) else None
+            if title is None:
+                out.append(block)
+                continue
+            out.append(HeadingBlock(type="heading", level=2, text=title))
+            converted = True
+        return tuple(out) if converted else None
+
+    @staticmethod
+    def title_row_text(block: ContentBlock) -> str | None:
+        """The title carried by a short one-line row, or ``None`` when it is body text."""
+        if not isinstance(block, ParagraphBlock):
+            return None
+        text = (block.text or "").strip()
+        if not text or "\n" in text or len(text) >= 120:
+            return None
+        emphasized = re.fullmatch(r"\*\*(?P<body>[^*\n]+)\*\*", text)
+        if emphasized is not None:
+            text = emphasized.group("body").strip()
+        row = re.match(r"^(?:\d+[.)]|[-*•])\s+(?P<body>\S.*)$", text)
+        if row is not None:
+            return row.group("body").strip()
+        return text if emphasized is not None else None
 
     @classmethod
     def _list_item_as_kv(cls, item: ListItem) -> KeyValueItem | None:

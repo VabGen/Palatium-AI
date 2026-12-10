@@ -237,9 +237,60 @@ _ATOMIC_VALUE_FIELDS: frozenset[str] = frozenset({"parties", "number_date", "pri
 #: Payment *clause* shaped value («оплата производится в течение …»), not a value.
 _PARAPHRASE_SHAPED = re.compile(r"^\s*оплат", re.IGNORECASE)
 
+#: Field label a value may carry in prose («Поручитель: ООО …», «ИНН 190000021»). Kept as
+#: a bare body (no inline flags) so it can be embedded in another pattern under ``re.I``.
+_EXCISION_LABEL_LEAD = (
+    r"(?<![а-яёa-z])(?:"
+    + "|".join(
+        (
+            *PARTY_ROLE_WORDS,
+            r"сторон[аы]?",
+            r"номер",
+            r"дат[аы]?",
+            r"сумм[аы]?",
+            r"цен[аы]",
+            r"стоимост[ьи]",
+            r"инн",
+            r"унп",
+            r"огрн",
+            r"кпп",
+            r"бик",
+            r"р/с",
+            r"расч[её]тн\w*",
+        )
+    )
+    + r")"
+)
+
+#: Label directly in front of a value («Поручитель: ООО …», «ИНН 190000021»). No end anchor:
+#: the label group must sit *immediately* before the value span, otherwise it never matches.
+_EXCISION_LABEL_BODY = _EXCISION_LABEL_LEAD + r"\s*(?:[:—–-]|№)?\s*"
+
+#: Label left without a value once the span was cut («Заказчик — ,», «р/с .»).
+_DANGLING_LABEL = re.compile(rf"(?i){_EXCISION_LABEL_LEAD}\s*(?:[:—–-]|№)\s*(?=[,.;:!?]|$)")
+
+#: Content tokens of a sentence; a lone label («Поручитель.») is not an answer.
+_CONTENT_TOKEN = re.compile(r"[0-9a-zа-яё]+")
+_MIN_SENTENCE_TOKENS = 2
+
+
+def _sentence_survives(sentence: str) -> bool:
+    """A sentence that lost its value is kept only if it still says something.
+
+    «Поручитель.» / «Итого:» are labels whose value was cut: they carry no answer and
+    would read as an artefact, so they are dropped whole (owner conditions 3a/3c).
+    """
+    return len(_CONTENT_TOKEN.findall(sentence.casefold())) >= _MIN_SENTENCE_TOKENS
+
+
+#: Shorter prefixes of a captured value are labels («ООО», «№»), not evidence of grounding.
+_MIN_PREFIX_VALUE_CHARS = 5
+
 _PUNCT_STRIP = re.compile(r"[\s\u00a0,;:«»\"'`]+")
 _DATE_SEP = re.compile(r"[./\-]")
 _NUMBER_GROUP = re.compile(r"(?<=\d)[\s\u00a0](?=\d)")
+#: Word break inside a match key: keeps «дг8726» apart from a following date's digits.
+_SPACE_KEY = "\x00"
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,11 +380,22 @@ class ValueGroundingPolicy:
         return _PUNCT_STRIP.sub("", base)
 
     @classmethod
+    def _match_key(cls, text: str) -> str:
+        """Containment key that keeps word breaks as a sentinel (see ``_contains_value``).
+
+        ``normalize_value`` glues neighbouring tokens («ДГ-87/26» + «12.01.2026» →
+        «дг872612012026»), so a sourced value would look digit-bounded on the right. The
+        sentinel preserves the boundary without splitting grouped thousands.
+        """
+        base = _NUMBER_GROUP.sub("", normalize_for_match(text))
+        return _PUNCT_STRIP.sub("", _DATE_SEP.sub("", base.replace(" ", _SPACE_KEY)))
+
+    @classmethod
     def value_in_fragment(cls, value: str, fragment: str) -> bool:
-        needle = cls.normalize_value(value)
-        if len(needle) < 3:
+        needle = cls._match_key(value)
+        if len(cls.normalize_value(value)) < 3:
             return False
-        return needle in cls.normalize_value(fragment)
+        return _contains_value(cls._match_key(fragment), needle)
 
     @classmethod
     def fragments_from_source(cls, source_text: str) -> tuple[str, ...]:
@@ -465,8 +527,56 @@ class ValueGroundingPolicy:
         return tuple(
             hit.value
             for hit in hits
-            if not _PARAPHRASE_SHAPED.match(hit.value) and cls.find_fragment_for_value(hit.value, source_text) is None
+            if not _PARAPHRASE_SHAPED.match(hit.value) and not cls._value_is_grounded(hit.value, source_text)
         )
+
+    @classmethod
+    def _value_is_grounded(cls, value: str, source_text: str) -> bool:
+        """True when the value, or its leading token run, occurs in the source.
+
+        Extractors capture a row or line, so an answer naming the same field may carry
+        trailing prose («№ ДГ-87/26 закрепляет поставку»). The value is still the sourced
+        identifier, and calling the whole run invented would delete a correct sentence.
+        A prefix only counts when it is long enough to be a value, not a label («ООО»).
+        """
+        if cls.find_fragment_for_value(value, source_text) is not None:
+            return True
+        tokens = value.split()
+        for cut in range(len(tokens) - 1, 0, -1):
+            prefix = " ".join(tokens[:cut])
+            if len(cls.normalize_value(prefix)) < _MIN_PREFIX_VALUE_CHARS:
+                break
+            if cls.find_fragment_for_value(prefix, source_text) is not None:
+                return True
+        return False
+
+    @classmethod
+    def drop_values(cls, answer: str, values: tuple[str, ...]) -> str:
+        """Cut the invented span (with a glued field label); keep the rest of the answer.
+
+        P4 excision (P9 C1/C3): the strict value check is a *narrowing*, not a rewrite —
+        the model's prose is the answer, and replacing it with a findings dump or a
+        refusal template is the defect this replaces. A value the source does not hold
+        goes away; every sentence that does not carry it survives.
+        """
+        cleaned = answer or ""
+        for value in sorted((value.strip() for value in values if value and value.strip()), key=len, reverse=True):
+            cleaned = re.sub(rf"(?i)(?:{_EXCISION_LABEL_BODY})?{re.escape(value)}", "", cleaned)
+        return _tidy_excision(cleaned)
+
+    @classmethod
+    def excise_unfounded_values(
+        cls,
+        *,
+        answer: str,
+        source_text: str,
+        fields: tuple[str, ...] = DEFAULT_REQUISITE_FIELDS,
+    ) -> tuple[str, tuple[str, ...]]:
+        """``(rewritten answer, removed values)`` — one call for the strict P4 seam."""
+        invented = cls.filter_answer_values(answer=answer, source_text=source_text, fields=fields)
+        if not invented:
+            return answer, ()
+        return cls.drop_values(answer, invented), invented
 
     @classmethod
     def pending_fields(
@@ -569,6 +679,47 @@ _MONEY_AMOUNT = r"\d{1,3}(?:[\s\u00a0]\d{3})*(?:[.,]\d{1,2})?"
 #: Currency vocabulary is reference data (``currency_vocab``), not a code branch: a code,
 #: symbol or word form from the table turns a number into a *price*.
 _MONEY_CURRENCY = currency_marker_pattern()
+
+
+def _contains_value(haystack: str, needle: str) -> bool:
+    """``needle`` occurs as a *whole value*, not as a fragment of a longer number.
+
+    ``normalize_value`` drops grouping spaces and separators, so «5000» is a substring of
+    «50000» and «250 000» of «1 250 000». A value bounded by digits on either edge is a
+    different value (owner condition 3b): such a match is rejected.
+    """
+    start = haystack.find(needle)
+    while start != -1:
+        end = start + len(needle)
+        left_ok = not (needle[0].isdigit() and start > 0 and haystack[start - 1].isdigit())
+        right_ok = not (needle[-1].isdigit() and end < len(haystack) and haystack[end].isdigit())
+        if left_ok and right_ok:
+            return True
+        start = haystack.find(needle, start + 1)
+    return False
+
+
+def _tidy_excision(text: str) -> str:
+    """Collapse the gaps a removed value leaves, without leaving artefacts (3c).
+
+    Order matters: kill empty brackets, drop labels whose value is gone, then collapse
+    orphan punctuation («, .», «— ,») and finally drop sentences that lost all content.
+    """
+    cleaned = re.sub(r"[ \t]{2,}", " ", text)
+    cleaned = re.sub(r"[ \t]+([,.;:!?])", r"\1", cleaned)
+    cleaned = re.sub(r"\(\s*\)|\[\s*\]|\{\s*\}", "", cleaned)
+    cleaned = _DANGLING_LABEL.sub("", cleaned)
+    cleaned = re.sub(r"([,;:—–-])\s*(?=[,.;:!?])", "", cleaned)
+    cleaned = re.sub(r"[ \t]+([,.;:!?])", r"\1", cleaned)
+    cleaned = re.sub(r"([,;:—–-])\s*([,.;:!?])", r"\2", cleaned)
+    lines: list[str] = []
+    for line in cleaned.split("\n"):
+        sentences = [sentence.strip(" \t,;:—–-") for sentence in re.split(r"(?<=[.!?])\s+", line) if _sentence_survives(sentence)]
+        if sentences:
+            lines.append(" ".join(sentences))
+    cleaned = "\n".join(lines)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
 
 
 def _display_value(value: str) -> str:

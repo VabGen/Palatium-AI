@@ -1,0 +1,13 @@
+# Agent-D frozen dialog-competence set (P9 phase 0).
+#
+# The sha256 values below are canonical hashes (CRLF collapsed to LF, see
+# application/agents/evals/canonical_hash.py) of the frozen Agent-D criteria:
+# the 60 dialogs and their expectations, and the deterministic grader that judges
+# a recorded turn. They are checked by tests/unit/test_agent_d_evals.py.
+#
+# Update it ONLY with a conscious, documented criterion change: write the reason in
+# this file and in the PR that lands it, before any measurement is re-run. Editing the
+# set or the grader after seeing a result is exactly the overfitting this freeze
+# prevents. D41–D60 are held out: do not read them while designing a fix.
+36194401d76aad438e582fbfaaf1f04870240564e67c3c18ab896ffe796bf8d6  src/palatium_ai/application/agents/evals/agent_p9/dataset.py
+6e61793d580c714fe6ad5f4792dd111afa5eeec6870243c217a01836b6bc8a61  src/palatium_ai/application/agents/evals/agent_p9/grader.py

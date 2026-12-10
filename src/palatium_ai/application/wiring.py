@@ -36,6 +36,7 @@ from palatium_ai.application.services.attachment_prepare import (
 from palatium_ai.application.services.attachment_read_service import AttachmentReadService
 from palatium_ai.application.services.attachment_reference_resolver import AttachmentReferenceResolver
 from palatium_ai.application.services.attachment_service import AttachmentService
+from palatium_ai.application.services.connector_tool_access import ConnectorToolAccessService
 from palatium_ai.application.services.context_builder import ContextBuilder
 from palatium_ai.application.services.cost_budget import CostBudgetService
 from palatium_ai.application.services.dialog_compact_summarizer import LlmDialogSummarizer
@@ -97,6 +98,7 @@ if TYPE_CHECKING:
     from palatium_ai.core.config.security import SecurityConfig
     from palatium_ai.core.config.settings import Settings
     from palatium_ai.domain.graph.write_port import GraphWritePort
+    from palatium_ai.domain.integrations.connection import PluginConnectionStorePort
     from palatium_ai.domain.memory.memory_op_queue import MemoryOpQueuePort
     from palatium_ai.domain.memory.ports import DialogTurnStore, MemoryPort
     from palatium_ai.domain.ports.attachments import AttachmentRepositoryPort
@@ -357,6 +359,7 @@ def build_intent_service(
     skill_workspace: SkillWorkspacePort | None = None,
     user_skill_store: UserSkillStorePort | None = None,
     document_export_service: DocumentExportService | None = None,
+    plugin_connection_store: PluginConnectionStorePort | None = None,
 ) -> tuple[
     IntentService,
     MemoryExtractService | None,
@@ -460,11 +463,19 @@ def build_intent_service(
     intent_agent = IntentClassifierAgent(harness, INTENT_CLASSIFIER_CONFIG)
     continuation = ContextualizerAgent(harness, CONTEXTUALIZER_CONFIG)
     capability_index = MCPCapabilityIndex(mcp_registry)
+    # ADR-0043 S4.4: один гейт на ход — planner и researcher читают права пользователя
+    # на инструменты коннекторов из одного места (связи читаются на каждый ход).
+    connector_access = ConnectorToolAccessService(
+        connections=plugin_connection_store,
+        connector_servers=lambda: frozenset(mcp_registry.list_servers()),
+        oauth_providers=settings.connectors.configured_providers,
+    )
     weaving = ContextWeaverAgent(
         harness,
         CONTEXT_WEAVER_CONFIG,
         mcp_registry=mcp_registry,
         capability_index=capability_index,
+        connector_access=connector_access,
     )
     critic = CriticAgent(harness, CRITIC_CONFIG)
     formatter = FormatterAgent(
@@ -486,6 +497,7 @@ def build_intent_service(
         capability_index=capability_index,
         file_reference_resolver=file_reference_resolver,
         bounded_tool_selection=settings.orchestration.bounded_tool_selection,
+        connector_access=connector_access,
     )
     memory_save_service = MemorySaveService(
         hitl_service=hitl_service,

@@ -17,27 +17,28 @@
     },
     {
       "role": "assistant",
-      "text": "После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл.\nИскал поля: —. Просмотрено фрагментов: all_read.\nПунктов с дословным подтверждением: 0 из 2.",
-      "tools": [],
+      "text": "## Факты\nСтороны: ООО «Липа» [1]",
+      "tools": [
+        "read_attachment",
+        "read_attachment"
+      ],
       "stop_reason": "success"
     }
   ],
-  "answer_excerpt": "После поиска по запрошенным полям в просмотренных фрагментах источника подтверждения не найдено. Не утверждаю отсутствующих данных — уточните поле или приложите другой файл. Искал поля: —. Просмотрено фрагментов: all_read. Пунктов с дословным подтверждением: 0 из 2.",
+  "answer_excerpt": "## Факты Стороны: ООО «Липа» [1]",
   "success": false,
   "red_class": "assistant",
   "reasons": [
-    "missing_required_field:ООО «Липа»,ООО «Кедр»",
-    "citation_markers_missing",
-    "topic_drift"
+    "missing_required_field:ООО «Кедр»"
   ],
   "harness_error": null,
-  "token_total": 11382,
-  "llm_calls": 2,
+  "token_total": 9544,
+  "llm_calls": 1,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 11382,
-      "llm_calls": 2
+      "token_total": 9544,
+      "llm_calls": 1
     }
   ]
 }

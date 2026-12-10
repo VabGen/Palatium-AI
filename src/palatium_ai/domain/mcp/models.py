@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, Field
 
+from palatium_ai.domain.tool_causes import ReasonOnlyCause
 from palatium_ai.domain.types import ExecutionStrategy as ExecutionStrategy
 
 JsonRpcVersion = Literal["2.0"]
@@ -162,6 +163,11 @@ class ToolExecutionPlan(BaseModel):
     tool_name: str | None = None
     requires_tool_call: bool = False
     rationale: str = Field(min_length=1)
+    #: Typed reason for a ``reason_only`` plan (ADR 0045). The planner sets it; the writer
+    #: and the deterministic capability answer relay it instead of inventing a cause. Left
+    #: ``None`` by fixtures that only need the strategy — every production builder fills it,
+    #: and ``tests/unit/test_capability_limits_answer.py`` pins that.
+    reason_only_cause: ReasonOnlyCause | None = None
 
 
 class ExecutionPlanBundle(BaseModel):

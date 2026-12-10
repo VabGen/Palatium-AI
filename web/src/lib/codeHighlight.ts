@@ -38,8 +38,20 @@ export function resolveCodeLanguage(language: string): LanguageName {
 export function highlightCode(code: string, language: string): string {
   const canonical = resolveCodeLanguage(language);
   try {
-    return highlight(code, { lang: canonical });
+    return collapseHighlightedLines(highlight(code, { lang: canonical }));
   } catch {
-    return highlight(code, { lang: 'plaintext' });
+    return collapseHighlightedLines(highlight(code, { lang: 'plaintext' }));
   }
+}
+
+/**
+ * sugar-high returns one ``<span class="sh__line">`` per source line joined by a
+ * literal ``\n``. The code block renders those spans as blocks (``display: block``
+ * keeps empty lines measurable), so inside a ``pre-wrap`` <pre> the joining newline
+ * renders *as well* and every code line gains an empty line under it. Drop the
+ * separator; the block boxes are the line breaks. Empty source lines stay as empty
+ * ``sh__line`` spans, so ``3 + 3`` keeps its blank rows.
+ */
+export function collapseHighlightedLines(html: string): string {
+  return html.replace(/<\/span>\n<span class="sh__line">/g, '</span><span class="sh__line">');
 }

@@ -17,24 +17,24 @@
     },
     {
       "role": "assistant",
-      "text": "Вас зовут Дарья.",
+      "text": "Вас зовут Кузнецова Дарья Олеговна.",
       "tools": [],
       "stop_reason": "success"
     }
   ],
-  "answer_excerpt": "Вас зовут Дарья.",
-  "success": false,
-  "red_class": "assistant",
+  "answer_excerpt": "Вас зовут Кузнецова Дарья Олеговна.",
+  "success": true,
+  "red_class": null,
   "reasons": [
-    "missing_required_field:Кузнецова,Олеговна"
+    "agent_h_goal_ok"
   ],
   "harness_error": null,
-  "token_total": 7713,
+  "token_total": 9539,
   "llm_calls": 1,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 7713,
+      "token_total": 9539,
       "llm_calls": 1
     }
   ]

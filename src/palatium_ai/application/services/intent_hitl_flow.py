@@ -66,6 +66,19 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+def _cards_by_purpose(cards: Sequence[HITLCardView]) -> dict[str, int]:
+    """Counts per HITL card purpose for the turn trace; counts only, never card text.
+
+    P9 6.1 owner decision 7: the trace has to say *which* card the turn minted (and why a
+    quality-review card was or was not offered) so a missing card is measurable without
+    changing what the turn delivers.
+    """
+    counts: dict[str, int] = {}
+    for card in cards:
+        counts[card.purpose] = counts.get(card.purpose, 0) + 1
+    return counts
+
+
 def max_quality_revisions() -> int:
     """Effective revise budget: the policy knob, capped by the deployed ceiling (065).
 
@@ -1078,6 +1091,17 @@ class IntentHitlFlow:
             task_id=task_id,
             user_id=user_id,
             org_id=org_id,
+        )
+        # P9 6.1 (owner decision 7), trace only: why a review card was or was not offered,
+        # and how many cards of each purpose the turn actually minted. No branch reads it.
+        logger.info(
+            "hitl.cards_minted",
+            thread_id=thread_id,
+            task_id=task_id,
+            cards_total=len(cards),
+            cards_by_purpose=_cards_by_purpose(cards),
+            review_card_reason=plan.reason,
+            review_card_minted=any(card.purpose == "quality_review" for card in cards),
         )
 
         # Delivered cards/document clear any prior machine error (e.g. soft clarify

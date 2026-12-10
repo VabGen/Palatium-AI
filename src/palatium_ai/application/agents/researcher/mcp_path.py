@@ -104,6 +104,7 @@ from palatium_ai.domain.policies.search_query import (
     SearchQueryPolicy,
     attachment_titles,
 )
+from palatium_ai.domain.policies.task_class import TaskClassPolicy
 from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 from palatium_ai.domain.policies.value_grounding import ValueGroundingPolicy
 
@@ -1584,11 +1585,14 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
                     evidence_attachment_id=attachment_id,
                     measured=measured,
                 )
-    # N10: a value the source does not contain may not reach the answer, even when the
-    # model put it in the summary instead of a claim. Verified findings replace the
-    # prose; with none, the turn downgrades to the honest no_evidence refusal.
+    # P4 excision (P9 C1/C3, SPEC-009): a fabricated identifier never reaches the user —
+    # the span is cut and the model's prose survives. What changed is the *replacement*:
+    # the old N10 path swapped the whole answer for a findings dump (or a refusal), which
+    # is the deterministic overwrite C1 forbids; that branch is gone for every class.
+    # The strict *findings* path (fence → measured claims) is the one gated on a trusted
+    # ``extraction`` — see ``llm_research.value_grounded_fence_output``.
     if measured is not None and attachment_id is not None:
-        invented_values = ValueGroundingPolicy.filter_answer_values(
+        rewritten, invented_values = ValueGroundingPolicy.excise_unfounded_values(
             answer=output.summary,
             source_text=body,
             fields=ValueGroundingPolicy.expected_fields_for_ask(user_ask),
@@ -1598,13 +1602,13 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
                 "researcher.invented_answer_value",
                 task_id=str(task_uuid),
                 values=len(invented_values),
+                extraction=TaskClassPolicy.is_strict_extraction(
+                    task_input.task_class, task_input.task_class_confidence
+                ),
             )
-            if measured.findings:
-                output = output.model_copy(
-                    update={"summary": "\n".join(f.claim for f in measured.findings[:EVIDENCE_MAX_FINDINGS])}
-                )
-            else:
-                output = output.model_copy(update={"summary": ""})
+            output = output.model_copy(update={"summary": rewritten})
+            if not rewritten.strip():
+                # Nothing but invented values: the honest empty answer, not a dump.
                 measured = WorkerResult(
                     status="no_evidence",
                     findings=(),
@@ -1628,7 +1632,11 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
         if stripped.strip():
             output = output.model_copy(update={"summary": stripped})
     output = ResearcherOutput(
-        summary=output.summary,
+        summary=(
+            output.summary
+            if ContactDisclosurePolicy.asks_for_contacts(user_ask)
+            else ContactDisclosurePolicy.sanitize_text(output.summary)
+        ),
         confidence=output.confidence,
         sources_used=sources_used,
         findings=output.findings,

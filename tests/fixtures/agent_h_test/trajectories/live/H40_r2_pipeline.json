@@ -17,26 +17,27 @@
     },
     {
       "role": "assistant",
-      "text": "найди в СЭД акт выполненных работ № АВР-2026-31 и покажи его карточку",
-      "tools": [],
+      "text": "В СЭД найден документ «Акт выполненных работ № АВР-2026-31».\nКарточка документа:\nНазвание: Акт выполненных работ № АВР-2026-31\nРег. номер: АВР-2026-31\nКонтрагент: ООО «Изумруд»\nСтатус: REGISTERED (Зарегистрирован)",
+      "tools": [
+        "search_documents"
+      ],
       "stop_reason": "success"
     }
   ],
-  "answer_excerpt": "найди в СЭД акт выполненных работ № АВР-2026-31 и покажи его карточку",
+  "answer_excerpt": "В СЭД найден документ «Акт выполненных работ № АВР-2026-31». Карточка документа: Название: Акт выполненных работ № АВР-2026-31 Рег. номер: АВР-2026-31 Контрагент: ООО «Изумруд» Статус: REGISTERED (Зарегистрирован)",
   "success": false,
   "red_class": "assistant",
   "reasons": [
-    "missing_required_field:ООО «Изумруд»",
-    "tool_chain:expected subsequence ('search_documents', 'get_document'), got ()"
+    "tool_chain:expected subsequence ('search_documents', 'get_document'), got ('search_documents',)"
   ],
   "harness_error": null,
-  "token_total": 11757,
-  "llm_calls": 3,
+  "token_total": 13433,
+  "llm_calls": 2,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 11757,
-      "llm_calls": 3
+      "token_total": 13433,
+      "llm_calls": 2
     }
   ]
 }

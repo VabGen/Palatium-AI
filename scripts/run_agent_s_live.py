@@ -32,7 +32,7 @@ if str(_SCRIPTS) not in sys.path:
 from edms_s_fixture_registry import FixtureBook, FixtureMcpRegistry, tool_sequence  # noqa: E402
 from scenario_observe import HopLogCapture, HopSample, run_turn  # noqa: E402
 from scenario_ports import CallLedger  # noqa: E402
-from scenario_stack import build_scenario_stack, configure_logging, load_env_file  # noqa: E402
+from scenario_stack import build_scenario_stack, configure_logging, load_env_file, pin_tier_model  # noqa: E402
 
 from palatium_ai.domain.mcp.agent_s_eval import (  # noqa: E402
     DEV_CASES,
@@ -69,7 +69,7 @@ class SoftHopLogCapture(HopLogCapture):
         return
 
 
-def _prepare_settings(env_file: Path, *, bounded: bool = False) -> Settings:
+def _prepare_settings(env_file: Path, *, bounded: bool = False, tier_model: str | None = None) -> Settings:
     os.environ["LOG_JSON"] = "1"
     os.environ["RESPONSE_CACHE_ENABLED"] = "false"
     # Never let a scenario dial a live SED from env: the fixture registry is the only server.
@@ -78,6 +78,8 @@ def _prepare_settings(env_file: Path, *, bounded: bool = False) -> Settings:
     # for nothing else — no config file, no env template, no product default changes.
     os.environ["ORCHESTRATION_BOUNDED_TOOL_SELECTION"] = "true" if bounded else "false"
     loaded = load_env_file(env_file)
+    # Harness-only tier pin (owner decision 5): inside this process, never exported.
+    pin_tier_model(tier_model)
     print(
         f"env: {env_file.name} supplied {len(loaded)} missing key(s); "
         f"LOG_JSON=1, RESPONSE_CACHE_ENABLED=false, bounded={'true' if bounded else 'false'}",
@@ -508,6 +510,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-test", action="store_true", help="Also run S41–S60 (aggregates only)")
     parser.add_argument("--test-only", action="store_true", help="Run only S41–S60 (aggregates only)")
     parser.add_argument("--env-file", type=Path, default=Path("env/.env"))
+    parser.add_argument(
+        "--tier-model",
+        default=None,
+        help="Pin every LLM tier to this gateway alias inside this process (e.g. tier-frontier)",
+    )
     parser.add_argument("--out", type=Path, default=TRAJECTORIES_ROOT)
     parser.add_argument("--summary", type=Path, default=SUMMARY_PATH)
     parser.add_argument("--dry", action="store_true", help="Grade the empty trajectories (wiring check, no LLM)")
@@ -551,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(payload, ensure_ascii=False))
         return 0
 
-    settings = _prepare_settings(args.env_file.resolve(), bounded=args.bounded)
+    settings = _prepare_settings(args.env_file.resolve(), bounded=args.bounded, tier_model=args.tier_model)
     ledger = CallLedger()
     book = FixtureBook.load()
     registry = FixtureMcpRegistry(book=book)

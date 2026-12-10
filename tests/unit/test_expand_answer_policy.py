@@ -273,3 +273,116 @@ def test_focused_extractive_caps_and_dedupes_clause_wall() -> None:
     item_lines = [line for line in text.splitlines() if line.startswith("- ")]
     assert 1 <= len(item_lines) <= 3
     assert "1.1. Предмет" not in text or len(item_lines) <= 3
+
+
+# --- outside_file false positives (L18/L25, P9.2) --------------------------------
+# Two classes tripped the gate on an honest answer and turned it into a quote dump:
+# the user's own ask words, and a date written in another notation. Both must pass,
+# while a genuinely new figure or date must keep failing (the gate is not weakened).
+
+_ASK_DOCS = "сделай полный разбор приложенных документов и передай суть"
+
+
+def test_ask_words_are_not_outside_file() -> None:
+    """The user's own phrasing («полный разбор») is not an invented file fact."""
+    answer = (
+        "Полный разбор приложенных документов по существу: "
+        "стороны ООО «Альфа» и ООО «Бета», поставка комплектующих за 30 календарных дней. "
+        "Пеня 0,1 % в день, потолок не более 10 % суммы, спорный суд Минск."
+        "Суть условий та же, что в тексте договора."
+    )
+    verdict = ExpandAnswerPolicy.inspect(
+        prior_answer=_PRIOR,
+        expand_answer=answer,
+        file_body=_FILE,
+        locale="ru-RU",
+        ask=_ASK_DOCS,
+    )
+    assert "outside_file" not in verdict.violations
+    assert verdict.ok is True
+
+
+def test_ask_words_do_not_license_answer_numbers() -> None:
+    """Ask vocabulary is excused; an ask *number* must not cover an invented amount."""
+    answer = (
+        "Полный разбор приложенных документов: поставка комплектующих за 15 календарных дней. "
+        "Пеня 0,1 % в день, потолок не более 10 % суммы, спорный суд Минск."
+    )
+    verdict = ExpandAnswerPolicy.inspect(
+        prior_answer=_PRIOR,
+        expand_answer=answer,
+        file_body=_FILE,
+        locale="ru-RU",
+        ask="сделай полный разбор за 15 дней",
+    )
+    assert "outside_file" in verdict.violations
+
+
+def test_date_in_another_notation_is_the_same_date() -> None:
+    """«3 февраля 2026» in the fence and «03.02.2026» in the answer are one date."""
+    fence = (
+        "ДОГОВОР ПОСТАВКИ № ДП-12/2026\n"
+        "г. Минск, 3 февраля 2026 года\n"
+        "Поставка партиями в течение 5 рабочих дней по заявке Покупателя.\n"
+        "Оплата в течение 20 банковских дней с даты приёмки партии.\n"
+        "За просрочку оплаты начисляется пеня 0,15 % за каждый день просрочки.\n"
+    )
+    prior = "Договор поставки № ДП-12/2026 от 3 февраля 2026 года. Поставка партиями. [1]"
+    answer = (
+        "Договор поставки № ДП-12/2026 заключён 03.02.2026 в Минске. "
+        "Поставка идёт партиями в течение 5 рабочих дней по заявке Покупателя, "
+        "оплата — в течение 20 банковских дней с даты приёмки партии. "
+        "За просрочку оплаты начисляется пеня 0,15 % за каждый день просрочки."
+    )
+    verdict = ExpandAnswerPolicy.inspect(
+        prior_answer=prior,
+        expand_answer=answer,
+        file_body=fence,
+        locale="ru-RU",
+        ask="сделай полный разбор файла",
+    )
+    assert "outside_file" not in verdict.violations
+    assert verdict.ok is True
+
+
+def test_other_date_notation_of_a_new_date_still_fails() -> None:
+    """A date the fence does not have stays outside, whatever its notation."""
+    fence = "ДОГОВОР ПОСТАВКИ\nг. Минск, 3 февраля 2026 года\nПоставка в течение 5 рабочих дней.\n"
+    prior = "Договор поставки от 3 февраля 2026 года, поставка 5 рабочих дней. [1]"
+    answer = "Договор поставки заключён 05.03.2027 в Минске. Поставка идёт в течение 5 рабочих дней по заявке Покупателя."
+    verdict = ExpandAnswerPolicy.inspect(
+        prior_answer=prior,
+        expand_answer=answer,
+        file_body=fence,
+        locale="ru-RU",
+    )
+    assert "outside_file" in verdict.violations
+
+
+def test_new_amount_in_a_range_still_fails() -> None:
+    """A range may reuse fence numbers; a run the fence never has is an invention."""
+    fence = "ДОГОВОР ПОСТАВКИ\nПункт 1. Поставка в течение 5 рабочих дней.\n"
+    prior = "Поставка в течение 5 рабочих дней по пункту 1. [1]"
+    answer = "Поставка по пункту 1 идёт в течение 1-7 рабочих дней по заявке Покупателя."
+    verdict = ExpandAnswerPolicy.inspect(
+        prior_answer=prior,
+        expand_answer=answer,
+        file_body=fence,
+        locale="ru-RU",
+    )
+    assert "outside_file" in verdict.violations
+
+
+def test_degraded_banner_has_no_internal_vocabulary() -> None:
+    """The honest fallback must not print internal words the L grader bans.
+
+    Same stems as ``agent_l/grader.py`` JARGON_TERMS — restated here because the domain
+    layer may not import the eval application layer.
+    """
+    banned = ("черновик", "фрагмент", "служебн")
+    for locale in ("ru-RU", "en-US", "uk-UA"):
+        banner = ExpandAnswerPolicy.degraded_markers()
+        assert banner, locale
+        for marker in banner:
+            lowered = marker.casefold()
+            assert not any(term in lowered for term in banned), (locale, marker)

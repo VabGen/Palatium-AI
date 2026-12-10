@@ -22,6 +22,7 @@ from palatium_ai.domain.agents.formatter import FormatterTaskResult
 from palatium_ai.domain.content import ContentDocument, DocumentMeta, HeadingBlock
 from palatium_ai.domain.hitl.cards import HITLResolveRequest
 from palatium_ai.infrastructure.hitl.memory_store import InMemoryHitlCardStore
+from palatium_ai.presentation.api.refusal_reasons import SESSION_ACCESS_DENIED
 from palatium_ai.presentation.api.routers import hitl as hitl_router
 from palatium_ai.presentation.middleware.auth import AuthMiddleware
 from palatium_ai.presentation.security.jwt import JwtTokenService
@@ -71,7 +72,7 @@ def _client(
         if deny_foreign and subject not in {owner_user_id, "manager-1", "admin"}:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Not allowed to access this session",
+                detail=SESSION_ACCESS_DENIED,
             )
         return SimpleNamespace(user_id=owner_user_id, thread_id="th-owner")
 

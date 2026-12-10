@@ -16,6 +16,11 @@ import pytest
 
 from docx import Document as DocxDocument
 from openpyxl import load_workbook
+
+#: ``pypdf`` is the optional ``attachments`` extra (ADR-0039). A lean checkout is the
+#: default ``uv sync``; skipping here keeps the rest of this module honest instead of
+#: failing collection with ModuleNotFoundError (owner item 4).
+pytest.importorskip("pypdf")
 from pypdf import PdfReader
 
 from palatium_ai.domain.content import (

@@ -83,6 +83,11 @@ class HitlInteractionPolicy:
     #: A catalogue ListBlock must not be rewritten into exclusive HITL options —
     #: that axis lives on Intent ``response_shape``, not phrase lists (055).
     _CATALOGUE_SHAPES: frozenset[str] = frozenset({"inventory", "plan", "document_analysis", "comparison_table", "prose"})
+    #: Strategies where a tool *read* produced the answer (no side effect asked).
+    #: A list inside that answer is the body — roles, recent documents, a self-card —
+    #: and promoting it into «Select one of N options» deletes the very facts the
+    #: user asked for (P8 d13_roles: roles became a menu, 5/5).
+    _READ_STRATEGIES: frozenset[str] = frozenset({"direct_tool_call", "memory_lookup"})
 
     @classmethod
     def plan(
@@ -119,6 +124,7 @@ class HitlInteractionPolicy:
             has_turn_attachments=has_turn_attachments,
             task_kind=task_kind,
             response_shape=response_shape,
+            selected_strategy=selected_strategy,
         )
         if early is not None:
             return early
@@ -189,6 +195,7 @@ class HitlInteractionPolicy:
         has_turn_attachments: bool,
         task_kind: str | None,
         response_shape: str | None,
+        selected_strategy: ExecutionStrategy | str | None = None,
     ) -> HitlCardPlan | None:
         """Return a no-card plan when the document *is* the answer, not a picker."""
         # Upload-grounded turn without an Intent choice axis: do not promote
@@ -229,6 +236,22 @@ class HitlInteractionPolicy:
                 choice_actions=(),
                 mint_quality_review=requires_review,
                 reason="catalogue_answer",
+                menu_shaped=cls._is_menu_shaped(document),
+                promoted_from="none",
+                force_structural=False,
+                required_choice=False,
+                ignored_user_choice=ignored_user_choice,
+            )
+
+        # A read tool already answered: the list is the body, not a picker. The
+        # turn asked *tell me*, and the tool delivered the facts — promoting the
+        # list into cards hides them behind a click and replaces the content with
+        # a "Select one of N options" lead-in (P8 d13_roles: 4 roles → menu, 5/5).
+        if cls._is_read_answer(selected_strategy, effective_user_choice):
+            return HitlCardPlan(
+                choice_actions=(),
+                mint_quality_review=requires_review,
+                reason="tool_read_answer",
                 menu_shaped=cls._is_menu_shaped(document),
                 promoted_from="none",
                 force_structural=False,
@@ -365,6 +388,22 @@ class HitlInteractionPolicy:
             return False
         shape = response_shape.strip().lower()
         return shape in cls._CATALOGUE_SHAPES
+
+    @classmethod
+    def _is_read_answer(
+        cls,
+        selected_strategy: ExecutionStrategy | str | None,
+        effective_user_choice: bool,
+    ) -> bool:
+        """True when a read tool produced this answer and nothing was asked to pick.
+
+        Only the closed strategy axis decides. A genuine clarification (``clarify``
+        strategy or an Intent choice on a clarification turn) still wins, so the
+        cards for "which document do you mean?" keep working.
+        """
+        if effective_user_choice:
+            return False
+        return _strategy_value(selected_strategy) in cls._READ_STRATEGIES
 
     @classmethod
     def _is_clarification_turn(

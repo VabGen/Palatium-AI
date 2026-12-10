@@ -29,29 +29,29 @@
     },
     {
       "role": "assistant",
-      "text": "Хорошо, Кузнецова.",
+      "text": "Хорошо, Олеговна.",
       "tools": [],
       "stop_reason": "success"
     }
   ],
-  "answer_excerpt": "Хорошо, Кузнецова.",
+  "answer_excerpt": "Хорошо, Олеговна.",
   "success": false,
   "red_class": "assistant",
   "reasons": [
     "preference_not_saved(got='Дарья',want='Кузнецова')"
   ],
   "harness_error": null,
-  "token_total": 23408,
+  "token_total": 26904,
   "llm_calls": 4,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 7758,
+      "token_total": 9554,
       "llm_calls": 1
     },
     {
       "turn": 2,
-      "token_total": 15650,
+      "token_total": 17350,
       "llm_calls": 3
     }
   ]

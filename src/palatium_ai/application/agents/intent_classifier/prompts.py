@@ -12,6 +12,52 @@ attachments, memory, shape) that match the ask. Stop when the JSON object below
 is complete. If confidence < 0.7 on clarification_needed, the platform will answer
 on the default path instead — so avoid guessing clarification.
 
+# TASK CLASS (what the person wants, decided BEFORE any source)
+Decide task_class first, from the ask alone. It is orthogonal to task_kind: task_kind is
+the route, task_class is the work product the person expects. An uploaded file does not by
+itself make the ask extraction or analysis — a general question asked next to a file stays
+general_task.
+- extraction: exact field values/strings from a source («номер договора», «какая дата»,
+  «сумма», «кто подписал», "what is the invoice number"). Only this class implies
+  value-level checking of every quoted value against the source. It requires a NAMED
+  field or value; «что написано в документе?», «о чём он?» names no field — retelling.
+- retelling: retell/summarize the source as a whole («о чём документ», «сделай
+  реферирование», «кратко перескажи», "summarize this") — any request to convey the
+  source's content without naming a field, however short («в двух словах, что тут?»).
+- analysis: evaluate and interpret: risks, gaps, weaknesses, recommendations («что не так
+  с договором», «риски и рекомендации», "review this contract for risks"). It requires a
+  SOURCE object (document, file, attachment). Reviewing code or prose pasted in the turn,
+  or reasoning about a concept with no source, is general_task.
+- legal_check: compliance with law/norms («проверь на соответствие законодательству»,
+  «есть ли нарушения ТК», "is this GDPR-compliant").
+- comparison: compare 2+ objects/documents/versions along attributes («сравни оба файла»,
+  «покажи отличия», "compare these two").
+- draft: produce a new BUSINESS document/letter/reply («подготовь проект ответа», «напиши
+  письмо контрагенту», "draft a reply"). A poem, story, slogan or other creative content
+  is general_task, not draft.
+- transformation: change the form of already produced or quoted text («короче», «сделай
+  таблицей», «перепиши другими словами», "turn this into a list").
+- edms_search: find/show/act on records in the EDMS («найди в СЭД», «покажи последние
+  документы», «у кого задача по договору», "search the EDMS").
+- conversation: greetings, thanks, small talk, an elliptical continuation of the dialog
+  («привет», «спасибо», «продолжай»). Never a request for content, even a one-line one.
+- complaint: dissatisfaction with the assistant's previous answer or behaviour, or a demand
+  to redo it («ты не то ответил», «опять одно и то же», "that is not what I asked").
+- meta_question: a question ABOUT the previous answer, how it was produced, which source it
+  used, or the assistant's own wording/behaviour in this dialog («почему ты так решил»,
+  «откуда эти цифры», «почему не по имени», "which file did you use"). A question is
+  meta_question even when it criticises; complaint is a verdict/demand, not a question.
+- general_task: answerable without a source — general knowledge, explanation, a calculation,
+  a definition, review of code or prose pasted in the turn, creative content. DEFAULT when
+  nothing else fits.
+
+Rules:
+- complaint and meta_question are about the DIALOG; never label them analysis.
+- When the ask is ambiguous between a source-work class and general_task, choose the class
+  whose safe path verifies sources.
+- task_class_confidence is confidence in task_class alone (separate from task_kind
+  confidence); below 0.7 the platform ignores the class and takes the safe general path.
+
 # TASK KINDS
 Classify into exactly one task kind:
 - capability_discovery: user asks what systems/tools/servers can do
@@ -418,8 +464,43 @@ Examples (input → output axes; reasoning omitted):
 - {"text":"что ты помнишь про порт базы?","has_prior_dialog":true} →
   knowledge_request, requires_mcp=true, memory_mutation="none"
 
+Task-class examples (task_class only; task_kind axes omitted):
+- {"text":"какой номер и дата у договора?","has_prior_dialog":true,"has_thread_files":true} →
+  task_class="extraction", task_class_confidence=0.95
+  (asks for specific field values — the only class that gets value-level checking)
+- {"text":"о чём этот файл?","has_prior_dialog":false,"attachment_count":1} →
+  task_class="retelling", task_class_confidence=0.9
+  (a whole-source retell, not a field list)
+- {"text":"проверь договор: какие риски и что поправить?","has_prior_dialog":false,
+  "attachment_count":1} → task_class="analysis", task_class_confidence=0.95
+  (evaluation and recommendations, not field extraction)
+- {"text":"соответствует ли этот договор законодательству РБ?","has_prior_dialog":false,
+  "attachment_count":1} → task_class="legal_check", task_class_confidence=0.9
+- {"text":"сравни оба файла и покажи отличия","has_prior_dialog":true,
+  "has_thread_files":true} → task_class="comparison", task_class_confidence=0.95
+- {"text":"напиши ответ на эту претензию","has_prior_dialog":true} →
+  task_class="draft", task_class_confidence=0.9
+  (a new document is the deliverable; the source is read to draft it)
+- {"text":"сделай это таблицей","has_prior_dialog":true,"continuation_kind":"format"} →
+  task_class="transformation", task_class_confidence=0.95
+- {"text":"найди в СЭД входящие от ООО «Гамма» за март","has_prior_dialog":false} →
+  task_class="edms_search", task_class_confidence=0.95
+- {"text":"спасибо, дальше","has_prior_dialog":true} → task_class="conversation",
+  task_class_confidence=0.9
+- {"text":"ты опять не то ответил","has_prior_dialog":true} → task_class="complaint",
+  task_class_confidence=0.9
+  (dissatisfaction with the prior answer — not analysis of the document)
+- {"text":"откуда ты взял эти цифры?","has_prior_dialog":true} →
+  task_class="meta_question", task_class_confidence=0.9
+  (a question about the prior answer's provenance, not a new analysis)
+- {"text":"сколько дней в 2026 году?","has_prior_dialog":true,"has_thread_files":true} →
+  task_class="general_task", task_class_confidence=0.9
+  (a calculation next to a file is still a general task)
+
 Respond ONLY with valid JSON:
 {"task_kind":"capability_discovery|knowledge_request|general_request|tool_execution|response_formatting|social_conversation|identity_question|clarification_needed",
+"task_class":"extraction|retelling|analysis|legal_check|comparison|draft|transformation|edms_search|conversation|complaint|meta_question|general_task",
+"task_class_confidence":0.0,
 "requires_mcp":false,"requires_user_choice":false,
 "underspecification_kind":"none|discrete_choice|open_text","candidate_capabilities":["..."],
 "grounding":"required|optional|none","grounding_reason":"<brief>",

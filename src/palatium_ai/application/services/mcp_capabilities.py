@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from palatium_ai.domain.integrations.tool_access import connector_server_names
 from palatium_ai.domain.mcp.models import MCPCapabilityBinding, MCPToolSummary
 from palatium_ai.domain.mcp.tool_policy import binding_hitl_metadata_for_ref
 from palatium_ai.domain.policies.retrieval import RetrievalPolicy
@@ -50,6 +51,7 @@ class MCPCapabilityIndex:
         *,
         local_retrieval_empty: bool = False,
         answer_source: str = "none",
+        allowed_servers: frozenset[str] | None = None,
     ) -> MCPCapabilityBinding | None:
         """Pick best binding: Continuity world (answer_source) then lexical evidence.
 
@@ -57,8 +59,12 @@ class MCPCapabilityIndex:
         false MCP calls on knowledge/rewrite asks that merely tagged ``search``.
         ``answer_source=edms_corpus`` (ADR 0032) is Continuity SoT — bind EDMS even
         when RU ask terms do not overlap English tool descriptors.
+
+        ``allowed_servers`` — гейт коннекторов этого пользователя (S4.4): серверы
+        коннекторов вне множества не участвуют в выборе, поэтому «нет подключения,
+        но инструмент всё равно выбран» — недостижимое состояние.
         """
-        discovered = await self.discover()
+        discovered = await self.discover(allowed_servers=allowed_servers)
         # Continuity named the EDMS world → prefer that server before lexical noise.
         if answer_source == "edms_corpus":
             edms_pick = _pick_edms_for_answer_source(task_text, discovered)
@@ -94,11 +100,22 @@ class MCPCapabilityIndex:
         preferred = _prefer_edms_among_scored(task_text, scored)
         return preferred if preferred is not None else scored[0][1]
 
-    async def discover(self, *, force_refresh: bool = False) -> list[MCPCapabilityBinding]:
-        """Build capability -> server/tool from summaries (TTL cache)."""
+    async def discover(
+        self,
+        *,
+        force_refresh: bool = False,
+        allowed_servers: frozenset[str] | None = None,
+    ) -> list[MCPCapabilityBinding]:
+        """Build capability -> server/tool from summaries (TTL cache).
+
+        ``allowed_servers`` фильтрует **выдачу**, а не кэш: инвентарь серверов один на
+        развёртывание, а права — на пользователя, поэтому кэш не должен зависеть от
+        того, кто спросил первым. ``None`` — без фильтра (кэш-прогрев, служебные
+        вызовы); агентские пути всегда передают множество (S4.4).
+        """
         now = time.time()
         if not force_refresh and self._cached_bindings is not None and now - self._cached_at < self._cache_ttl_seconds:
-            return list(self._cached_bindings)
+            return _gate_connector_bindings(self._cached_bindings, allowed_servers)
 
         bindings: list[MCPCapabilityBinding] = []
         server_names = self._registry.list_servers()
@@ -116,7 +133,7 @@ class MCPCapabilityIndex:
         self._degraded_servers = tuple(degraded)
         self._cached_bindings = bindings
         self._cached_at = now
-        return list(bindings)
+        return _gate_connector_bindings(bindings, allowed_servers)
 
     def degraded_servers(self) -> tuple[str, ...]:
         """Servers that failed discovery in the last pass (empty when all answered)."""
@@ -133,6 +150,21 @@ class MCPCapabilityIndex:
                 error=str(exc),
             )
             return None
+
+
+def _gate_connector_bindings(
+    bindings: list[MCPCapabilityBinding],
+    allowed_servers: frozenset[str] | None,
+) -> list[MCPCapabilityBinding]:
+    """Убрать инструменты коннекторов, которые этому пользователю не разрешены (S4.4).
+
+    Не-коннекторные серверы (edms/analytics/platform) фильтр не трогает: их доступ
+    решают HITL-пины и ACL роли, а не связь с внешним аккаунтом.
+    """
+    if allowed_servers is None:
+        return list(bindings)
+    connectors = connector_server_names()
+    return [binding for binding in bindings if binding.server_name not in connectors or binding.server_name in allowed_servers]
 
 
 def _summary_to_bindings(server_name: str, tool: MCPToolSummary) -> list[MCPCapabilityBinding]:

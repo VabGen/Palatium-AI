@@ -21,6 +21,7 @@ from palatium_ai.application.services.feedback_service import FeedbackService
 from palatium_ai.application.services.hitl_respond_facade import HitlRespondFacade
 from palatium_ai.application.services.hitl_service import HitlService
 from palatium_ai.application.services.kill_switch import KillSwitchService
+from palatium_ai.application.services.mailbox_credential_service import build_mailbox_credential_service
 from palatium_ai.application.services.memory_clear_service import MemoryClearService
 from palatium_ai.application.services.memory_extract_hitl_service import MemoryExtractHitlService
 from palatium_ai.application.services.memory_forget_service import MemoryForgetService
@@ -54,6 +55,7 @@ from palatium_ai.infrastructure.code_execute.attachment_staging import CodeExecu
 from palatium_ai.infrastructure.code_execute.denied_runner import DeniedCodeSandboxRunner
 from palatium_ai.infrastructure.code_execute.docker_runner import DockerCodeSandboxRunner
 from palatium_ai.infrastructure.code_execute.http_runner import HttpCodeSandboxRunner
+from palatium_ai.infrastructure.connectors.mailbox_probe import MailboxLoginProbe
 from palatium_ai.infrastructure.database.connector_secret_repository import PostgresConnectorSecretRepository
 from palatium_ai.infrastructure.database.init_db import (
     ensure_database_and_schema,
@@ -114,6 +116,7 @@ if TYPE_CHECKING:
     from palatium_ai.application.services.connector_oauth_service import ConnectorOAuthService
     from palatium_ai.application.services.document_ingest_service import DocumentIngestService
     from palatium_ai.application.services.intent_service import IntentService
+    from palatium_ai.application.services.mailbox_credential_service import MailboxCredentialService
     from palatium_ai.application.services.mcp_capabilities import MCPCapabilityIndex
     from palatium_ai.application.services.memory_extract import MemoryExtractService
     from palatium_ai.domain.graph.port import GraphPort
@@ -164,6 +167,8 @@ class AppResources:
     connector_secret_store: ConnectorSecretStorePort | None = None
     #: OAuth authorize/callback/disconnect; ``None`` when the deployment cannot run it.
     connector_oauth_service: ConnectorOAuthService | None = None
+    #: IMAP/SMTP account form: validate → live probe → encrypt → connection (S4.3).
+    mailbox_credential_service: MailboxCredentialService | None = None
     memory_extract_hitl_service: MemoryExtractHitlService | None = None
     code_execute_service: CodeExecuteService | None = None
     checkpointer_handle: CheckpointerHandle | None = None
@@ -607,6 +612,14 @@ async def startup(settings: Settings) -> AppResources:
             ttl_seconds=settings.connectors.oauth_state_ttl_seconds,
         ),
     )
+    # ADR-0043 S4.3: mailbox credentials are validated by a live login before they are
+    # sealed. Same key material and same store as OAuth tokens — one address per user.
+    mailbox_credential_service = build_mailbox_credential_service(
+        settings.connectors,
+        connections=plugin_connection_store,
+        secrets=connector_secret_store,
+        probe=MailboxLoginProbe(),
+    )
     hitl_signing = _hitl_signing_secret(settings)
     hitl_service = build_hitl_service(
         redis_client=redis_client,
@@ -668,6 +681,8 @@ async def startup(settings: Settings) -> AppResources:
         skill_workspace=skill_workspace,
         user_skill_store=user_skill_store,
         document_export_service=document_export_service,
+        # ADR-0043 S4.4: гейт инструментов коннекторов читает связи пользователя.
+        plugin_connection_store=plugin_connection_store,
     )
     if attachments.service is not None and document_ingest_service is not None:
         attachments.service.bind_document_ingest(document_ingest_service)
@@ -806,6 +821,7 @@ async def startup(settings: Settings) -> AppResources:
         plugin_connection_store=plugin_connection_store,
         connector_secret_store=connector_secret_store,
         connector_oauth_service=connector_oauth_service,
+        mailbox_credential_service=mailbox_credential_service,
         memory_extract_hitl_service=memory_extract_hitl_service,
         code_execute_service=code_execute_service,
         checkpointer_handle=checkpointer_handle,

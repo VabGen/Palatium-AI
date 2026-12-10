@@ -9,6 +9,11 @@ import re
 
 from pathlib import Path
 
+from palatium_ai.application.agents.evals.canonical_hash import (
+    normalize_newlines,
+    sha256_canonical_file,
+)
+
 _REPO_ROOT = Path(__file__).resolve().parents[5]
 _CONSTITUTION_PATH = _REPO_ROOT / "src" / "palatium_ai" / "domain" / "policies" / "constitution.py"
 _VERIFY_PROMPT_PATHS: tuple[Path, ...] = (
@@ -24,13 +29,19 @@ _HASH_LINE = re.compile(
 
 
 def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Canonical sha256: ``CRLF`` → ``LF`` (C17, same rule as every other freeze pin).
+
+    The ADR-0010 constitution pin used to hash raw bytes, so the same content was
+    "pinned" in CI (LF checkout) and "unfrozen" in a long-lived Windows working copy
+    (CRLF). Line endings are not content, so the pin now describes the content only.
+    """
+    return sha256_canonical_file(path)
 
 
 def _sha256_concat(paths: tuple[Path, ...]) -> str:
     digest = hashlib.sha256()
     for path in sorted(paths, key=lambda p: str(p).replace("\\", "/")):
-        digest.update(path.read_bytes())
+        digest.update(normalize_newlines(path.read_bytes()))
         digest.update(b"\0")
     return digest.hexdigest()
 

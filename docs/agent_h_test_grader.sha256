@@ -4,4 +4,8 @@
 # recorded BEFORE the first live baseline and before any product fix. The final
 # evaluation must run with exactly these criteria; update the hash ONLY with a conscious,
 # documented criterion change written here and in the PR — never after seeing a result.
-78fbe3ac9f641b67c9269c9edf2b06a068f0b669244e7daae4eea8d2db90a8e5  src/palatium_ai/domain/mcp/agent_h_test_eval.py
+#
+# 2026-12-08 (owner item 3): canonical LF-normalised content hash (``\r\n`` -> ``\n``);
+# the old value hashed the CRLF working copy (484 CRLF) and failed in a clean LF checkout
+# on the same, unchanged criteria. H21–H40 cases/checks/thresholds are untouched.
+d105a21dd544f4ba6feab664e5f1fd1b876c893a671ddafd3c6f3101343ffb91  src/palatium_ai/domain/mcp/agent_h_test_eval.py

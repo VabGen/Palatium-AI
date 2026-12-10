@@ -304,6 +304,18 @@ def _apply_actor_fence(prior: AuthPrincipal | None, *, user_id: str) -> str | No
     return jti.strip() if isinstance(jti, str) and jti.strip() else None
 
 
+def _session_ttl_seconds(*, exchange_ttl: int, sed_binding_ttl: int) -> int:
+    """Palatium session TTL bounded by the SED binding it can actually use (ADR 0031).
+
+    The widget re-exchanges on a Palatium 401 only. If the JWT outlived the Redis
+    binding, there would be a window where the session looks valid but every EDMS tool
+    gets ``sed_token_missing`` — no 401, hence no re-exchange. Minting with
+    ``min(exchange_ttl, binding_ttl)`` turns the 401 into the rebind trigger that fires
+    before (or with) the old binding's death.
+    """
+    return max(1, min(int(exchange_ttl), int(sed_binding_ttl)))
+
+
 def _reject_token_id_mismatch(*, token_id_hint: str | None, user_id: str) -> None:
     if token_id_hint is None:
         return
@@ -394,7 +406,10 @@ async def exchange_edms_bearer(request: Request) -> EdmsExchangeResponse:
             subject=identity.user_id,
             org_id=identity.org_id,
             roles=(),
-            ttl_seconds=settings.mcp.edms_exchange_ttl_seconds,
+            ttl_seconds=_session_ttl_seconds(
+                exchange_ttl=settings.mcp.edms_exchange_ttl_seconds,
+                sed_binding_ttl=bind_ttl,
+            ),
         )
     except JwtValidationError as exc:
         raise HTTPException(

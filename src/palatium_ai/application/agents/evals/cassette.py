@@ -80,6 +80,7 @@ from palatium_ai.domain.mcp.platform_schemas import (
 from palatium_ai.domain.memory.budget import MemoryPromptBudget
 from palatium_ai.domain.memory.contextualizer import ContextualizerInput
 from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
+from palatium_ai.domain.policies.tool_capabilities import ReasonOnlyCause
 from palatium_ai.domain.policies.types import (
     ATTACHMENT_SCOPE_DEFAULT,
     FILE_REFERENCE_DEFAULT,
@@ -208,6 +209,7 @@ def _packet_from_raw(raw: dict[str, Any], task_id: str) -> ContextPacket:
             server_name=raw.get("server_name"),
             tool_name=raw.get("tool_name"),
             rationale=str(raw.get("rationale", "cassette eval")),
+            reason_only_cause=cast("ReasonOnlyCause | None", raw.get("reason_only_cause")),
         ),
         context_summary=str(raw.get("context_summary", "cassette eval")),
         local_retrieval_empty=bool(raw.get("local_retrieval_empty", False)),
@@ -227,6 +229,7 @@ def _reason_only_packet(task_id: str, user_text: str, *, task_kind: str = "knowl
             strategy="reason_only",
             requires_tool_call=False,
             rationale="cassette eval",
+            reason_only_cause="context_sufficient",
         ),
         context_summary="cassette eval",
     )

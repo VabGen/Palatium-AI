@@ -9,6 +9,7 @@ from palatium_ai.domain.agents.execution import ExecutionStrategy
 from palatium_ai.domain.agents.intent import IntentTaskResult, TaskKind
 from palatium_ai.domain.agents.supervisor import SupervisorTaskResult
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
+from palatium_ai.domain.policies.tool_capabilities import ReasonOnlyCause
 from palatium_ai.domain.policies.types import ANSWER_SOURCE_DEFAULT, RESPONSE_SHAPE_DEFAULT, AnswerSource
 
 
@@ -28,6 +29,7 @@ class ContextPacketFactory:
         effective_requires_mcp: bool | None = None,
         effective_capabilities: tuple[str, ...] | None = None,
         answer_source: AnswerSource | None = None,
+        fallback_reason_only_cause: ReasonOnlyCause = "context_sufficient",
     ) -> ContextPacket:
         """Собирает fallback packet, если ContextWeaver result недоступен."""
         raw_kind = classification.output.task_kind if classification.output is not None else "clarification_needed"
@@ -56,6 +58,10 @@ class ContextPacketFactory:
                 strategy=fallback_strategy,
                 requires_tool_call=False,
                 rationale=fallback_rationale,
+                # A synthesized packet never claims «no tool matches»: that is a planner
+                # decision, and inventing it here would answer a rescuable turn with a
+                # capability refusal (ADR 0045).
+                reason_only_cause=fallback_reason_only_cause if fallback_strategy == "reason_only" else None,
             ),
             context_summary=f"task_kind={task_kind}; route={route}; fallback_context_packet=true",
             answer_source=world,

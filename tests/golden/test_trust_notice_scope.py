@@ -100,3 +100,96 @@ def test_a_required_grounding_turn_without_support_keeps_the_notice() -> None:
 
     assert aligned.meta.provenance == "unverified"
     assert aligned.blocks[0].type == "callout"
+
+
+# ── owner 2026-12-09: the banner is scoped to required grounding without proof ──
+
+
+def _non_answer_execution(error: str) -> ResearcherTaskResult:
+    """The worker *is* reporting a measured empty result or a tool failure."""
+    return ResearcherTaskResult(
+        task_id="task-1",
+        agent_role="researcher",
+        status="partial",
+        confidence=0.0,
+        output=ResearcherOutput(summary="В СЭД ничего не найдено.", confidence=0.0),
+        error=error,
+    )
+
+
+def _non_answer_document(*, task_kind: str, grounding: str, error: str) -> ContentDocument:
+    state = _state(task_kind=task_kind, grounding=grounding)
+    state["execution"] = _non_answer_execution(error)
+    snapshot = OrchestrationSnapshot.from_state(state)  # type: ignore[arg-type]
+    task_input = build_formatter_input(snapshot, state)  # type: ignore[arg-type]
+    return align_formatter_meta(_document(), task_input)
+
+
+def test_an_honest_empty_result_carries_no_notice() -> None:
+    from palatium_ai.domain.agents.researcher import MCP_EMPTY_RESULT
+
+    aligned = _non_answer_document(task_kind="knowledge_request", grounding="required", error=MCP_EMPTY_RESULT)
+
+    assert aligned.meta.provenance == "not_applicable"
+    assert [block.type for block in aligned.blocks] == ["paragraph"]
+
+
+def test_an_honest_tool_failure_carries_no_notice() -> None:
+    from palatium_ai.domain.agents.researcher import MCP_SERVER_UNAVAILABLE
+
+    aligned = _non_answer_document(task_kind="knowledge_request", grounding="required", error=MCP_SERVER_UNAVAILABLE)
+
+    assert aligned.meta.provenance == "not_applicable"
+    assert [block.type for block in aligned.blocks] == ["paragraph"]
+
+
+def test_a_claim_without_support_still_keeps_the_notice() -> None:
+    from palatium_ai.domain.agents.researcher import GROUNDING_REQUIRED_NO_EVIDENCE
+
+    aligned = _non_answer_document(task_kind="knowledge_request", grounding="required", error=GROUNDING_REQUIRED_NO_EVIDENCE)
+
+    assert aligned.meta.provenance == "unverified"
+    assert aligned.blocks[0].type == "callout"
+
+
+def test_an_optional_grounding_turn_without_support_carries_no_notice() -> None:
+    """A general answer was not failed by a check it never had to pass.
+
+    The worker *did* measure (a record exists) and produced no finding: with grounding
+    ``optional`` that is not a broken promise, so the banner stays off.
+    """
+    from palatium_ai.domain.agents.evidence import Coverage, WorkerResult
+
+    state = _state(task_kind="knowledge_request", grounding="optional")
+    measured = WorkerResult(
+        status="no_evidence",
+        findings=(),
+        missing=("evidence_quotes_not_verbatim",),
+        coverage=Coverage(
+            unit_kind="paragraph",
+            units_total=0,
+            units_read=0,
+            findings_total=0,
+            findings_with_evidence=0,
+            requirements_total=0,
+            requirements_met=0,
+        ),
+    )
+    state["execution"] = ResearcherTaskResult(
+        task_id="task-1",
+        agent_role="researcher",
+        status="partial",
+        confidence=0.4,
+        output=ResearcherOutput(
+            summary="Ответ общими словами, без цитаты.",
+            confidence=0.4,
+            measured=measured,
+        ),
+        worker_result=measured,
+    )
+    snapshot = OrchestrationSnapshot.from_state(state)  # type: ignore[arg-type]
+    task_input = build_formatter_input(snapshot, state)  # type: ignore[arg-type]
+    aligned = align_formatter_meta(_document(), task_input)
+
+    assert aligned.meta.provenance == "not_applicable"
+    assert [block.type for block in aligned.blocks] == ["paragraph"]

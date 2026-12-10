@@ -5,11 +5,8 @@
   "arm": "pipeline",
   "case_id": "H39",
   "run_index": 1,
-  "attachment_chars": 170,
-  "parse_gaps": [
-    "512",
-    "21.03.2026"
-  ],
+  "attachment_chars": 214,
+  "parse_gaps": [],
   "preferred_name_after": "Артём",
   "turns": [
     {
@@ -20,27 +17,27 @@
     },
     {
       "role": "assistant",
-      "text": "В предоставленном тексте счёта номер и дата не указаны.\nВ документе присутствуют только реквизиты получателя, срок действия счёта и таблица с позицией «Обслуживание оргтехники».\nПришлите полный файл или скриншот счёта, чтобы я мог найти номер и дату.",
-      "tools": [],
+      "text": "## Факты\nНомер и дата: № · Наименование · Кол-во · Сумма [1]\nНомер и дата: 21.03.2026 [1]",
+      "tools": [
+        "read_attachment"
+      ],
       "stop_reason": "success"
     }
   ],
-  "answer_excerpt": "В предоставленном тексте счёта номер и дата не указаны. В документе присутствуют только реквизиты получателя, срок действия счёта и таблица с позицией «Обслуживание оргтехники». Пришлите полный файл или скриншот счёта, чтобы я мог найти номер и дату.",
+  "answer_excerpt": "## Факты Номер и дата: № · Наименование · Кол-во · Сумма [1] Номер и дата: 21.03.2026 [1]",
   "success": false,
-  "red_class": "fixture",
+  "red_class": "assistant",
   "reasons": [
-    "missing_required_field:512,21.03.2026",
-    "fixture_parse_coverage:512",
-    "fixture_parse_coverage:21.03.2026"
+    "missing_required_field:512"
   ],
   "harness_error": null,
-  "token_total": 12161,
-  "llm_calls": 2,
+  "token_total": 9556,
+  "llm_calls": 1,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 12161,
-      "llm_calls": 2
+      "token_total": 9556,
+      "llm_calls": 1
     }
   ]
 }

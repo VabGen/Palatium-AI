@@ -26,6 +26,7 @@ from palatium_ai.domain.policies.types import (
     IdentityAskAxisKind,
     MemoryMutationKind,
     ResponseShape,
+    TaskClass,
     TaskKind,
     TransformationKind,
     UnderspecificationKind,
@@ -36,6 +37,8 @@ class IntentClassificationWire(BaseModel):
     """One classifier reply; field set and order follow the prompt's JSON block."""
 
     task_kind: TaskKind
+    task_class: TaskClass
+    task_class_confidence: float
     requires_mcp: bool
     requires_user_choice: bool
     underspecification_kind: UnderspecificationKind

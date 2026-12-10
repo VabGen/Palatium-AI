@@ -34,6 +34,14 @@ mcp_server_unavailable = The corporate search module is temporarily unavailable.
 
 mcp_server_unavailable_with_files = The corporate search module is temporarily unavailable, so I cannot search the corporate base right now. I can still analyse the files attached to this message.
 
+connector_not_connected = This service is not connected to your account, so I cannot perform the action and will not invent a result. Connect the account in the Plugins section — the tool becomes available after that.
+
+connector_expired = Access to this service has expired: the account connection no longer works. Reconnect the account in the Plugins section — until then the tool is not called.
+
+connector_not_configured = This service is not configured by the deployment administrator, so the tool is unavailable. Please contact your Palatium administrator.
+
+connector_unavailable = This service's tools are not published in this deployment yet, so I cannot perform the action. Try again later or tell your administrator.
+
 attachment_text_unavailable = Could not extract text from the attached file. Try another format, or check the scan quality.
 
 grounding_required_no_evidence = After searching the requested fields in the inspected source fragments, I found no confirmation. I am not asserting missing data — name the field to look for, or attach another file.

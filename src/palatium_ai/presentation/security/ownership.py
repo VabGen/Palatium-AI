@@ -6,13 +6,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import structlog
+
 from fastapi import HTTPException, status
 
 from palatium_ai.domain.sessions.context_privacy import session_tenant
 from palatium_ai.domain.sessions.models import SessionRecord
 from palatium_ai.domain.sessions.ownership import evaluate_org_access, evaluate_session_access
+from palatium_ai.presentation.api.refusal_reasons import SESSION_ACCESS_DENIED
 from palatium_ai.presentation.security.deps import principal_is_admin
 from palatium_ai.presentation.security.principal import AuthPrincipal
+
+logger = structlog.get_logger(__name__)
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -45,9 +50,14 @@ def assert_session_access(
         return session
     if decision.reason == "session_not_found":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    # F29: the status is the fact of the class, the body is a closed-vocabulary token.
+    # The client decides to draw the «not your dialog» barrier by the token, never by the
+    # bare 403: a reverse proxy/WAF answers 403 for its own reasons, and «the server closed
+    # access to this dialog» would then be a false statement about the other party.
+    logger.info("session.access_denied", reason=decision.reason)
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="Not allowed to access this session",
+        detail=SESSION_ACCESS_DENIED,
     )
 
 

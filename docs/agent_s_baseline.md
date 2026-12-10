@@ -15,8 +15,14 @@
 | Что заморожено | sha256 | Файл-носитель | Кто проверяет |
 |---|---|---|---|
 | Грейдер S1–S60 (`agent-s/1`, канонический JSON) | `c2ed3a44272443be3eab3fc7391c5fe6f6dfe932c4233775bf37bb64c91e438a` | `docs/agent_s_grader.sha256` | `tests/unit/test_agent_s_evals.py::test_grader_hash_matches_frozen_file` |
-| Размеченный набор реплик (116 строк) | `e134c030c6dc8df747483672f0eedb7f18da0b27217718f1a88c20d78930cc6d` | `tests/fixtures/edms_selection/labels.jsonl` | `tests/unit/test_edms_selection_labels.py::test_labels_hash_is_frozen` |
-| Транспортные фикстуры СЭД (44 конверта) | `c7a60619e41af2592fd2eda8e95b3f3de7c54a7601d577552d788a6abe008f5b` | `tests/fixtures/edms_s/sed_payloads.json` | `tests/unit/test_agent_s_baseline_doc.py` |
+| Размеченный набор реплик (116 строк) | `dad9f9625e8ed08236771ee4544aaaca3cc6ad867c385b8dc2d0205c1a6cb5d7` | `tests/fixtures/edms_selection/labels.jsonl` | `tests/unit/test_edms_selection_labels.py::test_labels_hash_is_frozen` |
+| Транспортные фикстуры СЭД (44 конверта) | `5af33542a95621a14bcac566da12551fd6822e2d7ae00942dbc2d95d1001f026` | `tests/fixtures/edms_s/sed_payloads.json` | `tests/unit/test_agent_s_baseline_doc.py` |
+
+Хеши файлов в этой таблице — **канонические**: sha256 содержимого, где `\r\n` перед хешированием
+схлопывается в `\n` (`application/agents/evals/canonical_hash.py`). Значения от 2026-12-06 были
+посчитаны по CRLF-копии рабочего дерева и расходились с чистым LF-чекаутом при том же содержимом;
+сами файлы не менялись. У грейдера S хеш по построению считается по каноническому JSON и от
+переводов строк не зависит.
 
 Первые две строки — это ровно те значения, что лежат в манифестах; третья — хеш файла фикстур,
 он нигде больше не закреплён, поэтому закреплён здесь (тест `test_baseline_doc_matches_manifest_hashes`).

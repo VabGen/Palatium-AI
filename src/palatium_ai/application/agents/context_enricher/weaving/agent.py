@@ -22,6 +22,7 @@ from palatium_ai.domain.ports.harness import HarnessPort
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.agent_config import AgentConfig
+    from palatium_ai.domain.ports.connector_access import ConnectorToolAccessPort
     from palatium_ai.domain.ports.mcp import MCPRegistryPort
 
 logger = get_logger(__name__)
@@ -37,6 +38,7 @@ class ContextWeaverAgent(BaseAgent):
         mcp_registry: MCPRegistryPort | None = None,
         *,
         capability_index: MCPCapabilityIndex | None = None,
+        connector_access: ConnectorToolAccessPort | None = None,
     ) -> None:
         super().__init__(harness, config)
         if capability_index is not None:
@@ -45,7 +47,7 @@ class ContextWeaverAgent(BaseAgent):
             self._capability_index = MCPCapabilityIndex(mcp_registry)
         else:
             self._capability_index = None
-        self._execution_planner = ExecutionPlanner(self._capability_index)
+        self._execution_planner = ExecutionPlanner(self._capability_index, connector_access)
 
     @property
     def config(self) -> AgentConfig:
@@ -171,6 +173,7 @@ def _empty_weaver_output() -> ContextWeaverOutput:
         strategy="reason_only",
         requires_tool_call=False,
         rationale="placeholder",
+        reason_only_cause="context_sufficient",
     )
     packet = ContextPacket(
         task_id="placeholder",

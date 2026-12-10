@@ -149,7 +149,8 @@ ARMS: Final = (
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # Canonical content hash: CRLF and LF checkouts of the same file agree (owner item 3).
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _case_ids() -> dict[str, list[str]]:

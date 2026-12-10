@@ -380,6 +380,10 @@ def _task_input(*, answer_source: str) -> ResearcherInput:
         task_id="t-p7",
         context_packet=_packet(answer_source=answer_source),
         answer_source=answer_source,
+        # P9 C3: the fence value fast path is the work product of an *extraction*; the
+        # class travels with its confidence and is the only license for it (SPEC-009).
+        task_class="extraction",
+        task_class_confidence=0.95,
     )
 
 

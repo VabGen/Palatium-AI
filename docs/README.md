@@ -89,6 +89,7 @@
 | **[adr/0041-xlsx-export-and-chart-raster.md](adr/0041-xlsx-export-and-chart-raster.md)** | ADR: XLSX — третий носитель, `ChartBlock` → PNG без matplotlib, `openpyxl` в core (2026-12-07) |
 | **[adr/0042-deterministic-general-request-routing.md](adr/0042-deterministic-general-request-routing.md)** | ADR: детерминированная маршрутизация general-запроса (proposed) |
 | **[adr/0043-document-tools-vs-connectors.md](adr/0043-document-tools-vs-connectors.md)** | ADR: документные инструменты (PDF/Excel/Word) — своя функция; Gmail/Calendar/Drive/Outlook/Email — коннекторы за OAuth, пинами и HITL (proposed) |
+| **[adr/0045-agentic-tool-loop-in-researcher.md](adr/0045-agentic-tool-loop-in-researcher.md)** | ADR: agentic tool loop в Researcher — шаг v2 (`json_schema`), повторы/лимиты, ошибки как наблюдения, проекции с ref, СЭД недоверен (write только HITL), бюджет хода shadow, planner → подсказка (proposed, 2026-12-09) |
 | **[PROMPT_SUITE_AUDIT.md](PROMPT_SUITE_AUDIT.md)** | Аудит промптов (Фаза 0, `dev`@`e6db1fa`): замеры и доли блоков, матрица владельцев, путь стриминга, подтверждение F1–F12, новые N1–N6, статус фаз 1–2 и решения владельца |
 | **[style/PROMPT_STYLE_SPEC.md](style/PROMPT_STYLE_SPEC.md)** | Спека подачи ответа (Kimi-анатомия, скелеты, иконки, длина, запрещённые формы) + маппинг на код и тесты; образцы — `style/kimi_samples/` |
 | **[specs/SPEC-008.md](specs/SPEC-008.md)** | SPEC: Answer Source Routing — матрица S1–S10, волны cutover |

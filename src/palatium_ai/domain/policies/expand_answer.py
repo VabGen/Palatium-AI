@@ -25,6 +25,10 @@ from palatium_ai.domain.memory.tool_output import strip_untrusted_tool_output
 from palatium_ai.domain.policies.locale import ReplyLocalePolicy
 
 _DATE_RE = re.compile(r"\d{1,2}[./]\d{1,2}[./]\d{2,4}")
+#: Same date, different notation: «03.02.2026» / «3/2/26» — compared as (day, month, year).
+_DATE_NUMERIC_RE = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](\d{2,4})\b")
+#: «3 февраля 2026» / «3 February 2026» — month word resolved through the ordinal map.
+_DATE_MONTH_NAME_RE = re.compile(r"\b(\d{1,2})\s+([^\W\d_]+)\.?\s+(\d{4})\b")
 #: «поясни пункт 3» / «раздел 5» / «п. 2» / «clause 1» — structural ordinal, not topics.
 _CLAUSE_ORDINAL_RE = re.compile(
     r"(?:"
@@ -95,6 +99,48 @@ _MONTH_TOKENS: frozenset[str] = frozenset(
     }
 )
 _YEAR_TOKENS: frozenset[str] = frozenset({"года", "году", "годом", "год", "year", "року", "році"})
+
+#: Month names → ordinal, for *date equivalence only* («3 февраля 2026» ≡ «03.02.2026»).
+#: Kept apart from ``_MONTH_TOKENS``: that frozenset licenses month words in an answer,
+#: this mapping only decides whether a digit-bearing date token names the same day.
+_DATE_MONTH_ORDINALS: dict[str, int] = {
+    "января": 1,
+    "февраля": 2,
+    "марта": 3,
+    "апреля": 4,
+    "мая": 5,
+    "июня": 6,
+    "июля": 7,
+    "августа": 8,
+    "сентября": 9,
+    "октября": 10,
+    "ноября": 11,
+    "декабря": 12,
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "april": 4,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "august": 8,
+    "september": 9,
+    "october": 10,
+    "november": 11,
+    "december": 12,
+    "січня": 1,
+    "лютого": 2,
+    "березня": 3,
+    "квітня": 4,
+    "травня": 5,
+    "червня": 6,
+    "липня": 7,
+    "серпня": 8,
+    "вересня": 9,
+    "жовтня": 10,
+    "листопада": 11,
+    "грудня": 12,
+}
 
 ExpandViolation = Literal[
     "not_grew",
@@ -351,9 +397,12 @@ _INVENT_FRAME_TOKENS: frozenset[str] = frozenset(
 )
 
 _DEGRADED_MARKERS: dict[str, str] = {
-    "ru": "Углубление недоступно — ниже только дословные фрагменты файла:",
-    "en": "Deeper expansion unavailable — verbatim file fragments only:",
-    "uk": "Поглиблення недоступне — лише дослівні фрагменти файлу:",
+    # Wording is user-visible and must stay out of internal vocabulary: the L grader
+    # bans «черновик»/«фрагмент»/«служебн» (agent_l/grader.py JARGON_TERMS), and the
+    # honest fallback used to fail on its own banner word.
+    "ru": "Углубление недоступно — ниже только дословные цитаты из файла:",
+    "en": "Deeper expansion unavailable — verbatim quotes from the file:",
+    "uk": "Поглиблення недоступне — лише дослівні цитати з файлу:",
 }
 
 
@@ -660,6 +709,11 @@ def _score_expand_answer(
     prior_tokens = _content_tokens(prior)
     answer_tokens = _content_tokens(answer)
     file_tokens = _content_tokens(fence)
+    # Words the user wrote in the ask are not invented file facts: «полный разбор» is
+    # their phrasing, not a figure from the fence. Digits are excluded here on purpose —
+    # an ask number must not license an answer number.
+    ask_words = {tok for tok in _content_tokens(ask) if not any(ch.isdigit() for ch in tok)}
+    fence_dates = _date_triples(fence)
     recall = _token_recall(prior_tokens, answer_tokens)
     grew = len(answer) >= max(int(len(prior) * _MIN_GROWTH_RATIO), len(prior) + _MIN_GROWTH_CHARS)
     new_from_file = {tok for tok in answer_tokens if _token_covered(tok, file_tokens) and tok not in prior_tokens}
@@ -679,10 +733,12 @@ def _score_expand_answer(
             tok
             for tok in answer_tokens
             if not _token_covered(tok, file_tokens)
+            and not _token_covered(tok, ask_words)
             and tok not in derived
             and tok not in _BINDER_TOKENS
             and tok not in _INVENT_FRAME_TOKENS
             and not _looks_like_cite(tok, file_tokens=file_tokens)
+            and not _digits_covered(tok, file_tokens=file_tokens, fence_dates=fence_dates)
         )
     )
     locale_ok = True if not locale else ReplyLocalePolicy.prose_matches_locale(answer, locale)
@@ -877,6 +933,54 @@ def _looks_like_cite(token: str, *, file_tokens: set[str] | None = None) -> bool
     if stripped in file_tokens:
         return True
     return any(stripped in cand for cand in file_tokens)
+
+
+def _full_year(year: int) -> int:
+    """Two-digit year → 20xx (contract fences are 20th–21st century dates)."""
+    return 2000 + year if year < 100 else year
+
+
+def _date_triples(text: str) -> set[tuple[int, int, int]]:
+    """Dates in ``text`` as (day, month, year), in either notation.
+
+    The expand gate compares meaning, not notation: a fence «3 февраля 2026 года» and
+    an answer «03.02.2026» are the same date. Only a date that exists in the fence
+    licenses the token — a different date still fails ``outside_file``.
+    """
+    triples: set[tuple[int, int, int]] = set()
+    for day, month, year in _DATE_NUMERIC_RE.findall(text or ""):
+        triples.add((int(day), int(month), _full_year(int(year))))
+    for day, word, year in _DATE_MONTH_NAME_RE.findall(text or ""):
+        ordinal = _DATE_MONTH_ORDINALS.get(word.casefold())
+        if ordinal is not None:
+            triples.add((int(day), ordinal, int(year)))
+    return triples
+
+
+def _digit_runs(text: str) -> set[str]:
+    """Digit runs without leading zeros («03» → «3»): the fence's number inventory."""
+    return {run.lstrip("0") or "0" for run in re.findall(r"\d+", text or "")}
+
+
+def _digits_covered(token: str, *, file_tokens: set[str], fence_dates: set[tuple[int, int, int]]) -> bool:
+    """True when a composite digit token invents no new number.
+
+    Two shapes are notation, not a new fact: the same date in another format
+    («03.02.2026» over «3 февраля 2026») and a range built only from numbers the fence
+    already has («1-5» over clauses 1 and 5). A genuinely new figure — 15 over a fence
+    that says 5 — keeps its digit run absent and still fails ``outside_file``.
+    """
+    if not any(ch.isdigit() for ch in token):
+        return False
+    if _date_triples(token) & fence_dates:
+        return True
+    runs = _digit_runs(token)
+    if not runs:
+        return True
+    fence_runs: set[str] = set()
+    for cand in file_tokens:
+        fence_runs |= _digit_runs(cand)
+    return runs <= fence_runs
 
 
 def _file_derived_covers(file_body: str) -> set[str]:

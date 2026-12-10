@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
+from palatium_ai.application.services.connector_tool_access import allowed_connector_servers
 from palatium_ai.application.services.mcp_capabilities import MCPCapabilityIndex
 from palatium_ai.core.logging.context import user_id_var
 from palatium_ai.core.observability.adaptive_grounding import is_adaptive_grounding_enabled
@@ -17,10 +18,12 @@ from palatium_ai.domain.mcp.models import ExecutionPlanBundle, ToolExecutionPlan
 from palatium_ai.domain.policies.file_reference import FileReferencePolicy
 from palatium_ai.domain.policies.grounding import GroundingPolicy
 from palatium_ai.domain.policies.parallel_workers import ParallelWorkerPolicy
+from palatium_ai.domain.policies.tool_capabilities import ReasonOnlyCause
 from palatium_ai.domain.policies.types import CONTENT_GENERATION_CAPABILITY, ExecutionStrategy, TaskKind
 
 if TYPE_CHECKING:
     from palatium_ai.domain.agents.supervisor import WorkerRoute
+    from palatium_ai.domain.ports.connector_access import ConnectorToolAccessPort
 
 _CODE_CAPS: frozenset[str] = frozenset({"code", "coding", "sandbox", "code_exec"})
 _ANALYST_CAPS: frozenset[str] = frozenset({"analytics", "analysis", "metrics", "trends", "stats", "statistics"})
@@ -33,8 +36,14 @@ _KNOWLEDGE_KINDS = cast(
 class ExecutionPlanner:
     """Отдельный planner, чтобы orchestration не зависел от реализации агента."""
 
-    def __init__(self, capability_index: MCPCapabilityIndex | None = None) -> None:
+    def __init__(
+        self,
+        capability_index: MCPCapabilityIndex | None = None,
+        connector_access: ConnectorToolAccessPort | None = None,
+    ) -> None:
         self._capability_index = capability_index
+        #: S4.4: инструменты коннекторов выбираются только для подключённого аккаунта.
+        self._connector_access = connector_access
 
     async def build(self, task_input: ContextWeaverInput) -> ExecutionPlanBundle:
         """Возвращает execution bundle; multi-step when research∥analyst (P2.15)."""
@@ -110,7 +119,7 @@ class ExecutionPlanner:
             )
         if task_input.requires_mcp:
             if task_input.answer_source == "edms_corpus":
-                return _mcp_unresolved_plan()
+                return _mcp_unresolved_plan(cause="corpus_tool_unavailable")
             return _unresolved_mcp_or_knowledge_plan(
                 grounding=task_input.grounding,
                 executable_kind=executable_kind,
@@ -121,6 +130,7 @@ class ExecutionPlanner:
                 strategy="reason_only",
                 requires_tool_call=False,
                 rationale=(f"Parallel research half: adaptive grounding=none (executable_kind={executable_kind})."),
+                reason_only_cause="grounding_disabled",
             )
         return _search_knowledge_plan(
             f"Parallel research half: retrieve via platform.search_knowledge then reason "
@@ -171,6 +181,7 @@ class ExecutionPlanner:
             strategy="reason_only",
             requires_tool_call=False,
             rationale="No external tool required; worker can reason over current context.",
+            reason_only_cause="context_sufficient",
         )
 
     async def _try_discovered_mcp(self, task_input: ContextWeaverInput) -> ToolExecutionPlan | None:
@@ -180,10 +191,12 @@ class ExecutionPlanner:
         )
         if not mcp_gate.allowed or self._capability_index is None:
             return None
+        allowed_servers = await allowed_connector_servers(self._connector_access, user_id=user_id_var.get())
         binding = await self._capability_index.resolve_best(
             task_text=task_input.user_text,
             requested_capabilities=task_input.candidate_capabilities,
             answer_source=task_input.answer_source,
+            allowed_servers=allowed_servers,
         )
         if binding is None:
             return None
@@ -347,7 +360,7 @@ def _knowledge_or_tool_plan(
         # EDMS world without a binding must not fall through to platform knowledge
         # (wrong corpus — alive misroute class after AnswerSource W3).
         if task_input.answer_source == "edms_corpus":
-            return _mcp_unresolved_plan()
+            return _mcp_unresolved_plan(cause="corpus_tool_unavailable")
         return _unresolved_mcp_or_knowledge_plan(
             grounding=task_input.grounding,
             executable_kind=executable_kind,
@@ -361,12 +374,14 @@ def _knowledge_or_tool_plan(
             strategy="reason_only",
             requires_tool_call=False,
             rationale="Content generation ask; compose from dialog/memory context without search_knowledge.",
+            reason_only_cause="content_generation",
         )
     if adaptive_on and task_input.grounding == "none":
         return ToolExecutionPlan(
             strategy="reason_only",
             requires_tool_call=False,
             rationale=(f"Adaptive grounding=none; reason without search_knowledge (executable_kind={executable_kind})."),
+            reason_only_cause="grounding_disabled",
         )
     return _search_knowledge_plan(
         "Knowledge path without domain MCP binding: retrieve via "
@@ -380,6 +395,7 @@ def _attachment_grounded_plan(rationale: str) -> ToolExecutionPlan:
         strategy="reason_only",
         requires_tool_call=False,
         rationale=rationale,
+        reason_only_cause="attachment_fence",
     )
 
 
@@ -388,16 +404,24 @@ def _prior_grounded_plan(rationale: str) -> ToolExecutionPlan:
         strategy="reason_only",
         requires_tool_call=False,
         rationale=rationale,
+        reason_only_cause="trusted_prior",
     )
 
 
-def _mcp_unresolved_plan() -> ToolExecutionPlan:
+def _mcp_unresolved_plan(*, cause: ReasonOnlyCause = "no_matching_tool") -> ToolExecutionPlan:
+    """No tool binding: the cause separates «source unreachable» from «EDMS is down».
+
+    ``no_matching_tool`` answers the user with what *is* reachable; ``corpus_tool_unavailable``
+    keeps the EDMS degradation sentence, because «such a source is not among my tools» would
+    be false when the corpus exists but the binding did not resolve.
+    """
     return ToolExecutionPlan(
         strategy="reason_only",
         requires_tool_call=False,
         rationale=(
             "requires_mcp=true but no MCP capability resolved; worker must fail closed instead of inventing tool results."
         ),
+        reason_only_cause=cause,
     )
 
 

@@ -17,20 +17,18 @@
     },
     {
       "role": "assistant",
-      "text": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
+      "text": "18 * 450 = 8 100.",
       "locale": "ru-RU",
-      "task_kind": "clarification_needed",
+      "task_kind": "general_request",
       "answer_source": "knowledge_corpus",
       "requires_review": false,
-      "fence_chars": 929
+      "fence_chars": 0
     }
   ],
-  "answer_excerpt": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
-  "success": false,
-  "red_class": "assistant",
+  "answer_excerpt": "18 * 450 = 8 100.",
+  "success": true,
+  "red_class": null,
   "reasons": [
-    "source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний",
-    "missing_any_of:8100/8 100",
-    "missing_artifact:number"
+    "agent_g_goal_ok"
   ]
 }

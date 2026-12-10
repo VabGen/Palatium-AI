@@ -1,13 +1,15 @@
 """Machine codes the EDMS adapter returns, and the user copy they owe (owner 2026-12-08).
 
 The adapter and the host auth router both emit ``sed_*`` codes. Two of them are printed
-today next to an English sentence (``{"error": "sed_token_missing", "message": "SED bearer
-missing or expired", "hint": "Re-authenticate in the widget…"}``). The model sees that
-sentence as tool output and can quote it; the user then reads an implementation message
-in their answer. The rule is therefore structural, not stylistic:
+today next to an English sentence (``{"error": true, "code": "sed_token_missing",
+"message": "SED bearer missing or expired", "hint": "Re-authenticate in the widget…"}``).
+The model sees that sentence as tool output and can quote it; the user then reads an
+implementation message in their answer. The rule is therefore structural, not stylistic:
 
 * a typed tool error travels as **the code only** — the message/hint are dropped at the
-  one place tool text enters the model (``application/tools/mcp.py``);
+  one place tool text enters the model (``application/tools/mcp.py``), and detection reads
+  the adapter's ``code`` under its ``error: true`` marker (or the normalized
+  ``{"error": "<code>"}`` envelope);
 * the answer for a code is **catalog copy** (``locales/*.ftl``), resolved like
   ``mcp_tool_error``, so it follows the turn's locale instead of a literal in code;
 * every code below has copy, and a test scans the adapter for new ``sed_*`` codes so a
@@ -87,6 +89,16 @@ def typed_tool_error(text: str) -> SedToolErrorCode | None:
 
     FastMCP reports these as a **successful** result whose body is a JSON object with
     ``error``; that is why ``result.is_error`` alone is not enough to notice them.
+
+    Two envelopes are read, both fail-closed to the closed ``sed_*`` set:
+
+    * adapter: ``{"error": true, "code": "sed_token_missing", ...}`` — the boolean marks
+      a failure and ``code`` names the reason;
+    * normalized: ``{"error": "sed_token_missing"}`` — what the Host emits after
+      detection (and what a hand-built envelope may carry).
+
+    A string ``error`` always wins; ``code`` is consulted only under the boolean marker,
+    so a successful DTO that happens to have a ``code`` field is never misread.
     """
     raw = text.strip()
     if not raw.startswith("{"):
@@ -98,4 +110,8 @@ def typed_tool_error(text: str) -> SedToolErrorCode | None:
     if not isinstance(payload, Mapping):
         return None
     error = payload.get("error")
-    return as_sed_code(error)
+    if isinstance(error, str):
+        return as_sed_code(error)
+    if error is True:
+        return as_sed_code(payload.get("code"))
+    return None

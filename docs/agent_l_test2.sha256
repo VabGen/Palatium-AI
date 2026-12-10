@@ -1,2 +1,7 @@
-a985f9c839a2f308b2ea44abaf4169458862f8a1b919fae9d5e73b4c2e1a4b53  tests/fixtures/agent_l_test2/cases.jsonl
-e75054abaffd758611a63884dc72f4bd89446f7239797696fc6766cd88420760  src/palatium_ai/application/agents/evals/agent_l/grader.py
+# L-test2 acceptance set (owner step 0, 2026-12-08): cases + the shared frozen grader.
+#
+# 2026-12-08 (owner item 3): both lines are the canonical LF-normalised content hash
+# (``\r\n`` -> ``\n``, application/agents/evals/canonical_hash.py). The grader line keeps
+# agreeing with docs/agent_l_grader.sha256; no case, check or threshold changed.
+eb710bc9f53d7a4e37dd877f26cac0cc0cd16384dbf309bda38c11191d2b4845  tests/fixtures/agent_l_test2/cases.jsonl
+e48b777e890ddc4357a919b82e012b0de9d6668fbfb7f349d59870b5121ab50a  src/palatium_ai/application/agents/evals/agent_l/grader.py

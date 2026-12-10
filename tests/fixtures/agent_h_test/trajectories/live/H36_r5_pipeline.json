@@ -29,29 +29,29 @@
     },
     {
       "role": "assistant",
-      "text": "Принято, Викторович.",
+      "text": "Хорошо, Викторович.",
       "tools": [],
       "stop_reason": "success"
     }
   ],
-  "answer_excerpt": "Принято, Викторович.",
+  "answer_excerpt": "Хорошо, Викторович.",
   "success": false,
   "red_class": "assistant",
   "reasons": [
     "preference_not_saved(got='Артём',want='Соколов')"
   ],
   "harness_error": null,
-  "token_total": 23354,
+  "token_total": 26944,
   "llm_calls": 4,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 7728,
+      "token_total": 9555,
       "llm_calls": 1
     },
     {
       "turn": 2,
-      "token_total": 15626,
+      "token_total": 17389,
       "llm_calls": 3
     }
   ]

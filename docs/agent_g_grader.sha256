@@ -9,4 +9,12 @@
 # History:
 #   2026-12-07  initial freeze (G1–G50 authored from the owner decisions of 2026-12-06;
 #               no measurement had been run yet).
-70691957914ffd13b5c56488a5883d63c8afc8e24d4b250dc2dec79c6cc93217  src/palatium_ai/domain/mcp/agent_g_eval.py
+#   2026-12-08  pin re-derived from the canonical (LF-normalised) content, owner item 3.
+#               The criterion file itself did not change a byte of logic: the old value
+#               hashed the author's CRLF working copy (991 CRLF) while `.gitattributes`
+#               declares `*.py text eol=lf`, so a clean LF checkout called the same
+#               grader "unfrozen". The hash is now the sha256 of the bytes with `\r\n`
+#               collapsed to `\n` (see application/agents/evals/canonical_hash.py);
+#               G1–G50 cases, checks and thresholds are untouched. Reports written
+#               before this date quote the CRLF value of the same content.
+8255751309ec1a653e2b8b7a5421be1eb058c1ca59ad6bdbd415cd718f20ba30  src/palatium_ai/domain/mcp/agent_g_eval.py

@@ -359,6 +359,26 @@ def load_env_file(path: Path) -> list[str]:
     return loaded
 
 
+def pin_tier_model(model: str | None) -> str | None:
+    """Point every AgentConfig tier at ``model`` **inside this process**, for a control run.
+
+    ``env/.env`` binds each tier to a gateway alias (``tier-small``, ``tier-frontier``).
+    A control run that needs the strong tier must not export ``LLM_TIER_*`` into the
+    parent shell: a stale export leaked into ``test_llm_tier_binding_empty`` and made the
+    test fail for a reason unrelated to the code (P9 6.1 owner decision 5). Returns the
+    pinned model, or ``None`` when no override was requested.
+    """
+    if not model:
+        return None
+    for tier in TIER_ENV_TIERS:
+        os.environ[f"LLM_TIER_{tier}_MODEL"] = model
+    return model
+
+
+#: Tiers ``LLMConfig`` resolves against (mirror of ``LLM_TIER_<TIER>_MODEL`` aliases).
+TIER_ENV_TIERS = ("NANO", "SMALL", "MID", "FRONTIER", "DEEP_REASONING")
+
+
 async def seed_profile(memory: InMemoryMemoryPort, *, user_id: str, facts: dict[str, str]) -> None:
     """Write the scenario's facts as *verified* profile rows (I8: facts, not persona)."""
     namespace = user_namespace(user_id)

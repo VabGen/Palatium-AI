@@ -33,6 +33,8 @@ from palatium_ai.domain.llm.structured_output import (
 _WIRE_FIELDS: dict[type, set[str]] = {
     IntentClassificationWire: {
         "task_kind",
+        "task_class",
+        "task_class_confidence",
         "requires_mcp",
         "requires_user_choice",
         "underspecification_kind",

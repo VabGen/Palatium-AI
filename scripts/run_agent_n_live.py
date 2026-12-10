@@ -28,7 +28,13 @@ if str(_SCRIPTS) not in sys.path:
 
 from scenario_observe import HopLogCapture, run_turn  # noqa: E402
 from scenario_ports import CallLedger, TimedLLMPort  # noqa: E402
-from scenario_stack import ScenarioLLMFactory, build_scenario_stack, configure_logging, load_env_file  # noqa: E402
+from scenario_stack import (  # noqa: E402
+    ScenarioLLMFactory,
+    build_scenario_stack,
+    configure_logging,
+    load_env_file,
+    pin_tier_model,
+)
 
 from palatium_ai.application.agents.evals.agent_n.cassette_llm import (  # noqa: E402
     CassetteLLMPort,
@@ -90,13 +96,15 @@ class AgentNCassetteLLMFactory(ScenarioLLMFactory):
         return TimedLLMPort(port, self._ledger, role=agent_config.role)
 
 
-def _prepare_settings(env_file: Path, *, bounded: bool = False) -> Settings:
+def _prepare_settings(env_file: Path, *, bounded: bool = False, tier_model: str | None = None) -> Settings:
     os.environ["LOG_JSON"] = "1"
     os.environ["RESPONSE_CACHE_ENABLED"] = "false"
     # Never let a scenario accidentally enable a live SED MCP URL from env.
     os.environ.setdefault("MCP_SERVERS", "")
     os.environ[BOUNDED_FLAG_ENV] = "true" if bounded else "false"
     loaded = load_env_file(env_file)
+    # Harness-only tier pin (owner decision 5): inside this process, never exported.
+    pin_tier_model(tier_model)
     print(
         f"env: {env_file.name} supplied {len(loaded)} missing key(s); LOG_JSON=1, "
         f"RESPONSE_CACHE_ENABLED=false, {BOUNDED_FLAG_ENV}={os.environ[BOUNDED_FLAG_ENV]}",
@@ -197,6 +205,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path("env/.env"),
         help="Env file for gateway keys (names loaded; values never printed)",
+    )
+    parser.add_argument(
+        "--tier-model",
+        default=None,
+        help="Pin every LLM tier to this gateway alias inside this process (e.g. tier-frontier)",
     )
     parser.add_argument(
         "--cassette-root",
@@ -313,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"wrote stub baseline (no live rows): {args.write}", file=sys.stderr)
             return 2
 
-    settings = _prepare_settings(args.env_file.resolve(), bounded=args.bounded)
+    settings = _prepare_settings(args.env_file.resolve(), bounded=args.bounded, tier_model=args.tier_model)
     results, meta = asyncio.run(
         _run_all(
             settings=settings,

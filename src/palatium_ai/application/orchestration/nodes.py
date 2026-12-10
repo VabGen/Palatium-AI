@@ -483,6 +483,7 @@ def _accepted_ask(
     continuation_kind: str,
     coverage: RewriteCoverage,
     has_assistant_prior: bool,
+    recent_context: str = "",
 ) -> str:
     """Ask the turn will use: the rewrite only when the turn is unreadable without it.
 
@@ -491,6 +492,12 @@ def _accepted_ask(
     Ballooning / inventing on a *continuation* stays telemetry (owner decision
     2026-12-08): expanding an elliptical reply is Contextualizer's job (canon 055). Only
     a self-contained turn is rolled back to the person's words.
+
+    Seam 3a (owner step 4): ``recent_context`` is the verbatim text of the last dialog
+    turns. A rewrite may still reach back to an antecedent named there, but a document
+    object that appears neither in the ask nor in that window is an invented request and
+    the person's words are used instead. A self-profile ask («мой отдел») is never
+    rewritten at all: the referent is the asker, not the thread.
     """
     acceptance = RewriteAcceptancePolicy.decide(
         raw_ask=raw_ask,
@@ -498,6 +505,7 @@ def _accepted_ask(
         has_assistant_prior=has_assistant_prior,
         continuation_kind=continuation_kind,
         coverage=coverage,
+        recent_context=recent_context,
     )
     _record_rewrite_acceptance(
         task_id=task_id,
@@ -508,6 +516,17 @@ def _accepted_ask(
     if acceptance.accept or not raw_ask:
         return rewritten
     return raw_ask
+
+
+def _recent_dialog_context(window: object, *, limit: int = 2) -> str:
+    """Verbatim text of the last ``limit`` user/assistant turns (for the rewrite gate).
+
+    Seam 3a needs the antecedents the rewrite may legitimately reach back to. Only the
+    recent window is used so an old document name cannot license a new invented request.
+    """
+    turns = getattr(window, "turns", ()) or ()
+    recent = [str(getattr(turn, "text", "") or "") for turn in tuple(turns)[-(limit * 2) :]]
+    return "\n".join(text for text in recent if text.strip())
 
 
 def _record_rewrite_acceptance(
@@ -802,6 +821,7 @@ async def continuation_node(
             continuation_kind=routing_intent.continuation_kind,
             coverage=coverage,
             has_assistant_prior=any(turn.role == "assistant" for turn in window.turns),
+            recent_context=_recent_dialog_context(window),
         )
         effective_user_text = ContinuityPolicy.resolve_effective_user_text(
             raw_user_text=raw_ask,
@@ -3445,9 +3465,17 @@ def route_after_agentless_stage(
 
 
 def _fold_task_state_into_ask(task_state: object, *, raw_ask: str, effective: str) -> str:
-    """P3: continue / short clarify → fold open user_goal + pending checklist into the ask."""
+    """P3: continue / short clarify → fold open user_goal + pending checklist into the ask.
+
+    Seam 3b (owner step 4): a self-profile ask («мой отдел») is never folded into the
+    previous goal — the goal's words («документы по сделке») would re-route the ask to
+    document search and turn a question about the asker into a document question.
+    """
+    from palatium_ai.domain.mcp.edms_lexicon import text_asks_edms_self_profile
     from palatium_ai.domain.turn.task_state import TaskState, TaskStatePolicy
 
+    if text_asks_edms_self_profile(raw_ask):
+        return effective
     if not isinstance(task_state, TaskState):
         return effective
     goal_rewrite = TaskStatePolicy.continue_effective_text(task_state, raw_ask=raw_ask)
@@ -3518,7 +3546,18 @@ def _topic_verifier_applies(state: AgentGraphState) -> bool:
       (``grounding: none``) is composed prose, so ``answer_holds_goal`` on its draft is
       meaningless and the honest exit would replace a legitimate answer with a clarify
       (golden ``test_addressing_behaviour``, ADR 0020).
+
+    Seam 3b (owner step 4): a self-identity ask («мои роли», «мой отдел», «кто я в СЭД»)
+    is answered from the employee card, not from the open document goal. Its draft is the
+    source of the answer (``get_current_user``), so judging it by the goal's terms marked
+    a correct roles answer «не по вопросу» and the revision hint then rewrote it into the
+    prior document analysis (live P8 d13_roles/thread_files, 5/5). Route precedence is
+    read from the same closed lexicon the Continuity route uses — no phrase matching here.
     """
+    from palatium_ai.domain.mcp.edms_lexicon import text_signals_edms_self_identity
+
+    if text_signals_edms_self_identity(str(state.get("user_text") or "")):
+        return False
     snapshot = OrchestrationSnapshot.from_state(state)
     if selectors.resolved_grounding(state) == "none":
         return False

@@ -108,27 +108,57 @@ function humanizePydanticError(e: PydanticValidationError): string {
 }
 
 /**
- * Human-readable failure text from an API response.
+ * Human-readable failure text plus the machine reason, from one API response.
  *
  * Разбирает три случая:
  *  1. FastAPI HTTPException → `detail: "строка"` — возвращаем как есть.
  *  2. FastAPI RequestValidationError → `detail: [{...}]` — превращаем в «поле: сообщение; …».
  *  3. Всё остальное (не-JSON, пустое тело) — сырой текст, обрезанный до 300 символов.
+ *
+ * `code` — причина **только** из закрытого словаря сервера (`lib/serverReasons.ts`):
+ * строка `detail`, которую каталог не знает, — это чья-то проза (прокси, WAF, старый
+ * сервер), а не машинный факт, и выдавать её за наш код нельзя (F29).
  */
-async function errorDetail(res: Response): Promise<string> {
+type ApiFailureBody = {
+  readonly message: string;
+  readonly code: string | null;
+};
+
+/** Machine reason of a refusal body, or `null` when the body carries prose/nothing. */
+function reasonCode(detail: unknown): string | null {
+  if (typeof detail === 'string') {
+    const token = detail.trim();
+    return token.length > 0 && serverReasonCopy(token) !== null ? token : null;
+  }
+  if (
+    detail &&
+    typeof detail === 'object' &&
+    typeof (detail as { code?: unknown }).code === 'string'
+  ) {
+    const token = (detail as { code: string }).code.trim();
+    return token.length > 0 ? token : null;
+  }
+  return null;
+}
+
+async function errorBody(res: Response): Promise<ApiFailureBody> {
   const raw = await res.text();
 
   try {
     const parsed = JSON.parse(raw) as { detail?: unknown };
+    const code = reasonCode(parsed.detail);
 
     // Случай 1: HTTPException(detail="...")
     if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
       // F27: a known machine reason gets catalog copy. Неизвестный detail остаётся
       // серверным текстом, но только если это не служебный идентификатор: иначе
       // пользователь читает `sedToken`/`localStorage` вместо причины (055).
-      return (
-        serverReasonCopy(parsed.detail) ?? userFacingText(parsed.detail, t('error.requestFailed'))
-      );
+      return {
+        message:
+          serverReasonCopy(parsed.detail) ??
+          userFacingText(parsed.detail, t('error.requestFailed')),
+        code,
+      };
     }
 
     // Случай 2: RequestValidationError(detail=[{...}])
@@ -141,44 +171,53 @@ async function errorDetail(res: Response): Promise<string> {
         return humanizePydanticError(item as PydanticValidationError);
       });
       const suffix = all.length > 3 ? ` (+${all.length - 3} ещё)` : '';
-      return head.join('; ') + suffix;
+      return { message: head.join('; ') + suffix, code };
     }
 
     // Случай 3: detail — объект с message (кастомный handler)
     if (parsed.detail && typeof parsed.detail === 'object') {
       const obj = parsed.detail as { message?: string };
       if (typeof obj.message === 'string') {
-        return userFacingText(obj.message, t('error.requestFailed'));
+        return { message: userFacingText(obj.message, t('error.requestFailed')), code };
       }
     }
   } catch {
     // Не JSON — не падаем, отдадим сырой текст
   }
 
-  return userFacingText(raw.slice(0, 300), t('error.requestFailed'));
+  return { message: userFacingText(raw.slice(0, 300), t('error.requestFailed')), code: null };
 }
 
 /**
- * Ошибка API со СТАТУСОМ, а не только с текстом.
+ * Ошибка API со СТАТУСОМ и машинной причиной, а не только с текстом.
  *
  * Текст ответа человекочитаем, но по нему нельзя принять решение: сервер может
  * отдать `detail: "card expired"` без кода 410 внутри, и разбор статуса по
  * подстроке «410» ломается на первом же изменении текста на сервере. Поэтому
  * статус едет отдельным полем, а решение о поведении принимается по нему.
+ *
+ * `code` — причина из закрытого словаря сервера, когда она есть. Решение «этот
+ * отказ значит X» принимается по `code`, а не по одному статусу: за обратным
+ * прокси `403` приходит и от WAF/CSRF, и тогда «сервер закрыл доступ к диалогу»
+ * было бы ложью про чужую систему (F29).
  */
 export class ApiError extends Error {
   readonly status: number;
+  /** Machine reason (`session_access_denied`, …) or `null` for prose/non-catalog bodies. */
+  readonly code: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
-/** Единая точка превращения неуспешного ответа в ошибку со статусом. */
+/** Единая точка превращения неуспешного ответа в ошибку со статусом и кодом. */
 async function apiFailure(res: Response): Promise<ApiError> {
-  return new ApiError(res.status, await errorDetail(res));
+  const { message, code } = await errorBody(res);
+  return new ApiError(res.status, message, code);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -348,7 +387,7 @@ export async function exchangeEdmsToken(
     } catch {
       /* keep slice */
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, code);
   }
   const payload = (await res.json()) as {
     access_token: string;

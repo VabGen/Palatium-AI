@@ -30,7 +30,7 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.metrics import agent_metrics
 from palatium_ai.domain.agents.evidence import MissingScope, WorkerResult
 from palatium_ai.domain.agents.formatter import FormatterInput, expected_action_kinds
-from palatium_ai.domain.content import ContentDocument
+from palatium_ai.domain.content import AssumptionBasis, ContentDocument, ProvenanceState
 from palatium_ai.domain.content.markdown_blocks import plain_paragraph_count
 from palatium_ai.domain.dialog.history import history_messages, limit_history_with_compaction
 from palatium_ai.domain.dialog.messages import Message
@@ -50,6 +50,7 @@ from palatium_ai.domain.policies.types import (
     CONTENT_GENERATION_CAPABILITY,
     DOCUMENT_GENERATION_CAPABILITY,
     SUBSTANTIVE_USER_PAYLOAD_CHARS,
+    ResolvedUncertaintyDisposition,
 )
 from palatium_ai.domain.policies.untrusted_content import (
     budget_untrusted_text,
@@ -200,6 +201,20 @@ def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) 
     # fallback): internal contract vocabulary the model mirrored from our payload/prompts
     # must not reach blocks, card labels or the persisted transcript (020, 055).
     document = InternalVocabularyPolicy.sanitize_document(document)
+    # Seam 3c/3d (owner step 4): a tool payload dump (raw JSON, ``document_id``, ``stub``)
+    # is not answer text, and «файлы не прикреплены» is not assertable while the thread
+    # carries files (I7). Same boundary as the vocabulary scrub so the LLM path, the fast
+    # path and ``grounded_render`` cannot drift apart.
+    from palatium_ai.domain.policies.answer_prose_boundary import (
+        AttachmentPresencePolicy,
+        ToolPayloadLeakPolicy,
+    )
+
+    document = ToolPayloadLeakPolicy.sanitize_document(document)
+    document = AttachmentPresencePolicy.sanitize_document(
+        document,
+        has_thread_files=task_input.has_thread_files,
+    )
     # G14: a contact value (phone, email, extension) is shown only when this turn's own
     # words asked for it. The self-card carries all three for every employee; printing
     # them in an answer to «кто я» is disclosure nobody requested. Same boundary as the
@@ -311,6 +326,7 @@ def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) 
     document = _promote_label_lists_to_kv(document)
     if not _structured_blocks_already_painted():
         document = _align_list_vs_steps_chrome(document, task_input)
+        document = _enforce_fragment_dump_rule(document, task_input)
 
     aligned = document.model_copy(
         update={
@@ -410,6 +426,34 @@ def _promote_label_lists_to_kv(document: ContentDocument) -> ContentDocument:
     if promoted is None:
         return document
     return document.model_copy(update={"blocks": promoted})
+
+
+def _enforce_fragment_dump_rule(document: ContentDocument, task_input: FormatterInput) -> ContentDocument:
+    """P9 §6.1: a flat fragment run is never published when no quote was asked (C1).
+
+    The exemption is the product's own quote signal (the same seal the fence path uses),
+    so a verbatim ask keeps its fragments and every other turn gets a document. Repairing
+    here — one boundary every writer passes through — is what keeps the worker, the fast
+    path and the LLM renderer from each growing their own dump check (I11).
+    """
+    from palatium_ai.domain.policies.fragment_dump import FragmentDumpPolicy
+    from palatium_ai.domain.policies.shape import ShapeRecipePolicy
+
+    repair = FragmentDumpPolicy.apply(
+        document,
+        quote_requested=seals_verbatim_body(task_input),
+        list_requested=ShapeRecipePolicy.coerce(task_input.context_packet.response_shape) == "inventory",
+    )
+    if repair is None:
+        return document
+    agent_metrics.record_node_execution("formatter", f"emit:fragment_dump_{repair.kind}")
+    logger.warning(
+        "formatter.fragment_dump.repaired",
+        repair=repair.kind,
+        rows=repair.rows,
+        task_id=str(task_input.task_id),
+    )
+    return repair.document
 
 
 @dataclass(frozen=True)
@@ -949,6 +993,47 @@ def _decode_worker_result(raw: str | None, *, task_id: str) -> WorkerResult | No
         return None
 
 
+def _decode_provenance(raw: str | None, *, task_id: str) -> ProvenanceState:
+    """The node's measured provenance from the wire — never a default that flatters.
+
+    Absent means "no check applied": the honest third state, not ``verified``. A value
+    outside the closed set is a defect, so it is logged (without the value — the wire can
+    hold user text) and degrades to the same state: a label is a measurement (ADR 0022).
+    """
+    from palatium_ai.domain.policies.provenance import PROVENANCE_STATES
+
+    value = (raw or "").strip()
+    if value in PROVENANCE_STATES:
+        return cast("ProvenanceState", value)
+    if value:
+        logger.warning("formatter.provenance.invalid", task_id=task_id)
+    return "not_applicable"
+
+
+def _decode_resolved_disposition(raw: str | None) -> ResolvedUncertaintyDisposition | None:
+    """Resolved disposition from the wire; ``unknown`` and typos decode to ``None``.
+
+    The assumption notice is licensed only by ``default_with_mark`` (ADR 0023), so a
+    value outside the owner's vocabulary must switch the axis *off*, not on.
+    """
+    from palatium_ai.domain.policies.uncertainty import RESOLVED_DISPOSITIONS
+
+    value = (raw or "").strip()
+    if value not in RESOLVED_DISPOSITIONS:
+        return None
+    return cast("ResolvedUncertaintyDisposition", value)
+
+
+def _decode_assumption_code(raw: str | None) -> AssumptionBasis | None:
+    """Closed basis code from the wire; an unknown code drops the explanation only."""
+    from palatium_ai.domain.policies.uncertainty import ASSUMPTION_BASIS_CODES
+
+    value = (raw or "").strip()
+    if value not in ASSUMPTION_BASIS_CODES:
+        return None
+    return cast("AssumptionBasis", value)
+
+
 def _decode_str_tuple(raw: str | None) -> tuple[str, ...]:
     """Tuple of strings from a JSON array; a malformed value becomes "nothing named"."""
     if not raw:
@@ -1033,8 +1118,15 @@ def decode_formatter_input(input_context: dict[str, str]) -> FormatterInput:
         prior_context=input_context.get("prior_context") or None,
         phatic_opening=_decode_phatic_opening(input_context.get("phatic_opening")),
         refers_to_prior=input_context.get("refers_to_prior", "false").lower() == "true",
+        has_thread_files=input_context.get("has_thread_files", "false").lower() == "true",
         raw_user_text=str(input_context.get("raw_user_text") or "").strip(),
         allow_worker_fallback=input_context.get("allow_worker_fallback", "true").lower() != "false",
+        # ADR 0022/0023: the measured trust state crosses the wire as data; dropping the
+        # key here was the G12 seam — the boundary then stamped its field default.
+        provenance=_decode_provenance(input_context.get("provenance"), task_id=packet.task_id),
+        uncertainty_disposition=_decode_resolved_disposition(input_context.get("uncertainty_disposition")),
+        uncertainty_reason=input_context.get("uncertainty_reason") or "",
+        assumption_basis=_decode_assumption_code(input_context.get("assumed_basis")),
         profile_facts=profile_facts,
         turn_state=turn_state,
     )

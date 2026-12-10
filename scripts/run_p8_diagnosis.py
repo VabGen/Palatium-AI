@@ -217,6 +217,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--sed-modes", nargs="*", default=list(P8_SED_MODES))
     parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument(
+        "--run-start",
+        type=int,
+        default=1,
+        help=(
+            "First run index to execute (default 1). Splitting one dialog's five runs across "
+            "two invocations keeps every recorded run; it changes neither the dialog nor the "
+            "count, so a sliced measure is the same measure."
+        ),
+    )
     parser.add_argument("--env-file", type=Path, default=Path("env/.env"))
     parser.add_argument("--write-json-dir", type=Path, default=Path("tests/fixtures/agent_p8/diagnosis"))
     parser.add_argument("--only-summary", action="store_true", help="Skip live runs; summarize what is on disk")
@@ -227,6 +237,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.runs < 1:
         print("--runs must be >= 1", file=sys.stderr)
+        return 2
+    if args.run_start < 1:
+        print("--run-start must be >= 1", file=sys.stderr)
         return 2
 
     settings = _prepare_settings(args.env_file.resolve())
@@ -241,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         for state_id in args.states:
             for sed_mode in args.sed_modes:
-                for run in range(1, args.runs + 1):
+                for run in range(args.run_start, args.run_start + args.runs):
                     expected += 1
                     print(f"→ {dialog_id} / {state_id} / {sed_mode} run {run}/{args.runs}", file=sys.stderr)
                     result = asyncio.run(

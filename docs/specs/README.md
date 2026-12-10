@@ -27,6 +27,7 @@
 | [SPEC-006](SPEC-006.md) Observability | поддержка всех | P0-6 (параллельно) | — | `agents/harness.py`, `docker-compose.yml` |
 | [SPEC-007](SPEC-007.md) Turn Budget Guard | I13 (+I1/I2/I7/I11) | P0-7 | 004 | `domain/policies/turn_budget.py`, `services/turn_budget_guard.py`, `agents/harness.py`, `orchestration/nodes.py`, `writer.py`, `policy.yaml → budgets.enforcement` |
 | [SPEC-008](SPEC-008.md) Answer Source Routing | I2, I4, I6, I8, I11 | Alive W0–W5 | 002, 004; ADR 0032 | `domain/types/axes.py` (`AnswerSource`), `domain/policies/answer_source.py`; Continuity/Planner W2–W3 |
+| [SPEC-009](SPEC-009-task-class.md) Task Class (что человек просит) | C1, C2, C3 (P9); I2, I11 | P9-6.1 | 004, 008 | `domain/types/axes.py` (`TaskClass`), `domain/policies/task_class.py`, `intent_classifier/{schema,prompts,parsing}.py`, `agent_p9/task_class_dataset.py` |
 
 Каталог системного текста (не спека): [`i18n.md`](i18n.md) — Fluent-каталог гарантий,
 fallback по скрипту, регистр из `TurnState`, паритет-гейт и офлайн-перевод с маркером

@@ -8,7 +8,6 @@ Frozen Contextualizer/Intent stubs are hand-authored in the fixture — not LLM 
 
 from __future__ import annotations
 
-import hashlib
 import json
 
 from datetime import UTC, datetime
@@ -18,6 +17,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from palatium_ai.application.agents.evals.canonical_hash import sha256_canonical_file
 from palatium_ai.application.agents.evals.multi_turn.policy import (
     MULTI_TURN_FIXTURE_FLOOR,
     MULTI_TURN_MAX_TURNS,
@@ -102,7 +102,8 @@ def load_all_dialogs() -> list[MultiTurnDialog]:
 
 
 def file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Canonical (LF-normalised) digest — a Windows CRLF checkout hashes the same."""
+    return sha256_canonical_file(path)
 
 
 def assert_pins_match() -> None:

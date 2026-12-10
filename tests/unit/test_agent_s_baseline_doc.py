@@ -10,13 +10,13 @@ otherwise a reviewer reads numbers that describe a different grader, fixture set
 
 from __future__ import annotations
 
-import hashlib
 import re
 
 from pathlib import Path
 
 import pytest
 
+from palatium_ai.application.agents.evals.canonical_hash import sha256_canonical_file
 from palatium_ai.domain.mcp.agent_s_eval import grader_sha256
 from palatium_ai.domain.mcp.tool_policy import iter_platform_pins
 
@@ -41,7 +41,8 @@ def _text() -> str:
 
 
 def _sha_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # Canonical: the doc quotes one value for both a CRLF and an LF checkout (item 3).
+    return sha256_canonical_file(path)
 
 
 def test_doc_exists_and_cites_every_hashed_artifact() -> None:

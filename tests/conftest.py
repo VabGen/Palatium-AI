@@ -485,7 +485,49 @@ class SequentialFakeLLMPort:
         yield LLMStreamDelta(content=completion.content)
 
 
-class FakeDialogTurnStore:
+class ReplayClaimant:
+    """``claim_turn_replay`` для in-memory хранилищ (шаг 1.8, owner).
+
+    Исполняет ровно то, что делает Postgres-хранилище: план по ``plan_turn_replay``,
+    удаление **по id** и одна вставка user-реплики повтора. Фейку нужен только свой
+    ``_turns`` и ``append_turn`` — сама заявка не переписывается в каждом тесте заново,
+    иначе фейки расходятся с портом (так ``claim_turn_replay`` и оказался пропущен в
+    четырёх интеграционных хранилищах).
+    """
+
+    _turns: dict[str, list[DialogTurn]]
+
+    async def append_turn(
+        self,
+        *,
+        thread_id: str,
+        role: str,
+        content: str,
+        task_id: str | None = None,
+        payload: object | None = None,
+    ) -> DialogTurn:  # pragma: no cover - реализация есть в каждом наследнике
+        raise NotImplementedError
+
+    async def claim_turn_replay(
+        self,
+        *,
+        thread_id: str,
+        task_id: str,
+        content: str,
+        payload: dict[str, object] | None = None,
+    ) -> ReplayPlan:
+        """Mirror the Postgres claim: plan on the real turns, delete by id, one append."""
+        turns = tuple(self._turns.get(thread_id, []))
+        plan = plan_turn_replay(turns, task_id=task_id)
+        doomed = set(plan.delete_ids)
+        if doomed:
+            self._turns[thread_id] = [turn for turn in turns if turn.id not in doomed]
+        if plan.append_user:
+            await self.append_turn(thread_id=thread_id, role="user", content=content, task_id=task_id, payload=payload)
+        return plan
+
+
+class FakeDialogTurnStore(ReplayClaimant):
     """In-memory dialog turns for integration/follow-up tests."""
 
     def __init__(self) -> None:
@@ -526,24 +568,6 @@ class FakeDialogTurnStore:
         deleted = len(items) - safe_keep
         self._turns[thread_id] = items[:safe_keep]
         return deleted
-
-    async def claim_turn_replay(
-        self,
-        *,
-        thread_id: str,
-        task_id: str,
-        content: str,
-        payload: dict[str, object] | None = None,
-    ) -> ReplayPlan:
-        """Mirror the Postgres claim: plan on the real turns, delete by id, one append."""
-        turns = tuple(self._turns.get(thread_id, []))
-        plan = plan_turn_replay(turns, task_id=task_id)
-        doomed = set(plan.delete_ids)
-        if doomed:
-            self._turns[thread_id] = [turn for turn in turns if turn.id not in doomed]
-        if plan.append_user:
-            await self.append_turn(thread_id=thread_id, role="user", content=content, task_id=task_id, payload=payload)
-        return plan
 
 
 class FakeMCPRegistry:

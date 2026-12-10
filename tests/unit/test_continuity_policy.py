@@ -729,6 +729,31 @@ def test_resolve_effective_user_text_keeps_raw_ask_on_upload() -> None:
     assert follow == "Сводка причин роста цен на иван-чай"
 
 
+def test_resolve_effective_user_text_keeps_self_profile_ask() -> None:
+    """Шов 3b (шаг 4): «мой отдел» не переписывается под файловый контекст треда.
+
+    Даже когда переписанный запрос выглядит как продолжение («какие документы по
+    сделке относятся к моему отделу?»), референт — сам спрашивающий, а не вложения.
+    """
+    for raw in ("мой отдел", "дай мои контакты", "мои роли", "какая у меня должность?"):
+        effective = ContinuityPolicy.resolve_effective_user_text(
+            raw_user_text=raw,
+            rewritten_query="какие документы по сделке относятся к моему отделу?",
+            has_turn_attachments=False,
+        )
+        assert effective == raw
+
+
+def test_resolve_effective_user_text_still_enriches_document_ask() -> None:
+    """Гейт не задевает настоящие документные вопросы: обогащение остаётся."""
+    effective = ContinuityPolicy.resolve_effective_user_text(
+        raw_user_text="покажи документы моего отдела",
+        rewritten_query="покажи документы моего отдела за квартал из СЭД",
+        has_turn_attachments=False,
+    )
+    assert effective == "покажи документы моего отдела за квартал из СЭД"
+
+
 def test_resolve_effective_user_text_prefers_rewrite_for_hitl_envelope() -> None:
     """Sticky fence must not pin the HITL machine envelope as the worker ask."""
     from palatium_ai.domain.hitl.cards import HITLCardView, HITLOption

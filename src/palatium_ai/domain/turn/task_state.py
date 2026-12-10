@@ -273,10 +273,25 @@ class TaskStatePolicy:
         if cls.is_continue_shell(text):
             return current
         if cls.is_short_clarification(text):
+            if cls._is_self_identity_ask(text):
+                # Seam 3b (owner step 4): a short self-identity ask («мои роли», «мой
+                # отдел») is a self-contained question about the asker, not a refine of
+                # the open document goal. Merged as a clarification it left the goal on
+                # «посмотри документы», the goal-topic verifier read the correct roles
+                # answer as a drift, and the revision hint rewrote it into the prior
+                # document analysis (live P8 d13_roles/thread_files, 5/5).
+                return cls.mint(thread_id=thread_id, user_text=text, version=current.version)
             return cls._merge_clarification(current, text)
         if cls.should_replace_goal(text, has_open_goal=True):
             return cls.mint(thread_id=thread_id, user_text=text, version=current.version)
         return current
+
+    @staticmethod
+    def _is_self_identity_ask(text: str) -> bool:
+        """Ask is about the authenticated employee (roles / department / contacts / «кто я»)."""
+        from palatium_ai.domain.mcp.edms_lexicon import text_signals_edms_self_identity
+
+        return text_signals_edms_self_identity(text)
 
     @classmethod
     def _merge_clarification(cls, state: TaskState, text: str) -> TaskState:

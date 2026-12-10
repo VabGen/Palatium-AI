@@ -110,3 +110,4 @@ ADR — не бюрократия, а страховка от повторног
 | [0042](0042-deterministic-general-request-routing.md) | Детерминированная маршрутизация general-запроса | proposed |
 | [0043](0043-document-tools-vs-connectors.md) | Документные инструменты (PDF/Excel/Word) — наша функция; Gmail/Calendar/Drive/Outlook/Email — внешние коннекторы за OAuth и HITL | proposed |
 | [0044](0044-run-click-is-consent.md) | Run-клик в Python-фенсе = согласие: `/execute` запускает сразу, без второй карточки; step-up остаётся на карточном пути | accepted |
+| [0045](0045-agentic-tool-loop-in-researcher.md) | Agentic tool loop в Researcher: модель выбирает шаг (json_schema), платформа держит ворота (пины/HITL/RBAC); planner → подсказка/быстрый путь; расширяет 0033 | proposed |

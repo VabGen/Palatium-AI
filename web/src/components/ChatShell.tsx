@@ -33,8 +33,6 @@ import {
   type AttachmentResponse,
   requestAttachmentIndex,
   executeCode,
-  requestCodeExecute,
-  ApiError,
   sendFeedback,
   truncateDialogTurns,
 } from '../api/client';
@@ -1741,7 +1739,7 @@ export function ChatShell() {
     async (sourceText: string) => {
       try {
         // ADR 0044: the Run click is the consent — execute and paint the result,
-        // never a second approval card.
+        // never an approval card and never a step-up ceremony.
         const result = await executeCode(
           { thread_id: threadId, source_text: sourceText },
           userId,
@@ -1759,28 +1757,11 @@ export function ChatShell() {
           },
         ]);
       } catch (err) {
-        // Step-up deployments need MFA re-authentication, which a click cannot
-        // replace: fall back to the approval card instead of silently running.
-        if (err instanceof ApiError && err.status === 409) {
-          try {
-            const card = await requestCodeExecute(
-              { thread_id: threadId, source_text: sourceText },
-              userId,
-              orgId
-            );
-            await appendApprovalCard(card, t('code.runCardLabel'));
-            toast.success(t('toast.codeRunStepUp'));
-          } catch (cardErr) {
-            console.warn('Python Run approval card failed:', cardErr);
-            toast.error(t('toast.codeRunFailed'));
-          }
-          return;
-        }
         console.warn('Python Run failed:', err);
         toast.error(t('toast.codeRunFailed'));
       }
     },
-    [appendApprovalCard, orgId, threadId, userId]
+    [orgId, threadId, userId]
   );
 
   async function send() {

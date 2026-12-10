@@ -439,7 +439,15 @@ class ContentDocument(BaseModel):
         return self.blocks[0].type[:limit]
 
     def plain_text(self, limit: int = 4000) -> str:
-        """Flatten blocks for dialog transcript / Contextualizer (not UI)."""
+        """Flatten blocks for dialog transcript / Contextualizer (not UI).
+
+        The flattening is lossless on *meaning*: a section keeps its ``#`` marker and a
+        list row keeps its label (``Покупатель: вносит деньги…``). Dropping either made
+        the transcript claim a structure the person never saw — «Поставка: …» read as
+        «осуществляется партиями», and a headed answer read as a bare fragment run, so
+        the next turn (and every acceptance measurement over ``plain_text``) judged a
+        document by a text it does not have.
+        """
         parts: list[str] = []
         if self.title:
             parts.append(self.title)
@@ -463,7 +471,9 @@ class ContentDocument(BaseModel):
 def _block_plain_lines(block: ContentBlock) -> list[str]:
     """Convert one content block into plain transcript lines."""
     match block:
-        case HeadingBlock(text=text) | ParagraphBlock(text=text):
+        case HeadingBlock(text=text, level=level):
+            return [f"{'#' * level} {text}"]
+        case ParagraphBlock(text=text):
             return [text]
         case CalloutBlock(title=title, body=body):
             return [*([title] if title else []), body]
@@ -497,11 +507,18 @@ def _structured_block_plain_lines(block: ContentBlock) -> list[str]:
 
 
 def _plain_list_line(item: ListItem) -> str:
-    """One transcript line per list item: bullet at the root, indent for nested rows."""
+    """One transcript line per list item: bullet at the root, indent for nested rows.
+
+    ``emphasis`` is the row's label (what the document renders bold). Leaving it out
+    published «• вносит деньги на счёт.» for «**Покупатель:** вносит деньги…» — the
+    sentence loses its subject and the transcript stops being the answer.
+    """
     text, level = normalize_list_item_nesting(item.text, item.level)
+    emphasis = (item.emphasis or "").strip()
+    body = f"{emphasis}: {text}" if emphasis else text
     if level > 0:
-        return f"{'  ' * level}· {text}"
-    return f"• {text}"
+        return f"{'  ' * level}· {body}"
+    return f"• {body}"
 
 
 def normalize_list_item_nesting(text: str, level: int = 0) -> tuple[str, int]:

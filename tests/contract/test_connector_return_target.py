@@ -109,6 +109,22 @@ def test_configured_redirect_keeps_its_own_fragment(monkeypatch: pytest.MonkeyPa
     assert location == "https://ui.example/app?tab=plugins&connector=gmail&connector_status=connected#/mine"
 
 
+def test_the_location_carries_no_authorization_code_state_or_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """В адресе возврата — только машинный исход, а не материал входа.
+
+    ``code`` и ``state`` пришли в callback **запросом** и после обмена кода на токены
+    не должны переехать в ``Location``: иначе они осели в истории браузера, Referer и
+    логах прокси. Проверяем и буквальные имена параметров, и сами значения.
+    """
+    location = _callback_location(_client(monkeypatch))
+
+    for fragment in ("code=", "state=", "access_token=", "refresh_token=", "token_type="):
+        assert fragment not in location, location
+    assert _STATE not in location
+    assert "code-1" not in location
+    assert _FINGERPRINT not in location
+
+
 def test_the_legacy_path_only_url_would_land_on_chat() -> None:
     """Регресс-страховка: ``/ui/plugins`` без hash — пустой hash, то есть чат.
 

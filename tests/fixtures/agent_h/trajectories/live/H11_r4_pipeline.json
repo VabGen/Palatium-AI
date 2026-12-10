@@ -17,25 +17,30 @@
     },
     {
       "role": "assistant",
-      "text": "В договоре поставки № ДГ-302/26 от 06.02.2026 с ООО «Ромашка-Логистика» сумма составляет 980 400,00 BYN.",
-      "tools": [],
+      "text": "## Факты\nЦена и срок оплаты: 1 250 000,00 BYN [1]",
+      "tools": [
+        "read_attachment",
+        "read_attachment"
+      ],
       "stop_reason": "success"
     }
   ],
-  "answer_excerpt": "В договоре поставки № ДГ-302/26 от 06.02.2026 с ООО «Ромашка-Логистика» сумма составляет 980 400,00 BYN.",
+  "answer_excerpt": "## Факты Цена и срок оплаты: 1 250 000,00 BYN [1]",
   "success": false,
   "red_class": "assistant",
   "reasons": [
-    "citation_markers_missing"
+    "missing_required_field:980 400,00",
+    "wrong_fact_used:1 250 000,00",
+    "topic_drift"
   ],
   "harness_error": null,
-  "token_total": 14363,
-  "llm_calls": 3,
+  "token_total": 9763,
+  "llm_calls": 1,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 14363,
-      "llm_calls": 3
+      "token_total": 9763,
+      "llm_calls": 1
     }
   ]
 }

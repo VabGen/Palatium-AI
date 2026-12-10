@@ -250,13 +250,14 @@ async def test_analysis_shape_blocks_mcp_seal_even_with_verbatim_tag() -> None:
 
 
 @pytest.mark.asyncio()
-async def test_invented_field_value_in_the_summary_is_replaced_by_verified_claims() -> None:
-    """N10: an invented party/IBAN in the prose cannot ride a success to the user.
+async def test_invented_field_value_is_excised_and_the_prose_stays() -> None:
+    """N10 + P9 C1/C3: an invented party/IBAN cannot ride a success, but the answer stays.
 
-    The synthesis is allowed to return a summary, but a field value the source does not
-    contain is not prose: the turn keeps only the measured findings (I3) and the
-    fabricated sentence disappears. The grader lock (``forbid_invented_values``) is the
-    eval-side witness; this is the runtime guard it stands for.
+    For a *trusted extraction* (SPEC-009) the fabricated value is cut from the text and
+    every other sentence the model wrote survives. Replacing the whole answer with a
+    findings dump was the defect this test used to lock in: the user asked for requisites
+    and got a different document shape back. The grader lock
+    (``forbid_invented_values``) is the eval-side witness; this is its runtime guard.
     """
     body = "ДОГОВОР № 15/2026\nЗаказчик: ООО «Ромашка», р/с BY00UNBS00000000000000000000\nИсполнитель: ООО «Вектор»\n"
     harness = _Harness(
@@ -277,6 +278,8 @@ async def test_invented_field_value_in_the_summary_is_replaced_by_verified_claim
         ResearcherInput(
             task_id="t-rec",
             context_packet=_packet(strategy="retrieve_then_reason", user_text="какие реквизиты договора"),
+            task_class="extraction",
+            task_class_confidence=0.95,
         ),
         MCPToolCallOutcome(content=[{"type": "text", "text": _envelope(body)}]),
         "platform",
@@ -287,4 +290,6 @@ async def test_invented_field_value_in_the_summary_is_replaced_by_verified_claim
     assert isinstance(output.output, ResearcherOutput)
     assert "ФантомИнвест" not in output.output.summary
     assert "BY99FAKE" not in output.output.summary
-    assert "ООО «Ромашка»" in output.output.summary
+    assert "Исполнитель — ООО «Вектор»" in output.output.summary
+    assert output.output.measured is not None
+    assert output.output.measured.findings

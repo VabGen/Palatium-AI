@@ -167,3 +167,26 @@ def test_expand_surface_reshapes_ok_extractive_wall() -> None:
     )
     out = enforce_expand_surface(_doc(wall), task)
     assert any(isinstance(block, ListBlock) for block in out.blocks)
+
+
+def test_expand_surface_never_paints_page_addresses() -> None:
+    """L18/L25: the degraded body is built after the vocabulary boundary ran.
+
+    The file fence carries ``[[page N]]`` — our navigation address, not user prose — and
+    the surface gate used to print it as a bullet ("• [[page 1]]"). The gate output must
+    go through the same internal-vocabulary boundary as every other document.
+    """
+    fence = "[[page 1]]\nСтороны: ООО «Альфа» и ООО «Бета».\nСрок поставки: 30 календарных дней.\n"
+    task = FormatterInput(
+        task_id="t1",
+        context_packet=_packet(fence=fence),
+        response_locale="ru-RU",
+        transformation="expand",
+        prior_context=_PRIOR,
+        refers_to_prior=True,
+    )
+    out = enforce_expand_surface(_doc(_BAD), task)
+    plain = out.plain_text()
+    assert "[[" not in plain
+    assert "page 1" not in plain.casefold()
+    assert "Альфа" in plain

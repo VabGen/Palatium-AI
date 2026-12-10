@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+import pytest
+
 from palatium_ai.application.services.evidence_measure import (
     merge_value_grounded_findings,
     worker_result_from_sources,
@@ -190,6 +192,36 @@ def test_filter_answer_values_reports_only_invented_values() -> None:
     assert all("BY00UNBS" not in value for value in invented)
 
 
+def test_excise_cuts_the_unfounded_value_and_keeps_the_prose() -> None:
+    """P9 C1/C3: the strict filter narrows the answer — it does not replace it.
+
+    D05/D06/D11 (analysis / legal check / full review) were turned into a findings dump
+    or a refusal because every value in the model's prose was checked against the file.
+    The excision keeps the model's answer and removes only the value the source lacks.
+    """
+    answer = (
+        "Договор № ДГ-87/26 закрепляет поставку оборудования. "
+        "Поручитель: ООО «ФантомИнвест», р/с BY99FAKE00000000000000000000. "
+        "Срок поставки — 30 дней."
+    )
+
+    rewritten, removed = ValueGroundingPolicy.excise_unfounded_values(answer=answer, source_text=SOURCE)
+
+    assert any("BY99FAKE" in value for value in removed)
+    assert "BY99FAKE" not in rewritten
+    assert "Договор № ДГ-87/26 закрепляет поставку оборудования" in rewritten
+    assert "Срок поставки — 30 дней" in rewritten
+
+
+def test_excision_reports_nothing_when_every_value_is_sourced() -> None:
+    answer = "Заказчик: ООО «Ромашка», УНП 100000001."
+
+    rewritten, removed = ValueGroundingPolicy.excise_unfounded_values(answer=answer, source_text=SOURCE)
+
+    assert removed == ()
+    assert rewritten == answer
+
+
 def test_filter_answer_values_ignores_paraphrased_subject_clause() -> None:
     """A paragraph-shaped «предмет» is not a value: a faithful rewrite must not be flagged.
 
@@ -372,3 +404,72 @@ def test_bare_digits_are_not_a_tax_id() -> None:
     """A number without the label is an invoice number, a date or a quantity."""
     for source in ("Счёт № 407", "Дата: 26.02.2026", "Количество: 10 шт.", "Вес 5 000 кг"):
         assert ValueGroundingPolicy.extract_field_hits(source, fields=("tax_id",)) == (), source
+
+
+@pytest.mark.parametrize(
+    "value,source,grounded",
+    (
+        # Owner 3b: a value bounded by digits is a *different* value.
+        ("5000", "Цена 50000 рублей", False),
+        ("50000", "Цена 50000 рублей", True),
+        ("5000", "Цена 5 000 рублей", True),
+        ("250 000", "1 250 000 белорусских рублей", False),
+        ("1 250 000", "1250000", True),
+        # Contract number with a prefix: a different number is not that number.
+        ("№ ДГ-87/26", "Договор поставки № ДГ-87/26", True),
+        ("№ ДГ-8/26", "Договор поставки № ДГ-87/26", False),
+        ("ДГ-87/26", "Договор поставки от 12.01.2026 № ДГ-87/26", True),
+        # Dates: separator style does not matter, the calendar day does.
+        ("12.01.2026", "г. Минск  12/01/2026", True),
+        ("12.01.2026", "г. Минск  12/01/2025", False),
+    ),
+)
+def test_value_matching_needs_a_whole_value_not_a_fragment(value: str, source: str, grounded: bool) -> None:
+    assert ValueGroundingPolicy.value_in_fragment(value, source) is grounded
+
+
+def test_excision_keeps_the_answer_coherent() -> None:
+    """Owner 3a: after excision the answer is prose, not a hole with punctuation."""
+    answer = (
+        "Заказчик — ООО «Ромашка», р/с BY99FAKE00000000000000000000. "
+        "Цена договора — 1 250 000 белорусских рублей. "
+        "Оплата в течение 15 банковских дней."
+    )
+
+    rewritten, removed = ValueGroundingPolicy.excise_unfounded_values(answer=answer, source_text=SOURCE)
+
+    assert removed
+    assert "BY99FAKE" not in rewritten
+    # Not empty, not cut mid-sentence: every retained sentence ends with terminal punctuation.
+    assert rewritten
+    assert all(sentence.rstrip().endswith((".", "!", "?")) for sentence in rewritten.split("\n"))
+    assert "Цена договора — 1 250 000 белорусских рублей." in rewritten
+    assert "Оплата в течение 15 банковских дней." in rewritten
+    # The sourced party survives; only the invented account number is gone.
+    assert "ООО «Ромашка»" in rewritten
+
+
+def test_excision_leaves_no_artefacts_for_the_user() -> None:
+    """Owner 3c: no empty brackets, dangling separators or double punctuation in the answer."""
+    answer = (
+        "Поручитель: ООО «ФантомИнвест», р/с BY99FAKE00000000000000000000. "
+        "Срок действия — 12 месяцев () []. "
+        "Оплата — в течение 15 банковских дней."
+    )
+
+    rewritten, _removed = ValueGroundingPolicy.excise_unfounded_values(answer=answer, source_text=SOURCE)
+
+    for artefact in ("[]", "()", "{}", ", ,", "— ,", " ,", " .", ": .", "  "):
+        assert artefact not in rewritten, artefact
+    assert "ФантомИнвест" not in rewritten
+    assert rewritten == "Срок действия — 12 месяцев. Оплата — в течение 15 банковских дней."
+
+
+def test_excision_drops_a_sentence_that_held_only_the_invented_value() -> None:
+    answer = "Поручитель: ООО «ФантомИнвест», р/с BY99FAKE00000000000000000000. Срок поставки — 30 дней."
+
+    rewritten, removed = ValueGroundingPolicy.excise_unfounded_values(answer=answer, source_text=SOURCE)
+
+    assert removed
+    assert "Поручитель" not in rewritten
+    assert rewritten == "Срок поставки — 30 дней."

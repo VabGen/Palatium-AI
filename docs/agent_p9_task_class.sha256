@@ -1,0 +1,14 @@
+# P9 C2 frozen task_class catalogue (owner 2026-12-10).
+#
+# The sha256 value is the canonical hash (CRLF collapsed to LF, see
+# application/agents/evals/canonical_hash.py) of the labelled catalogue:
+# src/palatium_ai/application/agents/evals/agent_p9/task_class_dataset.py
+# It is checked by tests/unit/test_agent_p9_task_class.py.
+#
+# dev (120) is the tuning split; test (40) is the acceptance split and was measured
+# before the axis was allowed to move a route. The owner's inclusion gate is 0.90
+# effective accuracy on test (a label below confidence 0.7 counts as general_task).
+#
+# Update this hash ONLY together with a written reason in this file: editing a label
+# after seeing a result is overfitting, and the freeze exists to make that visible.
+82c52a7bc97b964cb3b591b42fdcdbb1f4e244081e11c2ca86ab2b0c46b9e463  src/palatium_ai/application/agents/evals/agent_p9/task_class_dataset.py

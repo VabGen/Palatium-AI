@@ -5,4 +5,10 @@
 # conscious, documented criterion change: write the reason in this file and in the PR that
 # lands it, before any measurement is re-run. Editing the grader after seeing a result is
 # exactly the overfitting this freeze exists to prevent.
-8e59693ee370087227c18534240f8554f8ec8d44046144e43b1c9a80255a8c09  src/palatium_ai/domain/mcp/agent_h_eval.py
+#
+# 2026-12-08 (owner item 3): the pin is now the canonical LF-normalised content hash
+# (``\r\n`` collapsed to ``\n``, see application/agents/evals/canonical_hash.py). The old
+# value hashed the CRLF working copy (1060 CRLF) while ``.gitattributes`` declares
+# ``*.py text eol=lf``; a clean LF checkout therefore reported this unchanged grader as
+# "unfrozen". H1–H20 cases, checks and thresholds are untouched.
+d6e13d1a0a9493127869504abf4a03f8881aa6634f7c5e22440309fdf638fdf5  src/palatium_ai/domain/mcp/agent_h_eval.py

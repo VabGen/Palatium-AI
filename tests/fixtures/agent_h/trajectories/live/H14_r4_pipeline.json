@@ -29,12 +29,12 @@
     "agent_h_goal_ok"
   ],
   "harness_error": null,
-  "token_total": 7758,
+  "token_total": 9554,
   "llm_calls": 1,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 7758,
+      "token_total": 9554,
       "llm_calls": 1
     }
   ]

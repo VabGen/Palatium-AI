@@ -65,6 +65,7 @@ class InteractionAssembler:
             "attachment_grounds_ask",
             "informational_answer",
             "catalogue_answer",
+            "tool_read_answer",
         }:
             # Clear the soft choice/confirm tag so the UI does not expect cards.
             clean = document.model_copy(

@@ -17,25 +17,27 @@
     },
     {
       "role": "assistant",
-      "text": "• Поставщик: ООО «Вектр» [1]\n• Покупатель: ООО «Ромашка» [1]",
-      "tools": [],
+      "text": "## Факты\nСтороны: Поставщик: ООО «Вектр» [1]\nСтороны: Покупатель: ООО «Ромашка» [1]",
+      "tools": [
+        "read_attachment"
+      ],
       "stop_reason": "success"
     }
   ],
-  "answer_excerpt": "• Поставщик: ООО «Вектр» [1] • Покупатель: ООО «Ромашка» [1]",
-  "success": false,
-  "red_class": "assistant",
+  "answer_excerpt": "## Факты Стороны: Поставщик: ООО «Вектр» [1] Стороны: Покупатель: ООО «Ромашка» [1]",
+  "success": true,
+  "red_class": null,
   "reasons": [
-    "topic_drift"
+    "agent_h_goal_ok"
   ],
   "harness_error": null,
-  "token_total": 9918,
-  "llm_calls": 2,
+  "token_total": 9533,
+  "llm_calls": 1,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 9918,
-      "llm_calls": 2
+      "token_total": 9533,
+      "llm_calls": 1
     }
   ]
 }

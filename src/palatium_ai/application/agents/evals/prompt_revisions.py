@@ -48,7 +48,7 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
     PromptRevision(
         prompt_id="coder.system",
         relative_path="application/agents/coder/prompts.py",
-        sha256="1e323d924a384bd80cff3fc10a37c494110ec0042bbc3f6c7ab1eff1cfbb730b",
+        sha256="cb242102d7c64c88526b8078ed55c101cb27cb728d2a21dc1ec881daa2ea32ff",
         changed_on="2026-12-07",
         adr_or_eval="golden_manifest:coder + tests/unit/test_prompt_audit_closures.py",
     ),
@@ -100,16 +100,19 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
     PromptRevision(
         prompt_id="researcher.system",
         relative_path="application/agents/researcher/prompts.py",
-        sha256="3748ad8ede98fce61c908986fdad916830be4627d4e4792818e027d26d425ec1",
-        changed_on="2026-12-07",
-        adr_or_eval="golden_manifest:researcher + tests/unit/test_document_synthesis_policy.py",
+        sha256="19ad113ae65a50c62679e8b48f9797d57b859f04fdf5ab17991322a846c23dcb",
+        changed_on="2026-12-09",
+        adr_or_eval="ADR-0045 + tests/unit/test_capability_limits_answer.py",
     ),
     PromptRevision(
         prompt_id="intent_classifier.system",
         relative_path="application/agents/intent_classifier/prompts.py",
-        sha256="b9fe896872f381456a74eb21d9571446b7e319c56ca1b2c571e4bcabd8217a05",
+        sha256="590b153df5dc3dd75f26045400a248286dda62fe92ecd5af8d808e0c139ecef0",
         changed_on="2026-12-07",
-        adr_or_eval="golden_manifest:intent_classifier + tests/unit/test_p7_step3_general_task.py",
+        adr_or_eval=(
+            "P9 C2 task_class: docs/agent_p9_task_class.sha256 + "
+            "scripts/run_task_class_eval.py + tests/unit/test_p7_step3_general_task.py"
+        ),
     ),
     PromptRevision(
         prompt_id="option_synthesizer.system",
@@ -121,7 +124,7 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
     PromptRevision(
         prompt_id="attachment_map.system",
         relative_path="application/wiring.py",
-        sha256="5eb1d525af3a50316613a473bb07f9110712ab4a70977b79a8336126d98a3440",
+        sha256="01f0afb50f9af3050605d64fa05e6815768e5e7c98a91329d61debb1d745a3dd",
         changed_on="2026-12-08",
         adr_or_eval="tests/unit/test_prompt_audit_closures.py",
     ),

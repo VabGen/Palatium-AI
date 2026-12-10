@@ -203,6 +203,73 @@ def test_unrequested_contact_lines_are_removed_with_their_labels() -> None:
     assert "Телефон" not in text
 
 
+def test_a_contact_section_left_empty_by_redaction_is_dropped() -> None:
+    """Live d13: values went away, but «Контактные данные:» and «• ()» stayed.
+
+    The heading promised content that the policy had just removed, and the bracket
+    pair was the shell of a phone — both read as a leak of the card's shape.
+    """
+    document = _document(
+        "В СЭД вы — Ковалёв Алексей Сергеевич.\n"
+        "Ваши роли в системе:\n"
+        "• Делопроизводитель\n"
+        "Контактные данные:\n"
+        "• Телефон (+375 29 111 11 44)"
+    )
+
+    cleaned = ContactDisclosurePolicy.sanitize_document(document, asked=False)
+
+    text = cleaned.blocks[0].text  # type: ignore[attr-defined]
+    assert "Делопроизводитель" in text
+    assert "Контактные данные" not in text
+    assert "Телефон" not in text
+    assert "()" not in text
+    assert "+375" not in text
+
+
+def test_a_contact_heading_in_its_own_block_is_dropped() -> None:
+    """The title may be one block and the value another; the title still promises data."""
+    document = ContentDocument(
+        locale="ru-RU",
+        blocks=(
+            ParagraphBlock(text="Ваши роли в системе:\n• Делопроизводитель"),
+            ParagraphBlock(text="Контактные данные:"),
+            ParagraphBlock(text="• Телефон (+375 29 111 11 44)"),
+        ),
+        meta=DocumentMeta(confidence=0.9),
+    )
+
+    cleaned = ContactDisclosurePolicy.sanitize_document(document, asked=False)
+
+    texts = [str(getattr(block, "text", "")) for block in cleaned.blocks]
+    assert any("Делопроизводитель" in text for text in texts)
+    assert all("Контактные" not in text for text in texts)
+    assert all("+375" not in text for text in texts)
+
+
+def test_a_dangling_contact_heading_without_any_value_is_dropped() -> None:
+    """Live d13: the model ended its answer with «Контактные данные:» and no values."""
+    document = _document("Ваши роли в системе:\n• Делопроизводитель\n• Согласующий\n\nКонтактные данные:")
+
+    cleaned = ContactDisclosurePolicy.sanitize_document(document, asked=False)
+
+    text = cleaned.blocks[0].text  # type: ignore[attr-defined]
+    assert "Делопроизводитель" in text
+    assert "Контактные данные" not in text
+    assert not text.endswith("\n")
+
+
+def test_a_contact_heading_next_to_real_values_is_kept() -> None:
+    """The heading is only dropped with the values; a requested answer keeps both."""
+    document = _document("Контактные данные:\n• Телефон (+375 29 111 11 44)")
+
+    cleaned = ContactDisclosurePolicy.sanitize_document(document, asked=True)
+
+    text = cleaned.blocks[0].text  # type: ignore[attr-defined]
+    assert "Контактные данные" in text
+    assert "+375" in text
+
+
 def test_a_requested_contact_answer_is_untouched() -> None:
     document = _document("Телефон: +375 29 111 11 44")
 

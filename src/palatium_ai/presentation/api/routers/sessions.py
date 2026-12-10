@@ -19,6 +19,7 @@ from palatium_ai.domain.sessions.context_privacy import (
 )
 from palatium_ai.domain.sessions.errors import SessionOwnershipError
 from palatium_ai.domain.sessions.models import SessionRecord
+from palatium_ai.presentation.api.refusal_reasons import SESSION_ACCESS_DENIED
 from palatium_ai.presentation.resources import get_app_resources
 from palatium_ai.presentation.security.deps import get_principal, principal_is_admin
 from palatium_ai.presentation.security.ownership import (
@@ -177,7 +178,8 @@ async def upsert_session(body: UpsertSessionRequest, request: Request) -> Sessio
     existing = await resources.session_service.get_session(thread_id=body.thread_id)
     if existing is not None and not principal_is_admin(request, principal) and existing.user_id != principal.subject:
         # Exact owner match only — unowned residual sessions are not claimable (IDOR).
-        raise HTTPException(status_code=403, detail="Not allowed to update this session")
+        # Token, not prose: the client keys «not your dialog» on it (F29).
+        raise HTTPException(status_code=403, detail=SESSION_ACCESS_DENIED)
     session = await resources.session_service.touch_session(
         thread_id=body.thread_id,
         user_id=principal.subject,
@@ -258,7 +260,8 @@ async def patch_session(  # noqa: C901 — patch field matrix; split tracked sep
                 is_admin=principal_is_admin(request, principal),
             )
     except SessionOwnershipError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        # The domain message is operator text; the body is the token (F29).
+        raise HTTPException(status_code=403, detail=SESSION_ACCESS_DENIED) from exc
     except ProjectNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except LookupError as exc:

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from palatium_ai.domain.agents.evidence import QUOTE_MAX_CHARS, FindingKind, WorkerResult
 from palatium_ai.domain.memory import DialogTurnWindow
+from palatium_ai.domain.types.axes import TASK_CLASS_DEFAULT, TaskClass
 
 from .context_packet import ContextPacket
 from .contracts import TaskResult
@@ -89,6 +90,12 @@ class ResearcherInput(BaseModel):
     #: "not supplied" (a replay or a unit fixture): the fast path then trusts the fence it
     #: was handed, because a source decision invented here would be a second axis.
     answer_source: str = Field(default="", max_length=32)
+    #: P9 C2/C3 (SPEC-009): what the person asked for, from the classifier. Carried raw
+    #: with its own confidence — the worker does not decide the class, it asks
+    #: ``TaskClassPolicy`` whether the label is trusted (below the threshold the class is
+    #: ignored and the turn takes the safe source-verified path, never a refusal).
+    task_class: TaskClass = TASK_CLASS_DEFAULT
+    task_class_confidence: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 class ResearcherFinding(BaseModel):

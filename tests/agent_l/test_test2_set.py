@@ -9,7 +9,6 @@ If this test fails, the test2 cases or the grader moved.
 
 from __future__ import annotations
 
-import hashlib
 import re
 
 from pathlib import Path
@@ -17,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from palatium_ai.application.agents.evals.agent_l import load_cases
+from palatium_ai.application.agents.evals.canonical_hash import sha256_canonical_file
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TEST2_CASES = REPO_ROOT / "tests" / "fixtures" / "agent_l_test2" / "cases.jsonl"
@@ -36,7 +36,8 @@ def _pins() -> dict[str, str]:
 
 @pytest.mark.parametrize("relpath", sorted(_pins()))
 def test_pinned_artifact_hash_matches(relpath: str) -> None:
-    actual = hashlib.sha256((REPO_ROOT / relpath).read_bytes()).hexdigest()
+    # Canonical hash: a Windows CRLF checkout and a clean LF checkout agree (item 3).
+    actual = sha256_canonical_file(REPO_ROOT / relpath)
     assert actual == _pins()[relpath], f"{relpath} changed; the test2 set is frozen"
 
 

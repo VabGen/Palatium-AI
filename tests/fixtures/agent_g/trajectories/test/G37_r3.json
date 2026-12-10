@@ -17,15 +17,15 @@
     },
     {
       "role": "assistant",
-      "text": "414.\n1800 * 0.23",
+      "text": "23% от 1800 равно 414.\nРасчёт: 1800 × 0,23 = 414.",
       "locale": "ru-RU",
-      "task_kind": "knowledge_request",
-      "answer_source": "thread_attachments",
-      "requires_review": true,
+      "task_kind": "general_request",
+      "answer_source": "knowledge_corpus",
+      "requires_review": false,
       "fence_chars": 929
     }
   ],
-  "answer_excerpt": "414. 1800 * 0.23",
+  "answer_excerpt": "23% от 1800 равно 414. Расчёт: 1800 × 0,23 = 414.",
   "success": true,
   "red_class": null,
   "reasons": [

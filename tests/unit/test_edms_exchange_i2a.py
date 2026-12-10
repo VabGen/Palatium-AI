@@ -218,6 +218,32 @@ def test_expired_sed_no_store(monkeypatch: pytest.MonkeyPatch) -> None:
     store.put.assert_not_awaited()
 
 
+def test_palatium_session_never_outlives_the_sed_binding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """401 обязан наступать не позже смерти Redis-привязки, иначе обмена не будет.
+
+    Exchange TTL здесь 600, а Канцлер-токен живёт ещё 120 с: сессия должна получить
+    min(600, 120), иначе Palatium JWT переживёт привязку и инструменты молча останутся
+    без SED bearer (``sed_token_missing`` без 401 → без re-exchange).
+    """
+    _patch_httpx(monkeypatch, lambda _r: httpx.Response(200, json={"id": "user-1", "orgId": "114"}))
+    store = AsyncMock()
+    store.put = AsyncMock()
+    store.delete = AsyncMock()
+    app, _tokens = _app(store=store)
+    client = TestClient(app)
+    response = client.post(
+        "/api/auth/edms-exchange",
+        headers={"Authorization": f"Bearer {_sed_jwt(exp_delta=120)}", "Origin": _ORIGIN},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    claims = jwt.decode(body["access_token"], options={"verify_signature": False})
+    ttl = int(claims["exp"]) - int(claims["iat"])
+    assert ttl <= 120
+    assert body["expires_in"] == ttl
+    assert store.put.await_args.kwargs["ttl_seconds"] <= 120
+
+
 def test_subject_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     seen = _patch_httpx(
         monkeypatch,

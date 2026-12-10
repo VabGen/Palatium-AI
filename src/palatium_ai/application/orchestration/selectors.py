@@ -34,8 +34,11 @@ from palatium_ai.domain.policies import (
 from palatium_ai.domain.policies.attachment_focus import AttachmentPromptPolicy
 from palatium_ai.domain.policies.types import (
     ATTACHMENT_FOCUS_DEFAULT,
+    TASK_CLASS_DEFAULT,
+    TASK_CLASSES,
     AttachmentFocus,
     ResolvedUncertaintyDisposition,
+    TaskClass,
     TransformationKind,
 )
 from palatium_ai.domain.turn.state import AddressFormality
@@ -470,6 +473,29 @@ def classified_task_kind(state: AgentGraphState) -> TaskKind | None:
     classification = state.get("classification")
     output = classification.output if classification is not None else None
     return output.task_kind if output is not None else None
+
+
+def resolved_task_class(state: AgentGraphState) -> TaskClass:
+    """What the person asked for (P9 C2, SPEC-009), raw from the classifier.
+
+    The label travels *with* its own confidence: trust is decided once, by
+    ``TaskClassPolicy``, so no branch re-invents a threshold. An absent output, an
+    unknown string or a replay fixture resolves to ``general_task`` — the safe path.
+    """
+    classification = state.get("classification")
+    output = classification.output if classification is not None else None
+    value = getattr(output, "task_class", None) if output is not None else None
+    return value if isinstance(value, str) and value in TASK_CLASSES else TASK_CLASS_DEFAULT
+
+
+def resolved_task_class_confidence(state: AgentGraphState) -> float:
+    """Confidence of the ``task_class`` label alone; ``0.0`` when it was not supplied."""
+    classification = state.get("classification")
+    output = classification.output if classification is not None else None
+    value = getattr(output, "task_class_confidence", None) if output is not None else None
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return min(1.0, max(0.0, float(value)))
+    return 0.0
 
 
 def turn_policy(state: AgentGraphState) -> TurnPolicy:

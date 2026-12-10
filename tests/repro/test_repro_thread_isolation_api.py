@@ -153,6 +153,18 @@ def test_stranger_cannot_read_thread(client: TestClient, path: str) -> None:
     assert THREAD not in response.text or "not found" in response.text.lower()
 
 
+def test_the_read_refusal_body_is_the_machine_token(client: TestClient) -> None:
+    """The barrier is drawn by the token, not by the bare 403 (F29).
+
+    Behind a reverse proxy the same 403 also comes from the WAF/CSRF guard, so the web
+    keys «the server closed access to this dialog» on ``session_access_denied``; a prose
+    body here would make that screen a guess (and a false statement about the proxy).
+    """
+    response = client.get(f"/api/sessions/{THREAD}/turns", headers={"x-test-user": STRANGER})
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": "session_access_denied"}
+
+
 def test_stranger_cannot_patch_thread(client: TestClient) -> None:
     response = client.patch(
         f"/api/sessions/{THREAD}",

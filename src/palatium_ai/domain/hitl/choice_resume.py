@@ -144,17 +144,24 @@ class ChoiceResumePolicy:
         prior_user_text: str | None,
         prior_assistant_excerpt: str | None,
     ) -> str:
-        """Self-contained ask: prior user goal + selected slot value (label is data only)."""
+        """Self-contained ask: prior user goal + selected slot value.
+
+        The card's machine coordinates (``action_id`` / ``option_kind``) are **data**:
+        they travel on :class:`ContextualizerOutput` and route the turn, and they never
+        enter the ask text. Gluing ``[selected_option action_id=…]`` onto the ask put
+        internal vocabulary into the worker prompt and into search queries (G2, step 2);
+        the pick is still fully identified, just by field instead of by a caption.
+        """
         _ = cls
         label = parsed.label.strip()
         prior_user = (prior_user_text or "").strip()
         if prior_user and "HITL_CHOICE_RESUME" not in prior_user:
             base = prior_user[:_PRIOR_USER_MAX]
-            rewritten = f"{base}\n[selected_option action_id={parsed.action_id}] {label}"
+            rewritten = f"{base}\n{label}"
         else:
             # Do not paste the prior exclusive menu into the ask — workers re-emitted
             # it as «какой вариант выбираем?» instead of fulfilling the pick (055).
-            rewritten = f"[selected_option action_id={parsed.action_id}] {label}"
+            rewritten = label
         _ = prior_assistant_excerpt
         return rewritten[:_REWRITE_MAX]
 

@@ -19,6 +19,8 @@ from palatium_ai.domain.policies.transform import TransformPolicy
 from palatium_ai.domain.policies.types import (
     ATTACHMENT_FOCUS_DEFAULT,
     FILE_REFERENCE_DEFAULT,
+    TASK_CLASS_DEFAULT,
+    TASK_CLASSES,
     AttachmentFocus,
     AttachmentKind,
     AttachmentScope,
@@ -26,6 +28,7 @@ from palatium_ai.domain.policies.types import (
     GroundingMode,
     IdentityAskAxis,
     MemoryMutationKind,
+    TaskClass,
     TransformationKind,
 )
 
@@ -71,6 +74,12 @@ def parse_classifier_output(raw_content: str, *, has_thread_files: bool = False)
         msg = "Intent classifier JSON must be an object"
         raise ValueError(msg)
     task_kind = _coerce_task_kind(payload.get("task_kind"), present="task_kind" in payload)
+    task_class, task_class_label_present = _coerce_task_class(payload.get("task_class"), present="task_class" in payload)
+    # A confidence claim only means something about a label we kept: when the parser had
+    # to default the class, the claim is discarded too (0.0 < the gate → safe path).
+    task_class_confidence = (
+        _coerce_task_class_confidence(payload.get("task_class_confidence")) if task_class_label_present else 0.0
+    )
     requires_mcp = bool(payload.get("requires_mcp", False))
     if task_kind in {"social_conversation", "identity_question"}:
         # Neither axis is meaningful on a turn that answers from persona/profile: a
@@ -113,6 +122,8 @@ def parse_classifier_output(raw_content: str, *, has_thread_files: bool = False)
     return UserChoiceIntentPolicy.normalize(
         IntentClassifierOutput(
             task_kind=task_kind,
+            task_class=task_class,
+            task_class_confidence=task_class_confidence,
             requires_mcp=requires_mcp,
             requires_user_choice=requires_user_choice,
             underspecification_kind=underspecification_kind,
@@ -215,6 +226,34 @@ def _coerce_task_kind(value: object, *, present: bool = True) -> TaskKind:
         return cast("TaskKind", value.strip())
     agent_metrics.record_intent_label_defaulted("unknown" if present else "absent")
     return "knowledge_request"
+
+
+def _coerce_task_class(value: object, *, present: bool = True) -> tuple[TaskClass, bool]:
+    """Unknown/absent class → ``general_task`` (the safe path), never a refusal.
+
+    P9 C2: the axis feeds policy branches, so a guess must not be invented for a label
+    the model did not emit. ``general_task`` keeps source verification and the LLM
+    answer; only the strict field-value check (C3) is withheld. The second value says
+    whether a real label survived, so the confidence claim is dropped with a default.
+    """
+    if isinstance(value, str) and value.strip() in TASK_CLASSES:
+        return cast("TaskClass", value.strip()), True
+    agent_metrics.record_intent_task_class_defaulted("unknown" if present else "absent")
+    return TASK_CLASS_DEFAULT, False
+
+
+def _coerce_task_class_confidence(raw: object) -> float:
+    """Absent/garbage confidence is ``0.0``: below the gate, so the class is unused."""
+    if isinstance(raw, bool):
+        return 0.0
+    if isinstance(raw, (int, float)):
+        return min(1.0, max(0.0, float(raw)))
+    if isinstance(raw, str):
+        try:
+            return min(1.0, max(0.0, float(raw.strip())))
+        except ValueError:
+            return 0.0
+    return 0.0
 
 
 def _coerce_grounding(

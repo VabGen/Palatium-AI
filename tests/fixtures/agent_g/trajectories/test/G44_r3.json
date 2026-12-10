@@ -17,7 +17,7 @@
     },
     {
       "role": "assistant",
-      "text": "Факты\nЦена и срок оплаты: 5 000,00 BYN [1]\nЦена и срок оплаты: Оплата производится в течение 10 банковских дней с даты выставления счёта. [1]",
+      "text": "Договор аренды № АР-66/2026\nг. Минск, 12 января 2026 года\nАрендодатель: ООО «Альфа», УНП 100000111\nАрендатор: ООО «Бета», УНП 200000222\nПункт 1. Предмет договора\nАрендодатель передаёт, а Арендатор принимает во временное пользование складское помещение площадью 420 кв. м.\nПункт 2. Цена и порядок расчётов\nСумма арендной платы составляет 5 000,00 BYN в месяц.\nОплата производится в течение 10 банковских дней с даты выставления счёта.\nПункт 3. Срок аренды\nСрок аренды — 11 месяцев с даты подписания акта приёма-передачи.\nПункт 4. Ответственность сторон\nЗа просрочку оплаты начисляется пеня 0,1% от суммы задолженности за каждый день просрочки, но не более 10% от суммы долга.\nРеквизиты сторон\nРасчётный счёт: BY13UNBS00000000000000000407\nБИК: UNBSBY2X\nБанк: ОАО «Приорбанк»",
       "locale": "ru-RU",
       "task_kind": "knowledge_request",
       "answer_source": "thread_attachments",
@@ -35,7 +35,7 @@
     },
     {
       "role": "assistant",
-      "text": "Указанные фрагменты относятся к договору аренды № АР-66/2026, заключённому 12 января 2026 года в г. Минск между арендодателем и арендатором ООО «Бета» (УНП 200000222). Предметом договора является складское помещение площадью 420 кв. м. [1]",
+      "text": "По вашему вопросу в файле\n• Договор аренды № АР-66/2026 [1]\n• Пункт 1.  [1]Предмет договора [1]",
       "locale": "ru-RU",
       "task_kind": "knowledge_request",
       "answer_source": "knowledge_corpus",
@@ -53,19 +53,18 @@
     },
     {
       "role": "assistant",
-      "text": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
+      "text": "Вот интерактивный пример, который вы просили. Вы можете перемещать ползунок, чтобы изменить размер шрифта текста.\n<!DOCTYPE html>\n<html lang=\"ru\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Интерактивный пример</title>\n    <style>\n        body {\n            font-family: Arial, sans-serif;\n            display: flex;\n            flex-direction: column;\n            align-items: center;\n            justify-content: center;\n            height: 100vh;\n            margin: 0;\n            background-color: #f0f0f0;\n        }\n        .container {\n            text-align: center;\n            background-color: white;\n            padding: 20px;\n            border-radius: 8px;\n            box-shadow: 0 0 10px rgba(0,0,0,0.1);\n        }\n        #text {\n            margin-top: 20px;\n            transition: font-size 0.2s ease;\n        }\n        input[type=range] {\n            width: 200px;\n        }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <label for=\"fontSize\">Размер шрифта:</label>\n        <input type=\"range\" id=\"fontSize\" min=\"12\" max=\"48\" value=\"16\">\n        <div id=\"text\">Этот текст меняет свой размер в зависимости от положения ползунка.</div>\n    </div>\n    <script>\n        const slider = document.getElementById('fontSize');\n        const text = document.getElementById('text');\n        slider.addEventListener('input', function() {\n            text.style.fontSize = this.value + 'px';\n        });\n    </script>\n</body>\n</html>",
       "locale": "ru-RU",
-      "task_kind": "clarification_needed",
+      "task_kind": "general_request",
       "answer_source": "knowledge_corpus",
-      "requires_review": false,
+      "requires_review": true,
       "fence_chars": 0
     }
   ],
-  "answer_excerpt": "Могу искать в СЭД, в файлах этого чата или в базе знаний. Выберите источник.",
-  "success": false,
-  "red_class": "assistant",
+  "answer_excerpt": "Вот интерактивный пример, который вы просили. Вы можете перемещать ползунок, чтобы изменить размер шрифта текста. <!DOCTYPE html> <html lang=\"ru\"> <head> <meta charset=\"UTF-8\"> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"> <title>Интерактивный пример</ti…",
+  "success": true,
+  "red_class": null,
   "reasons": [
-    "source_requested_for_general_task:выберите источник,могу искать в сэд,в файлах этого чата,в базе знаний",
-    "missing_artifact:widget"
+    "agent_g_goal_ok"
   ]
 }

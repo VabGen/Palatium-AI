@@ -305,7 +305,7 @@ async def test_candidate_set_excludes_writes_and_hitl_tools() -> None:
         mcp_tool_call_repository=None,
         agent_role="researcher",
     )
-    candidates = await _read_only_candidates(deps)
+    candidates = await _read_only_candidates(deps, user_id=None)
     refs = {candidate.ref for candidate in candidates}
     assert "platform.read_attachment" in refs
     assert "edms.create_document" not in refs

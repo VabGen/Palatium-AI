@@ -362,8 +362,8 @@ async def _run(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "backend": args.embeddings,
         "labels": {
-            "dev": hashlib.sha256(_DEV_LABELS.read_bytes()).hexdigest(),
-            "test": hashlib.sha256(_TEST_LABELS.read_bytes()).hexdigest(),
+            "dev": hashlib.sha256(_DEV_LABELS.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+            "test": hashlib.sha256(_TEST_LABELS.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
             "dev_rows": len(dev),
             "test_rows": len(test),
             "dev_graded": sum(1 for row in dev if row["expect"]),

@@ -54,6 +54,28 @@ def test_new_explicit_ask_replaces_goal() -> None:
     assert "киберстрах" in next_state.user_goal.casefold() or "кибер" in next_state.user_goal.casefold()
 
 
+def test_short_self_identity_ask_starts_its_own_goal() -> None:
+    """Seam 3b (P8 d13_roles/thread_files): «мои роли» is not a refine of the file goal.
+
+    Merged as a clarification, the open document goal stayed in ``user_goal`` while the
+    employee-card answer was correct — and the goal-topic verifier then revoked it.
+    """
+    state = TaskStatePolicy.mint(thread_id="t1", user_text="Прикладываю документы по сделке")
+    for ask in ("мои роли", "мой отдел", "мои контакты", "кто я в СЭД?"):
+        next_state = TaskStatePolicy.apply_user_turn(state, thread_id="t1", user_text=ask)
+        assert next_state.user_goal == ask, ask
+        assert not any("документ" in term.casefold() for term in next_state.key_terms), ask
+        assert not next_state.subgoals, ask
+
+
+def test_short_document_clarification_still_merges() -> None:
+    """Control: a short *document* refine keeps the goal and its subgoal (unchanged)."""
+    state = TaskStatePolicy.mint(thread_id="t1", user_text="какие реквизиты договора с Ромашка")
+    next_state = TaskStatePolicy.apply_user_turn(state, thread_id="t1", user_text="имею в виду банковские")
+    assert next_state.user_goal == state.user_goal
+    assert any("банковские" in item.text for item in next_state.subgoals)
+
+
 def test_continue_effective_text_lists_pending() -> None:
     state = TaskStatePolicy.mint(thread_id="t1", user_text="какие реквизиты договора")
     text = TaskStatePolicy.continue_effective_text(state, raw_ask="продолжай")

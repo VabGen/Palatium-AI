@@ -27,7 +27,13 @@ class EdmsClientError(Exception):
         return "; ".join(parts)
 
     def as_dict(self) -> dict[str, object]:
-        """JSON-serializable error payload for tool results."""
+        """JSON-serializable error payload for tool results.
+
+        ``error`` is the boolean "this is a failure" marker, ``code`` carries the
+        machine reason (``sed_*``). The Host's ``typed_tool_error`` reads the pair
+        (see ``domain/mcp/tool_errors.py``) so the English ``message``/``hint`` never
+        reach the model as tool output.
+        """
         payload: dict[str, object] = {
             "error": True,
             "code": self.code,

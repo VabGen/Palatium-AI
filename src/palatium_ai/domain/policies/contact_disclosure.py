@@ -101,6 +101,27 @@ _NON_TEXT_FIELDS = frozenset(
 
 #: A field left with only separators after a contact goes away.
 _EMPTYISH_RE = re.compile(r"^[\s,;:—–-]*$")
+#: Brackets left behind when the value inside them went away: ``• ()``.
+_EMPTY_BRACKETS_RE = re.compile(r"\(\s*\)|\[\s*\]|\{\s*\}")
+#: A bullet whose only content was the removed value: ``• -``, ``• .``.
+_BULLET_ONLY_RE = re.compile(r"^[\s•·*\-–—]+[.,;:]?$")
+#: The section title that introduced the removed values: with no values left, the
+#: title promises content that is not there (live d13: «Контактные данные:» + «• ()»).
+_CONTACT_HEADING_RE = re.compile(
+    r"(?i)^[\s•·*\-–—#]*"
+    r"(?:контактн\w*(?:\s+данн\w+)?|контакты|контактная\s+информация|"
+    r"contact\w*(?:\s+(?:details|information))?)"
+    r"\s*[:.]?$"
+)
+#: Label words alone on a line after the value they introduced was cut: ``• Телефон``.
+#: Same vocabulary as ``_LABEL_PATTERN`` without the separator it requires.
+_LABEL_WORD_PATTERN = (
+    r"(?:телефон\w*|тел\.|моб\.?|мобильн\w*|сотов\w*|"
+    r"e-?mail|эл\.?\s*почт\w*|почта|почты|почте|почту|почтой|"
+    r"внутренн\w*(?:\s+(?:номер|телефон))?|внутр\.?\s*(?:номер|тел\.)|"
+    r"доб\.?|extension|phone)"
+)
+_LABEL_ONLY_LINE_RE = re.compile(rf"(?i)^[\s•·*\-–—]*{_LABEL_WORD_PATTERN}\s*[:.]?$")
 
 
 class ContactDisclosurePolicy:
@@ -178,12 +199,26 @@ class ContactDisclosurePolicy:
         return cls._tidy(cleaned)
 
     @classmethod
+    def sanitize_text(cls, text: str) -> str:
+        """One user-facing string under both rules: cut values, then orphan titles.
+
+        The Formatter boundary works on a document; the worker's prose is emitted as
+        the assistant message before that, so it needs the same rule on a plain string
+        (live d13: the answer ended with «Контактные данные:» and nothing under it).
+        """
+        if not text:
+            return text
+        return cls._strip_contact_heading_lines(cls.redact_text(text))
+
+    @classmethod
     def sanitize_document(cls, document: ContentDocument, *, asked: bool) -> ContentDocument:
         """Redact contact values from every prose string unless the turn asked for them."""
         if asked:
             return document
         payload = document.model_dump(mode="json")
-        if not cls._sanitize_node(payload):
+        changed = cls._sanitize_node(payload)
+        changed = cls._drop_contact_headings(payload) or changed
+        if not changed:
             return document
         pruned = prune_payload(payload)
         if not isinstance(pruned, dict):
@@ -191,6 +226,58 @@ class ContactDisclosurePolicy:
         return type(document).model_validate(pruned)
 
     # ---- internals -----------------------------------------------------
+
+    @classmethod
+    def _drop_contact_headings(cls, payload: object) -> bool:
+        """Drop a contact section title whose values are gone (live d13: «• ()»).
+
+        The title can live in its own block while the value sits in another, or end an
+        answer whose values the model never printed. Once nothing contact-shaped is
+        left in the document, the title promises content that is not there.
+        """
+        if not isinstance(payload, dict):
+            return False
+        if cls._payload_has_contact_value(payload):
+            return False
+        blocks = payload.get("blocks")
+        if not isinstance(blocks, list):
+            return False
+        changed = False
+        for block in blocks:
+            if not isinstance(block, dict) or block.get(DROP_KEY):
+                continue
+            text = block.get("text")
+            if not isinstance(text, str):
+                continue
+            stripped = cls._strip_contact_heading_lines(text)
+            if stripped == text:
+                continue
+            if stripped.strip():
+                block["text"] = stripped
+            else:
+                block[DROP_KEY] = True
+            changed = True
+        return changed
+
+    @classmethod
+    def _strip_contact_heading_lines(cls, text: str) -> str:
+        lines = text.split("\n")
+        kept = [line for line in lines if not _CONTACT_HEADING_RE.match(line.strip(" \t,;:—–-"))]
+        if len(kept) == len(lines):
+            return text
+        return "\n".join(kept).strip("\n")
+
+    @classmethod
+    def _payload_has_contact_value(cls, node: object) -> bool:
+        if isinstance(node, dict):
+            if node.get(DROP_KEY):
+                return False
+            return any(cls._payload_has_contact_value(value) for value in node.values())
+        if isinstance(node, list):
+            return any(cls._payload_has_contact_value(value) for value in node)
+        if isinstance(node, str):
+            return bool(_PHONE_RE.search(node) or _EMAIL_RE.search(node) or _EXTENSION_RE.search(node))
+        return False
 
     @classmethod
     def _sanitize_node(cls, node: object) -> bool:
@@ -207,8 +294,18 @@ class ContactDisclosurePolicy:
         """Collapse the gaps a removed value leaves; drop lines that held only the value."""
         cleaned = re.sub(r"[ \t]{2,}", " ", text)
         cleaned = re.sub(r"[ \t]+([,.;:!?])", r"\1", cleaned)
+        cleaned = _EMPTY_BRACKETS_RE.sub("", cleaned)
         lines = [line.strip(" \t,;:—–-") for line in cleaned.split("\n")]
-        return "\n".join(line for line in lines if line and not _EMPTYISH_RE.match(line))
+        kept = [
+            line
+            for line in lines
+            if line
+            and not _EMPTYISH_RE.match(line)
+            and not _BULLET_ONLY_RE.match(line)
+            and not _CONTACT_HEADING_RE.match(line)
+            and not _LABEL_ONLY_LINE_RE.match(line)
+        ]
+        return "\n".join(kept)
 
     @classmethod
     def _sanitize_mapping(cls, node: dict[str, Any]) -> bool:

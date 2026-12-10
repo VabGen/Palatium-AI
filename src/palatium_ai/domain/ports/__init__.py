@@ -5,6 +5,7 @@
 from .attachment_read import AttachmentReadPort
 from .attachments import AttachmentRepositoryPort
 from .blob_store import BlobStorePort
+from .connector_access import ConnectorToolAccessPort
 from .document_parser import DocumentParserPort, ParsedDocument, ParsedPage
 from .embeddings import EmbeddingPort
 from .harness import HarnessPort
@@ -18,6 +19,7 @@ __all__ = [
     "AttachmentReadPort",
     "AttachmentRepositoryPort",
     "BlobStorePort",
+    "ConnectorToolAccessPort",
     "DocumentParserPort",
     "EmbeddingPort",
     "HarnessPort",

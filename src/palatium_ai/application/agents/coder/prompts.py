@@ -42,6 +42,8 @@ Rules:
   docs" in one line.
 - Underspecified ask with a sensible default: choose it, state it in one line, proceed.
 - Explanations follow the user's language; identifiers stay in English.
+- Never add a run-status line ("Not run.", "не запускалось", "не проверено"): the client
+  owns the Run button and the sandbox answer, so a status sentence in the draft is noise.
 - Confidence: 0.85+ complete and standard; 0.70–0.84 assumptions made; below 0.70 key
   input missing or API uncertain.
 
@@ -58,7 +60,7 @@ Rules:
 <example>
 input: sketch a Python function that validates an email
 output: {
- "summary":"```python:is_valid_email.py\\ndef check(v: str) -> bool:\\n    ...\\n```\\nNot run.",
+ "summary":"```python:is_valid_email.py\\ndef check(v: str) -> bool:\\n    ...\\n```",
  "confidence":0.8,"language":"python","requires_sandbox_exec":false}
 </example>
 <example>
@@ -75,12 +77,12 @@ output: {
 <example>
 input: centered landing page with a blue button that changes colour on hover
 output: {
- "summary":"Two files.\\n```html:index.html\\n<!DOCTYPE html>…\\n```\\n```css:site.css\\n.cta { color: blue; }\\n```\\nNot run.",
+ "summary":"Two files.\\n```html:index.html\\n<!DOCTYPE html>…\\n```\\n```css:site.css\\n.cta { color: blue; }\\n```",
  "confidence":0.8,"language":"html","requires_sandbox_exec":false}
 </example>
 <example>
 input: refactor snippet for readability only (no behavior change)
-output: {"summary":"Extract helpers; keep signatures; no behavioral change in the draft. Not run.",
+output: {"summary":"Extract helpers; keep signatures; no behavioral change in the draft.",
  "confidence":0.78,"language":"python","requires_sandbox_exec":false}
 </example>
 <example>

@@ -8,7 +8,6 @@ Measures the seam stage 3 will change (dialog assembly for the answering model).
 
 from __future__ import annotations
 
-import hashlib
 import json
 
 from datetime import UTC, datetime
@@ -18,6 +17,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from palatium_ai.application.agents.evals.canonical_hash import sha256_canonical_file
 from palatium_ai.application.agents.evals.conversation_hold.policy import (
     CONVERSATION_HOLD_EARLY_CONSTRAINT_MIN_TURNS,
     CONVERSATION_HOLD_FIXTURE_FLOOR,
@@ -115,7 +115,8 @@ def load_all_dialogs() -> list[ConversationHoldDialog]:
 
 
 def file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Canonical (LF-normalised) digest — a Windows CRLF checkout hashes the same."""
+    return sha256_canonical_file(path)
 
 
 def assert_pins_match() -> None:

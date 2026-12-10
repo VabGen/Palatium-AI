@@ -41,6 +41,11 @@ _UNKNOWN_FALLBACK_REASON: Final[str] = "unknown_fallback"
 #: the coercion predicate and the renderer's catalog map cannot drift (ADR 0023).
 ASSUMPTION_BASIS_CODES: Final[frozenset[str]] = frozenset(get_args(AssumptionBasis))
 
+#: The closed set of *resolved* dispositions a downstream contract field may carry,
+#: derived from the type for the same reason as ``ASSUMPTION_BASIS_CODES``: the wire
+#: decoder validates against the owner's vocabulary instead of a second copy of it.
+RESOLVED_DISPOSITIONS: Final[frozenset[str]] = frozenset(get_args(ResolvedUncertaintyDisposition))
+
 #: Reasons that make ``honest_refusal`` a Critic passthrough (policy success).
 #: Bare disposition without one of these is unjustified → Critic must invoke.
 _JUSTIFIED_REFUSAL_REASONS: Final[frozenset[str]] = frozenset(

@@ -92,6 +92,32 @@ SELF_PROFILE_STEMS: tuple[str, ...] = (
     "position",
 )
 
+#: Объекты документов/вложений (закрытый продуктовый словарь основ). Гейт переписывания
+#: (владелец, шаг 4 / шов 3a) запрещает rewrite, который вводит такой объект, когда его
+#: нет ни в самом сообщении, ни в последних репликах: «мой отдел» → «условия оплаты
+#: в документе» — это уже другой запрос, а не расширение хода.
+DOCUMENT_OBJECT_TERMS: tuple[str, ...] = (
+    "документ",
+    "договор",
+    "файл",
+    "вложен",
+    "приложен",
+    "карточк",
+    "справочник",
+    "заявлен",
+    "приказ",
+    "письм",
+    "протокол",
+    "контракт",
+    "справк",
+    "отчет",
+    "отчёт",
+    "счет",
+    "счёт",
+    "соглашен",
+    "дополнени",
+)
+
 #: First person that makes the ask about the asker: subject/possessive, plus «у меня»
 #: and «про меня». Dative «мне» is deliberately absent — «покажи мне документы отдела»
 #: is a document ask, and a self-marker there would steal it.
@@ -796,6 +822,17 @@ def text_asks_edms_self_profile(task_text: str) -> bool:
     if text_asks_org_roster(raw):
         return False
     return any(_matches_self_profile_stem(token) for token in _local_terms(raw))
+
+
+def document_object_terms(text: str) -> frozenset[str]:
+    """Основы объектов-документов, встреченные в тексте (для гейта переписывания).
+
+    Сравнение — по общему префиксному свёртыванию ``_local_terms`` (≥3 символов), поэтому
+    «документами», «договора» и «файлом» дают ``документ``/``договор``/``файл``. Пустая
+    основа не возвращается: гейт переписывания должен быть детерминированным и
+    воспроизводимым, а не зависеть от порядка слов.
+    """
+    return frozenset(stem for stem in DOCUMENT_OBJECT_TERMS if any(word.startswith(stem) for word in _local_terms(text)))
 
 
 def _local_terms(text: str) -> set[str]:

@@ -64,3 +64,48 @@ deploy
 
 # Не тащим чужие Dockerfile в контекст лишний раз
 #mcp_servers/**/Dockerfile
+
+# --- Локальный мусор и артефакты прогонов: в контекст сборки не идут ---------------
+# На 2026-12-10 в `.tmp/` лежит 15 207 untracked файлов; без этой строки каждый
+# `docker build` (у MCP-образов context тоже `.`) отправляет их в daemon и в слои,
+# если кто-то добавит `COPY . .`.
+.tmp
+.tmp-*
+.tmp_*
+
+# Логи/дампы прогонов, включая вложенные (в отличие от `.gitignore` здесь маски
+# без `/` не ограничены корнем, поэтому `**/` указан явно).
+**/*.err
+**/*.out
+**/*.log
+
+# Источники вне runtime: справочники и состояние сторонних инструментов.
+# `docs` и `deploy` уже исключены выше.
+# НЕ исключаем `evals/`: `application/agents/evals/criteria.py` читает
+# `evals/criteria.yaml` от корня, и `tests/unit/test_eval_criteria.py` валидирует этот файл
+# внутри стадии `test` — без него `docker build --target test` краснеет.
+# `scenarios/`, `security/`, `datasets/` тоже остаются: они крошечные, а `security/*.txt`
+# — часть комплаенс-следа (trivy/pip-audit ignore-листы).
+craft-evidence
+.aider-desk
+.local
+
+# tests ЦЕЛИКОМ не исключаем: стадия `test` делает `COPY tests ./tests`.
+# Исключаем только побочные продукты прогонов и сырьё захвата (PII).
+**/_raw
+**/test-results*
+**/playwright-report
+**/htmlcov
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/*.tsbuildinfo
+web/.shots
+web/coverage
+
+# Записи живых прогонов eval-агентов (gitignored): тестовому образу не нужны,
+# входные докс-фикстуры H-heldout генерируются кодом на месте.
+tests/fixtures/agent_d
+tests/fixtures/agent_g/trajectories
+tests/fixtures/agent_h_heldout/trajectories
+tests/fixtures/agent_p9/diagnosis

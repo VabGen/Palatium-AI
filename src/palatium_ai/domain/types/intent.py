@@ -22,6 +22,7 @@ from .axes import (
     IDENTITY_ASK_AXIS_DEFAULT,
     MEMORY_MUTATION_DEFAULT,
     RESPONSE_SHAPE_DEFAULT,
+    TASK_CLASS_DEFAULT,
     TRANSFORMATION_DEFAULT,
     AttachmentFocus,
     AttachmentKind,
@@ -32,6 +33,7 @@ from .axes import (
     MemoryMutationKind,
     ResolvedUncertaintyDisposition,
     ResponseShape,
+    TaskClass,
     TaskKind,
     TransformationKind,
     UnderspecificationKind,
@@ -46,6 +48,23 @@ class IntentClassifierOutput(BaseModel):
     model_config = {"frozen": True}
 
     task_kind: TaskKind
+    task_class: TaskClass = Field(
+        default=TASK_CLASS_DEFAULT,
+        description=(
+            "What the person asks for as a work product (P9 C2), orthogonal to task_kind: "
+            "extraction | retelling | analysis | legal_check | comparison | draft | "
+            "transformation | edms_search | conversation | complaint | meta_question | "
+            "general_task. Policy reads this axis, so a low-confidence label must stay "
+            "general_task — the safe path verifies sources, it never refuses."
+        ),
+    )
+    task_class_confidence: float = Field(
+        default=0.0,
+        description=(
+            "Confidence in task_class alone. Below TASK_CLASS_MIN_CONFIDENCE the class is "
+            "not used for a policy branch (safe general path)."
+        ),
+    )
     requires_mcp: bool
     requires_user_choice: bool = Field(
         default=False,

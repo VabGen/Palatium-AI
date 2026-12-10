@@ -203,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     payload = {
-        "labels_sha256": hashlib.sha256(LABELS.read_bytes()).hexdigest(),
+        "labels_sha256": hashlib.sha256(LABELS.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
         "label_count": len(rows),
         "domains": {name: len(items) for name, items in sorted(by_domain.items())},
         "tools": {
