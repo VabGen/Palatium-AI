@@ -10,6 +10,12 @@
   данные вводит сам пользователь (ящик IMAP/SMTP). ``False`` и ``None`` нельзя путать:
   ``False`` даёт «обратитесь к администратору», ``None`` — форму подключения.
 * ``connection`` — состояние связи с аккаунтом пользователя (``connection.py``).
+* ``tools_ready`` — опубликован ли MCP-сервер, который эту связь использует. Факт
+  отдельный от клиента: администратор мог поднять OAuth-клиент раньше инструмента, и
+  вход в такой коннектор уже возможен, а «Использовать» — ещё нет. Смешивать их в одном
+  флаге значило бы либо запрещать вход до появления сервера (ровно тот сценарий, когда
+  пользователь видит «Недоступно» и не может ничего сделать), либо разрешать вызов
+  несуществующего инструмента.
 
 ``action`` выводится из них, а не задаётся вызывающим: одно место решает, какую кнопку
 видит человек, поэтому таблица состояний проверяется одним тестом на строку.
@@ -22,11 +28,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel, Field
 
-from palatium_ai.domain.integrations.connection import PluginConnectionState
+from palatium_ai.domain.integrations.connection import PluginConnection, PluginConnectionState
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -104,11 +111,22 @@ class PluginEntry(BaseModel):
     area: PluginArea
     credential_mode: PluginCredentialMode
     provider: PluginProvider | None = None
+    #: ``installed`` только у встроенного инструмента: у коннектора «установлен» —
+    #: не состояние, а заблуждение (его подключают к аккаунту, а не ставят).
+    status: Literal["installed"] | None = None
     #: ``True`` — администратор настроил клиент; ``False`` — не настроил;
     #: ``None`` — администратор не нужен (данные вводит пользователь).
     admin_configured: bool | None = None
-    #: ``None`` у документных инструментов: связи с аккаунтом у них нет.
+    #: Опубликован ли MCP-сервер инструмента. ``False`` + ``connected`` — аккаунт
+    #: подключён, но вызывать пока нечего: это не «Использовать» и не «Войти».
+    tools_ready: bool = True
+    #: ``None`` у документных инструментов: связи с аккаунтом у них нет. У коннектора
+    #: всегда три значения — «нет связи» это ``not_connected``, а не отсутствие ответа.
     connection: PluginConnectionState | None = None
+    #: Какой аккаунт подключён (адрес почты из OIDC userinfo). ``None`` — неизвестен.
+    account_label: str | None = Field(default=None, max_length=320)
+    connected_at: datetime | None = None
+    expires_at: datetime | None = None
     action: PluginAction
     #: Пусто, когда ничего приносить не нужно (``use``, ``sign_in``, oauth-``reconnect``).
     missing_credentials: tuple[PluginCredential, ...] = ()
@@ -116,7 +134,7 @@ class PluginEntry(BaseModel):
     #: «минимальный scope» — правило ADR, а не деталь реализации.
     scopes: tuple[str, ...] = ()
     #: Машинная причина (``not_configured`` / ``account_not_connected`` /
-    #: ``session_expired``); текст для человека собирает UI, а не сервер.
+    #: ``session_expired`` / ``tool_not_published``); текст для человека собирает UI.
     reason: str | None = Field(default=None, max_length=64)
 
 
@@ -141,6 +159,23 @@ class _Spec:
         if self.provider is None:
             return "account_form"
         return "oauth"
+
+
+@dataclass(frozen=True, slots=True)
+class PluginSpec:
+    """Статическая часть карточки — то, что не зависит от развёртывания.
+
+    Нужна OAuth-обмену (S4.1): какой провайдер, какие scope просить и допустим ли для
+    этого id вход вообще. Выводить это из готовой карточки нельзя — там уже подставлены
+    факты развёртывания, и сервис зависел бы от каталога, который сам зависит от сервиса.
+    """
+
+    id: str
+    kind: PluginKind
+    credential_mode: PluginCredentialMode
+    provider: PluginProvider | None
+    scopes: tuple[str, ...]
+    server: str | None
 
 
 #: Общий OAuth-клиент Google Cloud: Gmail, Calendar и Drive — один клиент, три scope.
@@ -174,6 +209,11 @@ _GRAPH_CLIENT: Final = (
     PluginCredential(
         key="MS_GRAPH_CLIENT_SECRET",
         purpose="Секрет приложения Entra ID (client credentials)",
+    ),
+    PluginCredential(
+        key="MS_GRAPH_REDIRECT_URI",
+        purpose="Redirect URI, зарегистрированный у приложения Entra ID (совпасть байт в байт)",
+        secret=False,
     ),
 )
 
@@ -214,7 +254,13 @@ _CONNECTORS: Final[tuple[_Spec, ...]] = (
         server="gmail",
         provider="google",
         credentials=_GOOGLE_CLIENT,
-        scopes=("https://www.googleapis.com/auth/gmail.modify",),
+        #: ``openid email`` — чтобы показать «Аккаунт: user@gmail.com». Чтение, не запись:
+        #: отправка письма просит ``gmail.modify`` отдельным явным расширением scope.
+        scopes=(
+            "openid",
+            "email",
+            "https://www.googleapis.com/auth/gmail.readonly",
+        ),
     ),
     _Spec(
         id="calendar",
@@ -225,7 +271,11 @@ _CONNECTORS: Final[tuple[_Spec, ...]] = (
         server="calendar",
         provider="google",
         credentials=_GOOGLE_CLIENT,
-        scopes=("https://www.googleapis.com/auth/calendar.events",),
+        scopes=(
+            "openid",
+            "email",
+            "https://www.googleapis.com/auth/calendar.events.readonly",
+        ),
     ),
     _Spec(
         id="drive",
@@ -236,7 +286,11 @@ _CONNECTORS: Final[tuple[_Spec, ...]] = (
         server="drive",
         provider="google",
         credentials=_GOOGLE_CLIENT,
-        scopes=("https://www.googleapis.com/auth/drive.readonly",),
+        scopes=(
+            "openid",
+            "email",
+            "https://www.googleapis.com/auth/drive.readonly",
+        ),
     ),
     _Spec(
         id="outlook",
@@ -247,7 +301,7 @@ _CONNECTORS: Final[tuple[_Spec, ...]] = (
         server="outlook",
         provider="microsoft",
         credentials=_GRAPH_CLIENT,
-        scopes=("Mail.Read", "Mail.Send", "Calendars.ReadWrite"),
+        scopes=("openid", "profile", "email", "Mail.Read", "Calendars.Read"),
     ),
     _Spec(
         id="email",
@@ -287,33 +341,60 @@ _CONNECTORS: Final[tuple[_Spec, ...]] = (
 _SPECS: Final[tuple[_Spec, ...]] = (*_DOCUMENT_TOOLS, *_CONNECTORS)
 
 
+def plugin_spec(plugin_id: str) -> PluginSpec | None:
+    """Статическая строка каталога по id; ``None`` — такого плагина нет."""
+    pid = plugin_id.strip()
+    if not pid:
+        return None
+    for spec in _SPECS:
+        if spec.id == pid:
+            return PluginSpec(
+                id=spec.id,
+                kind=spec.kind,
+                credential_mode=spec.credential_mode,
+                provider=spec.provider,
+                scopes=spec.scopes,
+                server=spec.server,
+            )
+    return None
+
+
 def plugin_action(
     *,
     kind: PluginKind,
     credential_mode: PluginCredentialMode,
     admin_configured: bool | None,
     connection: PluginConnectionState | None,
+    tools_ready: bool = True,
 ) -> PluginAction:
     """Таблица состояний кнопки — единственное место, где она решается.
 
     Порядок проверок значим: неподключённый администратором коннектор не может
     предложить вход, даже если в хранилище осталась старая связь (клиент убрали —
     вход больше не пройдёт, и «Использовать» соврал бы).
+
+    ``connected`` без опубликованного MCP-сервера — ``unavailable``, а не ``use``:
+    вход сохраняется (когда сервер появится, та же связь станет ``use`` без повторного
+    согласия), но кнопка не обещает вызов, которого не будет.
     """
     if kind == "document_tool":
         return "use"
     if admin_configured is False:
         return "unavailable"
     if connection == "connected":
-        return "use"
+        return "use" if tools_ready else "unavailable"
     if connection == "expired":
         return "reconnect"
     return "connect_account" if credential_mode == "account_form" else "sign_in"
 
 
-def _reason(action: PluginAction) -> str | None:
+def _reason(
+    action: PluginAction,
+    *,
+    admin_configured: bool | None,
+) -> str | None:
     if action == "unavailable":
-        return "not_configured"
+        return "not_configured" if admin_configured is False else "tool_not_published"
     if action in {"sign_in", "connect_account"}:
         return "account_not_connected"
     if action == "reconnect":
@@ -321,19 +402,20 @@ def _reason(action: PluginAction) -> str | None:
     return None
 
 
-def _credentials_for(spec: _Spec, action: PluginAction) -> tuple[PluginCredential, ...]:
+def _credentials_for(spec: _Spec, action: PluginAction, reason: str | None) -> tuple[PluginCredential, ...]:
     """Что человеку придётся принести при этом действии.
 
     OAuth-``reconnect`` ничего не приносит: клиент уже настроен, истёк только доступ
     пользователя. ``account_form``-``reconnect`` приносит данные ящика заново — там
     «переподключить» и значит «ввести пароль ещё раз».
+
+    ``tool_not_published`` тоже ничего не приносит: клиент настроен, а не хватает
+    MCP-сервера — это не ключ в env, который можно скопировать.
     """
-    if action == "use":
+    if action in {"use", "sign_in"} or reason == "tool_not_published":
         return ()
     if action == "reconnect":
         return spec.credentials if spec.credential_mode == "account_form" else ()
-    if action == "sign_in":
-        return ()
     return spec.credentials
 
 
@@ -341,21 +423,28 @@ def plugin_catalog(
     *,
     connector_servers: frozenset[str] = frozenset(),
     oauth_providers: frozenset[str] = frozenset(),
-    connections: Mapping[str, PluginConnectionState] | None = None,
+    connections: Mapping[str, PluginConnection] | None = None,
+    now: datetime | None = None,
 ) -> tuple[PluginEntry, ...]:
     """Каталог для UI.
 
     ``connector_servers`` — настроенные MCP-серверы (``MCPRegistry.list_servers()``),
     ``oauth_providers`` — провайдеры, для которых администратор задал OAuth-клиент,
-    ``connections`` — уже приведённые к эффективному состоянию связи пользователя.
+    ``connections`` — связи **вызывающего** пользователя (вся строка, не только статус:
+    карточка показывает аккаунт и срок, и второе чтение ради них было бы лишним).
+    ``now`` — часы для срока жизни связи; один вызов каталога считается одним мгновением.
+
     Отсутствие любого факта — не ошибка: карточка честно скажет, чего не хватает.
     """
-    states = connections or {}
+    clock = now or datetime.now(UTC)
+    records = connections or {}
     return tuple(
         _entry(
             spec,
-            admin_configured=_admin_configured(spec, connector_servers, oauth_providers),
-            connection=states.get(spec.id) if spec.kind == "connector" else None,
+            admin_configured=_admin_configured(spec, oauth_providers),
+            tools_ready=_tools_ready(spec, connector_servers),
+            connection=records.get(spec.id) if spec.kind == "connector" else None,
+            now=clock,
         )
         for spec in _SPECS
     )
@@ -363,37 +452,51 @@ def plugin_catalog(
 
 def _admin_configured(
     spec: _Spec,
-    connector_servers: frozenset[str],
     oauth_providers: frozenset[str],
 ) -> bool | None:
     """Настроил ли администратор то, что от него зависит.
 
-    Для OAuth-коннектора нужны обе половины: зарегистрированный MCP-сервер и OAuth-клиент.
-    Клиент без сервера дал бы «Войти», после которого вызывать нечего, — ровно тот обман,
-    который этот слайс убирает. ``None`` у ``account_form``: единственный, кто может
-    настроить ящик, — сам пользователь.
+    Для OAuth-коннектора это **клиент** приложения у провайдера: только он открывает
+    вход. Опубликован ли MCP-сервер — другой факт (``tools_ready``), и смешивать их
+    нельзя: клиент, поднятый раньше сервера, иначе навсегда запирал бы вход, хотя
+    пользователь уже может дать согласие, а сервер догонит. ``None`` у ``account_form``:
+    единственный, кто может настроить ящик, — сам пользователь.
     """
     if spec.kind == "document_tool":
         return True
     if spec.credential_mode == "account_form":
         return None
-    server_ready = spec.server is not None and spec.server in connector_servers
-    provider_ready = spec.provider is not None and spec.provider in oauth_providers
-    return server_ready and provider_ready
+    return spec.provider is not None and spec.provider in oauth_providers
+
+
+def _tools_ready(spec: _Spec, connector_servers: frozenset[str]) -> bool:
+    """Опубликован ли MCP-сервер, который реально выполняет вызовы коннектора."""
+    if spec.kind == "document_tool":
+        return True
+    return spec.server is not None and spec.server in connector_servers
 
 
 def _entry(
     spec: _Spec,
     *,
     admin_configured: bool | None,
-    connection: PluginConnectionState | None,
+    tools_ready: bool,
+    connection: PluginConnection | None,
+    now: datetime,
 ) -> PluginEntry:
+    """Собрать карточку: связь → эффективное состояние → действие → что принести."""
+    state: PluginConnectionState | None = connection.effective_state(now=now) if connection is not None else None
+    if spec.kind == "connector" and state is None:
+        # «Связи нет» — это `not_connected`, а не отсутствие ответа: UI не гадает по null.
+        state = "not_connected"
     action = plugin_action(
         kind=spec.kind,
         credential_mode=spec.credential_mode,
         admin_configured=admin_configured,
-        connection=connection,
+        connection=state,
+        tools_ready=tools_ready,
     )
+    reason = _reason(action, admin_configured=admin_configured)
     return PluginEntry(
         id=spec.id,
         name=spec.name,
@@ -402,12 +505,19 @@ def _entry(
         area=spec.area,
         credential_mode=spec.credential_mode,
         provider=spec.provider,
+        status="installed" if spec.kind == "document_tool" else None,
         admin_configured=admin_configured,
-        connection=connection,
+        tools_ready=tools_ready,
+        connection=state,
+        # Срок и аккаунт — только у живой связи: у истёкшей дата смерти и адрес уже
+        # ничего не объясняют, а карточка всё равно просит вход заново.
+        account_label=connection.account_label if state == "connected" and connection is not None else None,
+        connected_at=connection.connected_at if connection is not None else None,
+        expires_at=connection.expires_at if connection is not None else None,
         action=action,
-        missing_credentials=_credentials_for(spec, action),
+        missing_credentials=_credentials_for(spec, action, reason),
         scopes=spec.scopes,
-        reason=_reason(action),
+        reason=reason,
     )
 
 
@@ -420,6 +530,8 @@ __all__ = [
     "PluginEntry",
     "PluginKind",
     "PluginProvider",
+    "PluginSpec",
     "plugin_action",
     "plugin_catalog",
+    "plugin_spec",
 ]

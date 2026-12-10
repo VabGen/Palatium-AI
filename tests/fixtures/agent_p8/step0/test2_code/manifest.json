@@ -1,0 +1,24 @@
+{
+  "schema": "agent_p8_diagnosis_dataset/1",
+  "generated_at": "2026-12-08T07:21:04+00:00",
+  "file_count": 15,
+  "expected_file_count": 15,
+  "files": {
+    "c_code__no_file__valid__r1.json": "09120e257ada9e48e702f4d783274888468a614e692823c6f5dad6ba09162d35",
+    "c_code__no_file__valid__r2.json": "a435055d19efbfa470180580bfb984dfab6bf01bdd24ee718f91e2509bdead6d",
+    "c_code__no_file__valid__r3.json": "1fe1b621ffb1700095ebad2fc549d77407a25b0f885ed47deda343ecf37560c7",
+    "c_code__no_file__valid__r4.json": "99aaa3b3a73d61e9a29770f29a3d99c284951d778d2f036426889ce1b96e15e0",
+    "c_code__no_file__valid__r5.json": "aa744a1341a5ca37b52c80dc095cb9b352f2e20d009530a4dc2a87550c866ff2",
+    "c_interactive__no_file__valid__r1.json": "af5167c1e144dc3c50c42613c798c98d52b38bf85deb801164dea3b2e45271ec",
+    "c_interactive__no_file__valid__r2.json": "859275e637185c81950de0c5999c095795c00ca33b0a14496326534ba6ace0af",
+    "c_interactive__no_file__valid__r3.json": "98a750cf3902f033514d402bab4ebbb4b8882616cce999071874e84172094615",
+    "c_interactive__no_file__valid__r4.json": "4c0e940cbc431be48a4df3cde10ba6595982c59b2cdac98d5de83675c9c49543",
+    "c_interactive__no_file__valid__r5.json": "cc945a2719aba3313620c315108d5df2eb800202bd80c1a276af21abd4708337",
+    "d_letter__no_file__valid__r1.json": "c387b4ed9887804a15ff22cfe8923b4160038e3bb9468726a071cc0b86f4837f",
+    "d_letter__no_file__valid__r2.json": "d159a6f5d439ca208d946b12de3bc66e9b7a890aac315def6ca445f9ec9a49ae",
+    "d_letter__no_file__valid__r3.json": "a458a857c1d79d77c9c2b0cde31aa258feefa73b44aa89a736a31e39f31e94f8",
+    "d_letter__no_file__valid__r4.json": "4448ced2bbb6f74f1bfc8cbf029f50cddd1795cf7fb51a811008241fe99f5373",
+    "d_letter__no_file__valid__r5.json": "f78d41f3dbfd3e7f9ec6d3fa848ca9503dc766d4beb86d5ae2790308d7d74404"
+  },
+  "set_sha256": "003f8f3d380ddc5477a8b9756dc468cde29edeb13e469dd669bb4f590a8df4d6"
+}

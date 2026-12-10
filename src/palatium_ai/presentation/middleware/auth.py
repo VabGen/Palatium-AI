@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import re
+
 from typing import TYPE_CHECKING
 
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -35,6 +37,14 @@ _PUBLIC_EXACT = frozenset(
 _PUBLIC_PREFIXES = ("/ui", "/docs/", "/redoc/")
 _PUBLIC_API_POST = frozenset({"/api/auth/dev-token", "/api/auth/edms-exchange"})
 _PUBLIC_API_GET = frozenset({"/api/auth/dev-hitl-step-up"})
+
+#: OAuth callback is a *browser navigation*, not an API call: the provider redirects the
+#: user with ``?code&state`` and no Authorization header. The router scopes the write by
+#: the one-time ``state`` plus the HttpOnly cookie bound at ``/connect``, so an anonymous
+#: GET cannot reach another user's tokens. The pattern names the two providers and the
+#: five connector ids explicitly — no wildcard, so a stray ``/api/connectors/…`` route
+#: stays authenticated by default (fail-closed).
+_PUBLIC_OAUTH_CALLBACK = re.compile(r"^/api/connectors/(?:google|microsoft|gmail|calendar|drive|outlook|email)/callback$")
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -118,6 +128,8 @@ def _is_public(path: str, method: str, *, metrics_public: bool) -> bool:
         return True
     method_u = method.upper()
     if path in _PUBLIC_API_POST and method_u == "POST":
+        return True
+    if method_u == "GET" and _PUBLIC_OAUTH_CALLBACK.match(path) is not None:
         return True
     return path in _PUBLIC_API_GET and method_u == "GET"
 

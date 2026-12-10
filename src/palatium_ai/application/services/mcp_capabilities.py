@@ -74,6 +74,21 @@ class MCPCapabilityIndex:
             requested_capabilities=requested_capabilities,
             local_retrieval_empty=local_retrieval_empty,
         )
+        # Owner step 1.11: «вопрос о себе + сущность профиля» — это домен, а не совпадение
+        # словоформ. Опечатка в «контакты» не должна отнимать единственный инструмент,
+        # который отвечает на этот вопрос, поэтому структурный сигнал добавляет
+        # get_current_user в пул до выбора (правило живёт в domain/mcp/edms_lexicon).
+        from palatium_ai.domain.mcp.edms_lexicon import text_asks_edms_self_profile
+
+        if text_asks_edms_self_profile(task_text) and not any(
+            binding.tool_name == "get_current_user" for _score, binding in scored
+        ):
+            current = next(
+                (binding for binding in pool if binding.tool_name == "get_current_user"),
+                None,
+            )
+            if current is not None:
+                scored.append((1, current))
         if not scored:
             return None
         preferred = _prefer_edms_among_scored(task_text, scored)

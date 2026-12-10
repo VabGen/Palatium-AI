@@ -639,6 +639,7 @@ def researcher_output_to_task_result(
         grounding_degraded=grounding_degraded,
         cannot_answer_without_source=cannot_answer,
         worker_result=_measured_worker_result(parsed),
+        tool_evidence=parsed.tool_evidence if parsed is not None else (),
     )
 
 

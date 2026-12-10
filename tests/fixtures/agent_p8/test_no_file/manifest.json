@@ -1,0 +1,14 @@
+{
+  "schema": "agent_p8_diagnosis_dataset/1",
+  "generated_at": "2026-12-07T21:42:38+00:00",
+  "file_count": 5,
+  "expected_file_count": 5,
+  "files": {
+    "conv__no_file__valid__r1.json": "7cd162e34d78360884953750bc33e9be51117e65ddb78b4f46fcbbced375daf3",
+    "conv__no_file__valid__r2.json": "d1a5e9622317bb8978b044654f98be80f6624095ce34eda7355dd8b44c639302",
+    "conv__no_file__valid__r3.json": "64e763e9a92132058230841b637a278519f2e3dfaf1667c09d4cefc118012f34",
+    "conv__no_file__valid__r4.json": "5c5566738cb70c29c44b13a17515419c2031d4f851a1537d06342ff59d960c5f",
+    "conv__no_file__valid__r5.json": "19ccf348cf0aa5ca6572ae37128846912598fb5d7bec5376ae90a8969bf11705"
+  },
+  "set_sha256": "f426c5d0040cbd10b5e63d24ad7bc37b86049d9e217acac3599a3d709a8f7a64"
+}

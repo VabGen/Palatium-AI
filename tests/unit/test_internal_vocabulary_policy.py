@@ -285,6 +285,42 @@ def test_stream_holds_a_partial_page_marker_across_a_chunk_boundary() -> None:
     assert InternalVocabularyPolicy.safe_cut("Отчёт [[page 1") < len("Отчёт [[page 1")
 
 
+def test_labelled_employee_id_is_removed_with_its_label() -> None:
+    """Owner step 1.10: the enclosure goes entirely — «(employee_id: файл)» is still a leak."""
+    text = "В СЭД вы — Ковалёв Алексей Сергеевич (employee_id: 550e8400-e29b-41d4-a716-446655440000)."
+
+    cleaned = InternalVocabularyPolicy.sanitize_text(text)
+
+    assert "employee_id" not in cleaned
+    assert "550e8400" not in cleaned
+    assert "файл" not in cleaned
+    assert cleaned == "В СЭД вы — Ковалёв Алексей Сергеевич."
+
+
+def test_labelled_id_without_parentheses_is_removed_too() -> None:
+    text = "Карточка: user_id: 42, затем отдел документооборота."
+
+    cleaned = InternalVocabularyPolicy.sanitize_text(text)
+
+    assert "user_id" not in cleaned
+    assert "42" not in cleaned
+    assert "отдел документооборота" in cleaned
+
+
+def test_a_sentence_that_merely_starts_with_the_label_keeps_its_prose() -> None:
+    """Only the label token *and* its value go; «document_id не задан» is prose."""
+    text = "employee_id не задан — уточните карточку."
+
+    assert InternalVocabularyPolicy.sanitize_text(text) == text
+
+
+def test_stream_holds_an_unterminated_labelled_id() -> None:
+    """Painting the label before the closing paren would make the leak permanent."""
+    partial = "Ковалёв Алексей Сергеевич (employee_id: 550e8400"
+
+    assert InternalVocabularyPolicy.safe_cut(partial) < len(partial)
+
+
 @pytest.mark.parametrize(
     "leak, expected",
     (

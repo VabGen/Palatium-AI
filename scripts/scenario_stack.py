@@ -65,6 +65,7 @@ from palatium_ai.core.logging.setup import setup_logging
 from palatium_ai.domain.agents.agent_config import AgentConfig
 from palatium_ai.domain.memory.namespaces import user_namespace
 from palatium_ai.domain.memory.profile_facts import ProfileSlot, profile_entry_key
+from palatium_ai.domain.memory.replay import ReplayPlan, plan_turn_replay
 from palatium_ai.domain.memory.turns import DialogRole, DialogTurn, DialogTurnWindow
 from palatium_ai.domain.ports.mcp import MCPRegistryPort
 from palatium_ai.domain.ports.turn_state import TurnStateVersionConflictError
@@ -256,6 +257,24 @@ class InMemoryDialogTurnStore:
         removed = max(0, len(turns) - keep)
         self._turns[thread_id] = turns[:keep]
         return removed
+
+    async def claim_turn_replay(
+        self,
+        *,
+        thread_id: str,
+        task_id: str,
+        content: str,
+        payload: dict[str, object] | None = None,
+    ) -> ReplayPlan:
+        """Same plan, same two writes as the Postgres store (delete by id, one append)."""
+        turns = self._turns.get(thread_id, [])
+        plan = plan_turn_replay(tuple(turns), task_id=task_id)
+        doomed = set(plan.delete_ids)
+        if doomed:
+            self._turns[thread_id] = [turn for turn in turns if turn.id not in doomed]
+        if plan.append_user:
+            await self.append_turn(thread_id=thread_id, role="user", content=content, task_id=task_id, payload=payload)
+        return plan
 
 
 class OfflineMcpRegistry:

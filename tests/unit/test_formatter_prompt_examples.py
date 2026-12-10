@@ -49,6 +49,9 @@ from palatium_ai.domain.mcp.models import ToolExecutionPlan
 #: anatomy and two new examples (code, empty result) landed; measured schema 4409 /
 #: legacy 3729. The ceiling stays at the value the complete-code policy needed — freed
 #: budget is not re-spent.
+#: 2026-12-08 P8 step 0: rule prose tightened (same rules, no rule removed) — measured
+#: schema 4415 / legacy 3636, back under the unchanged ceiling. Growth from 5d6e4f3 was
+#: +387 (chart, ANSWER FIRST, SAFETY, examples); see docs/AGENT_P8_DIAGNOSIS.md §8.
 _SCHEMA_PROMPT_TOKEN_CEILING = 4430
 _LEGACY_PROMPT_TOKEN_CEILING = 4024
 #: Examples are illustrative, not the bulk of the instructions.

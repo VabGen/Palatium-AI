@@ -1,0 +1,100 @@
+{
+  "_synthetic": true,
+  "source": "agent_p8_diagnosis",
+  "generated_at": "2026-12-07T21:13:36+00:00",
+  "state_id": "no_file",
+  "dialog_id": "d07",
+  "sed_mode": "expired",
+  "run": 4,
+  "thread_id": "p8-no_file-d07-expired-r4-12781af1",
+  "error": null,
+  "turns": [
+    {
+      "state_id": "no_file",
+      "dialog_id": "d07",
+      "run": 4,
+      "turn": 1,
+      "phase": "dialog",
+      "user_text": "покажи последние документы в СЭД",
+      "answer_text": "Не удалось получить список последних документов из СЭД.\nСистема сообщает об ошибке `sed_token_missing`, что означает отсутствие или истечение срока действия авторизационного токена.\nТребуемое действие\nДля восстановления доступа необходимо обновить данные авторизации.\nПожалуйста, выполните повторную авторизацию в виджете СЭД, чтобы обновить токен доступа, и попробуйте запросить список документов снова.",
+      "answer_locale": "ru-RU",
+      "response_locale": "ru-RU",
+      "status": "success",
+      "confidence": 0.85,
+      "task_kind": "knowledge_request",
+      "intent_task_kind": "clarification_needed",
+      "answer_source": "edms_corpus",
+      "clarify_answer_source": false,
+      "attachment_focus": "current_uploads",
+      "intent_file_reference": "none",
+      "file_reference": "none",
+      "attachment_scope": "auto",
+      "routing_grounding": "required",
+      "grounding_reason": "needs user's specific SEd context and file list",
+      "response_shape": "auto",
+      "transformation": "none",
+      "continuation_kind": "new_topic",
+      "ctx_continuation_kind": "new_topic",
+      "refers_to_prior": false,
+      "rewritten_query": "покажи последние документы в СЭД",
+      "ctx_reasoning": "ContextualizerPolicy pass-through (no_assistant_prior).",
+      "presentation_owner": "worker",
+      "presentation_owner_reason": "eligible",
+      "critic_verdict": "low",
+      "critic_requires_review": false,
+      "requires_review": false,
+      "refusal_reason": "",
+      "clarification_reason": "",
+      "has_thread_files": false,
+      "thread_file_named": false,
+      "fence_kinds": [],
+      "fence_sources": [],
+      "fence_chars": 0,
+      "tools": [
+        "list_recent_documents"
+      ],
+      "execution_strategy": "direct_tool_call",
+      "answer_path": "formatter_llm",
+      "llm_calls": 3,
+      "token_total": 15600,
+      "leaks": [],
+      "has_code": false,
+      "mentions_contract": false,
+      "answer_is_cyrillic": true,
+      "error": "",
+      "sed_mode": "expired",
+      "provenance": "not_applicable",
+      "formatted_error": "",
+      "tool_calls": [
+        {
+          "tool": "list_recent_documents",
+          "error_code": "sed_token_missing",
+          "is_error": false,
+          "arguments": {
+            "size": "10"
+          }
+        }
+      ],
+      "tool_errors": [
+        "sed_token_missing"
+      ],
+      "node_ms": {
+        "intent_classifier": 70,
+        "context_enricher_continuation": 12,
+        "supervisor": 5,
+        "context_enricher_weaving": 9,
+        "researcher": 93,
+        "critic": 6,
+        "formatter": 192
+      },
+      "ttft_answer_ms": 332,
+      "wall_ms": 499,
+      "has_employee_id": false,
+      "shows_stub_phone": false,
+      "shows_stub_extension": false,
+      "rewritten_carries_resume": false,
+      "answer_reports_no_data": false,
+      "answer_reports_auth": true
+    }
+  ]
+}

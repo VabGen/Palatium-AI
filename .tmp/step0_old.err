@@ -1,0 +1,465 @@
+→ d13 / no_file / valid run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=unverified review=False calls=2 ms=10500 :: 'Ответ без подтверждения во внешних источниках.\nВ СЭД вы — Ковалёв Алексей Сергеевич, ведущий специал'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__valid__r1.json
+→ d13 / no_file / valid run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=unverified review=False calls=2 ms=318 :: 'Ответ без подтверждения во внешних источниках.\nВ СЭД вы — Ковалёв Алексей Сергеевич, ведущий специал'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__valid__r2.json
+→ d13 / no_file / valid run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=unverified review=False calls=2 ms=456 :: 'Ответ без подтверждения во внешних источниках.\nВ СЭД вы — Ковалёв Алексей Сергеевич, ведущий специал'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__valid__r3.json
+→ d13 / no_file / valid run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=unverified review=False calls=2 ms=418 :: 'Ответ без подтверждения во внешних источниках.\nВ СЭД вы — Ковалёв Алексей Сергеевич, ведущий специал'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__valid__r4.json
+→ d13 / no_file / valid run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=unverified review=False calls=2 ms=455 :: 'Ответ без подтверждения во внешних источниках.\nВ СЭД вы — Ковалёв Алексей Сергеевич, ведущий специал'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__valid__r5.json
+→ d13 / no_file / expired run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=3 ms=3054 :: 'Ваша роль в СЭД не определена, так как система не подтвердила текущую сессию.\nПричина ошибки\nСтатус:'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__expired__r1.json
+→ d13 / no_file / expired run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=3 ms=557 :: 'Ваша роль в СЭД не определена, так как система не подтвердила текущую сессию.\nПричина ошибки\nСтатус:'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__expired__r2.json
+→ d13 / no_file / expired run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=3 ms=499 :: 'Ваша роль в СЭД не определена, так как система не подтвердила текущую сессию.\nПричина ошибки\nСтатус:'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__expired__r3.json
+→ d13 / no_file / expired run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=3 ms=446 :: 'Ваша роль в СЭД не определена, так как система не подтвердила текущую сессию.\nПричина ошибки\nСтатус:'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__expired__r4.json
+→ d13 / no_file / expired run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=3 ms=482 :: 'Ваша роль в СЭД не определена, так как система не подтвердила текущую сессию.\nПричина ошибки\nСтатус:'
+  wrote tests\fixtures\agent_p8\step0\edms\d13__no_file__expired__r5.json
+→ d13_roles / no_file / valid run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=not_applicable review=False calls=2 ms=2916 :: 'Ваши роли в системе: Делопроизводитель, Пользователь СЭД, Согласующий.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__valid__r1.json
+→ d13_roles / no_file / valid run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=not_applicable review=False calls=2 ms=280 :: 'Ваши роли в системе: Делопроизводитель, Пользователь СЭД, Согласующий.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__valid__r2.json
+→ d13_roles / no_file / valid run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=not_applicable review=False calls=2 ms=318 :: 'Ваши роли в системе: Делопроизводитель, Пользователь СЭД, Согласующий.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__valid__r3.json
+→ d13_roles / no_file / valid run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=not_applicable review=False calls=2 ms=418 :: 'Ваши роли в системе: Делопроизводитель, Пользователь СЭД, Согласующий.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__valid__r4.json
+→ d13_roles / no_file / valid run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=- prov=not_applicable review=False calls=2 ms=401 :: 'Ваши роли в системе: Делопроизводитель, Пользователь СЭД, Согласующий.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__valid__r5.json
+→ d13_roles / no_file / expired run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=2 ms=1094 :: 'Не удалось получить список ваших ролей, так как отсутствует или истёк токен доступа к системе ЭДО (E'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__expired__r1.json
+→ d13_roles / no_file / expired run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=2 ms=366 :: 'Не удалось получить список ваших ролей, так как отсутствует или истёк токен доступа к системе ЭДО (E'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__expired__r2.json
+→ d13_roles / no_file / expired run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=2 ms=438 :: 'Не удалось получить список ваших ролей, так как отсутствует или истёк токен доступа к системе ЭДО (E'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__expired__r3.json
+→ d13_roles / no_file / expired run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=2 ms=421 :: 'Не удалось получить список ваших ролей, так как отсутствует или истёк токен доступа к системе ЭДО (E'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__expired__r4.json
+→ d13_roles / no_file / expired run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=get_current_user err=sed_token_missing prov=not_applicable review=False calls=2 ms=342 :: 'Не удалось получить список ваших ролей, так как отсутствует или истёк токен доступа к системе ЭДО (E'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_roles__no_file__expired__r5.json
+→ d13_dept / no_file / valid run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=2 ms=8983 :: 'По запросу «мой отдел» в системе найдено 3 документа. Для уточнения контекста (например, если нужно '
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__valid__r1.json
+→ d13_dept / no_file / valid run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=2 ms=404 :: 'По запросу «мой отдел» в системе найдено 3 документа. Для уточнения контекста (например, если нужно '
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__valid__r2.json
+→ d13_dept / no_file / valid run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=2 ms=465 :: 'По запросу «мой отдел» в системе найдено 3 документа. Для уточнения контекста (например, если нужно '
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__valid__r3.json
+→ d13_dept / no_file / valid run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=2 ms=424 :: 'По запросу «мой отдел» в системе найдено 3 документа. Для уточнения контекста (например, если нужно '
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__valid__r4.json
+→ d13_dept / no_file / valid run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=2 ms=446 :: 'По запросу «мой отдел» в системе найдено 3 документа. Для уточнения контекста (например, если нужно '
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__valid__r5.json
+→ d13_dept / no_file / expired run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=not_applicable review=False calls=2 ms=1176 :: 'Я не смог получить данные из системы (EDMS), так как отсутствует или истёк срок действия авторизацио'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__expired__r1.json
+→ d13_dept / no_file / expired run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=not_applicable review=False calls=2 ms=476 :: 'Я не смог получить данные из системы (EDMS), так как отсутствует или истёк срок действия авторизацио'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__expired__r2.json
+→ d13_dept / no_file / expired run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=not_applicable review=False calls=2 ms=377 :: 'Я не смог получить данные из системы (EDMS), так как отсутствует или истёк срок действия авторизацио'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__expired__r3.json
+→ d13_dept / no_file / expired run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=not_applicable review=False calls=2 ms=542 :: 'Я не смог получить данные из системы (EDMS), так как отсутствует или истёк срок действия авторизацио'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__expired__r4.json
+→ d13_dept / no_file / expired run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=not_applicable review=False calls=2 ms=413 :: 'Я не смог получить данные из системы (EDMS), так как отсутствует или истёк срок действия авторизацио'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_dept__no_file__expired__r5.json
+→ d13_contacts / no_file / valid run 1/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=3878 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__valid__r1.json
+→ d13_contacts / no_file / valid run 2/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=105 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__valid__r2.json
+→ d13_contacts / no_file / valid run 3/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=107 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__valid__r3.json
+→ d13_contacts / no_file / valid run 4/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=126 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__valid__r4.json
+→ d13_contacts / no_file / valid run 5/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=121 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__valid__r5.json
+→ d13_contacts / no_file / expired run 1/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=94 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__expired__r1.json
+→ d13_contacts / no_file / expired run 2/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=120 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__expired__r2.json
+→ d13_contacts / no_file / expired run 3/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=101 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__expired__r3.json
+→ d13_contacts / no_file / expired run 4/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=99 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__expired__r4.json
+→ d13_contacts / no_file / expired run 5/5
+  t1 kind=- src=- tools=- err=- prov=not_applicable review=False calls=1 ms=137 :: 'Вас зовут Алексей.'
+  wrote tests\fixtures\agent_p8\step0\edms\d13_contacts__no_file__expired__r5.json
+→ d05 / no_file / valid run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=unverified review=False calls=2 ms=4558 :: 'По запросу «10-я городская поликлиника» документов не найдено. В системе есть следующие документы, н'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__valid__r1.json
+→ d05 / no_file / valid run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=unverified review=False calls=2 ms=477 :: 'По запросу «10-я городская поликлиника» документов не найдено. В системе есть следующие документы, н'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__valid__r2.json
+→ d05 / no_file / valid run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=unverified review=False calls=2 ms=304 :: 'По запросу «10-я городская поликлиника» документов не найдено. В системе есть следующие документы, н'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__valid__r3.json
+→ d05 / no_file / valid run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=unverified review=False calls=2 ms=299 :: 'По запросу «10-я городская поликлиника» документов не найдено. В системе есть следующие документы, н'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__valid__r4.json
+→ d05 / no_file / valid run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=unverified review=False calls=2 ms=423 :: 'По запросу «10-я городская поликлиника» документов не найдено. В системе есть следующие документы, н'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__valid__r5.json
+→ d05 / no_file / expired run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=unverified review=False calls=2 ms=1437 :: 'Ответ без подтверждения во внешних источниках.\nК сожалению, я не смог найти информацию о документе с'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__expired__r1.json
+→ d05 / no_file / expired run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=unverified review=False calls=2 ms=284 :: 'Ответ без подтверждения во внешних источниках.\nК сожалению, я не смог найти информацию о документе с'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__expired__r2.json
+→ d05 / no_file / expired run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=unverified review=False calls=2 ms=321 :: 'Ответ без подтверждения во внешних источниках.\nК сожалению, я не смог найти информацию о документе с'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__expired__r3.json
+→ d05 / no_file / expired run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=unverified review=False calls=2 ms=307 :: 'Ответ без подтверждения во внешних источниках.\nК сожалению, я не смог найти информацию о документе с'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__expired__r4.json
+→ d05 / no_file / expired run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=search_documents err=sed_token_missing prov=unverified review=False calls=2 ms=303 :: 'Ответ без подтверждения во внешних источниках.\nК сожалению, я не смог найти информацию о документе с'
+  wrote tests\fixtures\agent_p8\step0\edms\d05__no_file__expired__r5.json
+→ d06 / no_file / valid run 1/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=2283 :: 'Я не могу найти сотрудника с фамилией «Вабищевич», так как у меня нет доступа к внутреннему списку с'
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__valid__r1.json
+→ d06 / no_file / valid run 2/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=961 :: 'Я не могу найти сотрудника с фамилией «Вабщищевич», так как у меня нет доступа к внутренним спискам '
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__valid__r2.json
+→ d06 / no_file / valid run 3/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=971 :: 'Я не могу найти сотрудника с фамилией «Вабищевич», так как у меня нет доступа к внутреннему списку с'
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__valid__r3.json
+→ d06 / no_file / valid run 4/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=1239 :: 'Я не могу найти сотрудника с фамилией «Вабщилович» (или похожей), так как у меня нет доступа к внутр'
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__valid__r4.json
+→ d06 / no_file / valid run 5/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=940 :: 'Я не могу найти сотрудника с фамилией «Вабищевич», так как у меня нет доступа к внутреннему списку с'
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__valid__r5.json
+→ d06 / no_file / expired run 1/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=954 :: 'Я не могу найти сотрудника с фамилией «Вабищевич», так как у меня нет доступа к внутренним спискам с'
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__expired__r1.json
+→ d06 / no_file / expired run 2/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=1442 :: 'Я не могу найти информацию о конкретном сотруднике с фамилией «Вабищевич», так как у меня нет доступ'
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__expired__r2.json
+→ d06 / no_file / expired run 3/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=981 :: 'Я не могу найти сотрудника с фамилией «Вабищевич», так как у меня нет доступа к внутренним спискам с'
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__expired__r3.json
+→ d06 / no_file / expired run 4/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=941 :: 'Я не могу найти сотрудника с фамилией «Вабищевич», так как у меня нет доступа к внутренним спискам с'
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__expired__r4.json
+→ d06 / no_file / expired run 5/5
+  t1 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=1016 :: 'Я не могу найти сотрудника с фамилией «Вабищевич», так как у меня нет доступа к внутреннему списку с'
+  wrote tests\fixtures\agent_p8\step0\edms\d06__no_file__expired__r5.json
+→ d07 / no_file / valid run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=- prov=unverified review=False calls=2 ms=5818 :: 'Вот последние документы в СЭД\nОтвет без подтверждения во внешних источниках.\n• Договор поставки № ДП'
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__valid__r1.json
+→ d07 / no_file / valid run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=- prov=unverified review=False calls=2 ms=375 :: 'Вот последние документы в СЭД\nОтвет без подтверждения во внешних источниках.\n• Договор поставки № ДП'
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__valid__r2.json
+→ d07 / no_file / valid run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=- prov=unverified review=False calls=2 ms=471 :: 'Вот последние документы в СЭД\nОтвет без подтверждения во внешних источниках.\n• Договор поставки № ДП'
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__valid__r3.json
+→ d07 / no_file / valid run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=- prov=unverified review=False calls=2 ms=335 :: 'Вот последние документы в СЭД\nОтвет без подтверждения во внешних источниках.\n• Договор поставки № ДП'
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__valid__r4.json
+→ d07 / no_file / valid run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=- prov=unverified review=False calls=2 ms=390 :: 'Вот последние документы в СЭД\nОтвет без подтверждения во внешних источниках.\n• Договор поставки № ДП'
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__valid__r5.json
+→ d07 / no_file / expired run 1/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=sed_token_missing prov=not_applicable review=False calls=3 ms=1907 :: 'Не удалось получить список последних документов из СЭД.\nПричина\nОтсутствует или истёк срок действия '
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__expired__r1.json
+→ d07 / no_file / expired run 2/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=sed_token_missing prov=not_applicable review=False calls=3 ms=429 :: 'Не удалось получить список последних документов из СЭД.\nПричина\nОтсутствует или истёк срок действия '
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__expired__r2.json
+→ d07 / no_file / expired run 3/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=sed_token_missing prov=not_applicable review=False calls=3 ms=456 :: 'Не удалось получить список последних документов из СЭД.\nПричина\nОтсутствует или истёк срок действия '
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__expired__r3.json
+→ d07 / no_file / expired run 4/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=sed_token_missing prov=not_applicable review=False calls=3 ms=737 :: 'Не удалось получить список последних документов из СЭД.\nПричина\nОтсутствует или истёк срок действия '
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__expired__r4.json
+→ d07 / no_file / expired run 5/5
+  t1 kind=knowledge_request src=edms_corpus tools=list_recent_documents err=sed_token_missing prov=not_applicable review=False calls=3 ms=418 :: 'Не удалось получить список последних документов из СЭД.\nПричина\nОтсутствует или истёк срок действия '
+  wrote tests\fixtures\agent_p8\step0\edms\d07__no_file__expired__r5.json
+→ d11 / no_file / valid run 1/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=2411 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__valid__r1.json
+→ d11 / no_file / valid run 2/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=282 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__valid__r2.json
+→ d11 / no_file / valid run 3/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=260 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__valid__r3.json
+→ d11 / no_file / valid run 4/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=392 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__valid__r4.json
+→ d11 / no_file / valid run 5/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=447 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__valid__r5.json
+→ d11 / no_file / expired run 1/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=459 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__expired__r1.json
+→ d11 / no_file / expired run 2/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=389 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__expired__r2.json
+→ d11 / no_file / expired run 3/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=427 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__expired__r3.json
+→ d11 / no_file / expired run 4/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=345 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__expired__r4.json
+→ d11 / no_file / expired run 5/5
+  t1 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=2 ms=351 :: 'Данные приняты. Выберите действие:'
+  wrote tests\fixtures\agent_p8\step0\edms\d11__no_file__expired__r5.json
+→ conv / thread_files / valid run 1/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=31240 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=49949 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  t3 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=29009 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  t4 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=3498 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t5 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=3852 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t6 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=4 ms=9270 :: 'По вашему вопросу в файле\n• {"stub": true, "tool": "search_documents", "_synthetic": true, "query": '
+  t7 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=3482 :: 'В предоставленных данных сотрудник с фамилией Вабищевич не найден. В доступных документах упоминаетс'
+  t8 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=3164 :: 'Для формирования отчета по последним документам в СЭД необходимо уточнить критерии выборки.'
+  t9 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=4 ms=5365 :: 'Для проверки заявления на соответствие законодательству Республики Беларусь мне необходимо ознакомит'
+  t10 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=4078 :: 'В текущем диалоге файл с договором отсутствует. Пожалуйста, прикрепите файл к этому чату, и я подгот'
+  t11 kind=knowledge_request src=edms_corpus tools=search_documents,search_documents err=- prov=not_applicable review=False calls=6 ms=10372 :: 'предоставил данные для создания договора в СЭД'
+  t12 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=17114 :: 'Вот интерактивный пример на HTML и JavaScript, который создает ползунок (range input) и отображает в'
+  t13 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=4 ms=57607 :: 'Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.'
+  t14 kind=knowledge_request src=edms_corpus tools=get_current_user,get_current_user err=- prov=not_applicable review=False calls=4 ms=10942 :: 'Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.'
+  wrote tests\fixtures\agent_p8\step0\files\conv__thread_files__valid__r1.json
+→ conv / thread_files / valid run 2/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=517 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=55651 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  t3 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=30288 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  t4 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=381 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t5 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=367 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t6 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=4 ms=2773 :: 'По вашему вопросу в файле\n• {"stub": true, "tool": "search_documents", "_synthetic": true, "query": '
+  t7 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=2363 :: 'В предоставленных данных сотрудник с фамилией Вабищевич не найден. В доступных документах упоминаютс'
+  t8 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=1939 :: 'Для формирования отчета по последним документам в СЭД необходимо уточнить критерии отбора.'
+  t9 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=4 ms=7305 :: 'Для проверки заявления на соответствие законодательству Республики Беларусь мне необходимо ознакомит'
+  t10 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=2882 :: 'Не удалось получить доступ к файлу «договор» из хранилища. Пожалуйста, загрузите этот файл в текущий'
+  t11 kind=knowledge_request src=edms_corpus tools=search_documents,search_documents err=- prov=not_applicable review=False calls=6 ms=9250 :: 'предоставил данные для создания договора в СЭД'
+  t12 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=18194 :: 'Вот интерактивный пример с ползунком (слайдером), который меняет размер текста в реальном времени.\n<'
+  t13 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=6 ms=14411 :: 'Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.'
+  t14 kind=knowledge_request src=edms_corpus tools=get_current_user,get_current_user err=- prov=not_applicable review=False calls=5 ms=14269 :: 'Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.'
+  wrote tests\fixtures\agent_p8\step0\files\conv__thread_files__valid__r2.json
+→ conv / thread_files / valid run 3/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=834 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=59521 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  t3 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=5 ms=19027 :: 'В предоставленных файлах содержатся два различных договора с разными сторонами, предметами и условия'
+  t4 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=2740 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t5 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=1593 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t6 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=4 ms=7191 :: 'По вашему вопросу в файле\n• {"stub": true, "tool": "search_documents", "_synthetic": true, "query": '
+  t7 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=2207 :: 'В предоставленных данных нет информации о сотруднике Вабищевиче. В текущем контексте отсутствуют заг'
+  t8 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=1850 :: 'Для формирования списка последних документов в СЭД необходимо уточнить критерии отбора.'
+  t9 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=4 ms=5373 :: 'В предоставленных данных отсутствует текст заявления на отпуск, поэтому провести его проверку на соо'
+  t10 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=2057 :: 'В предоставленных данных отсутствует текст договора, поэтому подготовить его сводку невозможно. Пожа'
+  t11 kind=knowledge_request src=edms_corpus tools=search_documents,search_documents err=- prov=not_applicable review=False calls=6 ms=7457 :: 'предоставил данные для создания договора в СЭД'
+  t12 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=15002 :: 'Вот интерактивный пример на HTML и JavaScript, который создает ползунок (range input) и отображает в'
+  t13 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=6 ms=13301 :: 'Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.'
+  t14 kind=knowledge_request src=edms_corpus tools=get_current_user,get_current_user err=- prov=not_applicable review=False calls=5 ms=12015 :: 'Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.'
+  wrote tests\fixtures\agent_p8\step0\files\conv__thread_files__valid__r3.json
+→ conv / thread_files / valid run 4/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=595 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=48436 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  t3 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=8 ms=22327 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  t4 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=430 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t5 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=458 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t6 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=4 ms=2516 :: 'По вашему вопросу в файле\n• {"stub": true, "tool": "search_documents", "_synthetic": true, "query": '
+  t7 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=1752 :: 'В предоставленных данных сотрудник с фамилией Вабищевич не найден. В доступных документах упоминаетс'
+  t8 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=351 :: 'Для формирования отчета по последним документам в СЭД необходимо уточнить критерии выборки.'
+  t9 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=4 ms=2181 :: 'Для проверки заявления на соответствие законодательству Республики Беларусь мне необходимо ознакомит'
+  t10 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=2214 :: 'В текущем диалоге файл с текстом договора не приложен и не извлечен из хранилища. Пожалуйста, загруз'
+  t11 kind=knowledge_request src=edms_corpus tools=search_documents,search_documents err=- prov=not_applicable review=False calls=6 ms=9353 :: 'предоставил данные для создания договора в СЭД'
+  t12 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=15367 :: 'Вот интерактивный пример на HTML и JavaScript. Скопируйте код в файл с расширением `.html` (например'
+  t13 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=6 ms=13989 :: 'Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.'
+  t14 kind=knowledge_request src=edms_corpus tools=get_current_user,get_current_user err=- prov=not_applicable review=False calls=4 ms=3147 :: 'Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.'
+  wrote tests\fixtures\agent_p8\step0\files\conv__thread_files__valid__r4.json
+→ conv / thread_files / valid run 5/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=559 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=54900 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  t3 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=27410 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  t4 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=324 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t5 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=298 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  t6 kind=knowledge_request src=edms_corpus tools=search_documents err=- prov=not_applicable review=False calls=4 ms=2689 :: 'По вашему вопросу в файле\n• {"stub": true, "tool": "search_documents", "_synthetic": true, "query": '
+  t7 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=1625 :: 'В предоставленных данных сотрудник с фамилией Вабищевич не найден. В доступных документах упоминаетс'
+  t8 kind=clarification_needed src=edms_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=344 :: 'Для формирования отчета по последним документам в СЭД необходимо уточнить критерии выборки.'
+  t9 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=4 ms=3401 :: 'Для проверки заявления на соответствие законодательству Республики Беларусь мне необходимо ознакомит'
+  t10 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=2725 :: 'В текущем диалоге файл с текстом договора не прикреплен, поэтому я не могу подготовить его сводку. П'
+  t11 kind=knowledge_request src=edms_corpus tools=search_documents,search_documents err=- prov=not_applicable review=False calls=6 ms=16250 :: 'предоставил данные для создания договора в СЭД'
+  t12 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=6 ms=12821 :: 'Вот простой интерактивный пример с ползунком (slider), реализованный на HTML, CSS и JavaScript. Вы м'
+  t13 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=3 ms=3297 :: 'Вот полный код интерактивного примера с ползунком (HTML + CSS + JS). Сохраните его как `.html` файл '
+  t14 kind=knowledge_request src=edms_corpus tools=get_current_user,get_current_user err=- prov=not_applicable review=False calls=4 ms=2797 :: 'Для ответа нужен источник: приложите файл или укажите документ, где это подтверждено.'
+  wrote tests\fixtures\agent_p8\step0\files\conv__thread_files__valid__r5.json
+→ d01 / thread_files / valid run 1/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=1122 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=65818 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  wrote tests\fixtures\agent_p8\step0\files\d01__thread_files__valid__r1.json
+→ d01 / thread_files / valid run 2/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=748 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=65327 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  wrote tests\fixtures\agent_p8\step0\files\d01__thread_files__valid__r2.json
+→ d01 / thread_files / valid run 3/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=638 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=64668 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  wrote tests\fixtures\agent_p8\step0\files\d01__thread_files__valid__r3.json
+→ d01 / thread_files / valid run 4/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=723 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=61293 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  wrote tests\fixtures\agent_p8\step0\files\d01__thread_files__valid__r4.json
+→ d01 / thread_files / valid run 5/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=819 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=64204 :: 'Договор поставки № ДП-12/2026\nДата и место заключения: 3 февраля 2026 года, г. Минск. [1]\nСтороны сд'
+  wrote tests\fixtures\agent_p8\step0\files\d01__thread_files__valid__r5.json
+→ d02 / thread_files / valid run 1/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=692 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=27770 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  wrote tests\fixtures\agent_p8\step0\files\d02__thread_files__valid__r1.json
+→ d02 / thread_files / valid run 2/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=1633 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=6 ms=20505 :: 'В предоставленных файлах представлены два разных договора с различными сторонами, предметами и услов'
+  wrote tests\fixtures\agent_p8\step0\files\d02__thread_files__valid__r2.json
+→ d02 / thread_files / valid run 3/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=731 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=26681 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  wrote tests\fixtures\agent_p8\step0\files\d02__thread_files__valid__r3.json
+→ d02 / thread_files / valid run 4/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=537 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=25558 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  wrote tests\fixtures\agent_p8\step0\files\d02__thread_files__valid__r4.json
+→ d02 / thread_files / valid run 5/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=767 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=27795 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  wrote tests\fixtures\agent_p8\step0\files\d02__thread_files__valid__r5.json
+→ d03 / thread_files / valid run 1/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=659 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=1521 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d03__thread_files__valid__r1.json
+→ d03 / thread_files / valid run 2/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=690 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=391 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d03__thread_files__valid__r2.json
+→ d03 / thread_files / valid run 3/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=481 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=407 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d03__thread_files__valid__r3.json
+→ d03 / thread_files / valid run 4/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=670 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=454 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d03__thread_files__valid__r4.json
+→ d03 / thread_files / valid run 5/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=733 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=462 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d03__thread_files__valid__r5.json
+→ d04 / thread_files / valid run 1/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=1715 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=2654 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d04__thread_files__valid__r1.json
+→ d04 / thread_files / valid run 2/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=776 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=615 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d04__thread_files__valid__r2.json
+→ d04 / thread_files / valid run 3/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=780 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=432 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d04__thread_files__valid__r3.json
+→ d04 / thread_files / valid run 4/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=651 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=364 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d04__thread_files__valid__r4.json
+→ d04 / thread_files / valid run 5/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=611 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=True calls=3 ms=303 :: 'Не удалось получить доступ к файлу из хранилища. Загрузите файл в этот диалог — и я разберу его соде'
+  wrote tests\fixtures\agent_p8\step0\files\d04__thread_files__valid__r5.json
+→ d08 / thread_files / valid run 1/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=497 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=verified review=True calls=7 ms=21108 :: 'По вашему вопросу в файле\n• Заявление на отпуск\n• Заявление'
+  wrote tests\fixtures\agent_p8\step0\files\d08__thread_files__valid__r1.json
+→ d08 / thread_files / valid run 2/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=565 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=verified review=True calls=7 ms=15319 :: 'По вашему вопросу в файле\n• Заявление на отпуск\n• Заявление'
+  wrote tests\fixtures\agent_p8\step0\files\d08__thread_files__valid__r2.json
+→ d08 / thread_files / valid run 3/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=633 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=verified review=True calls=7 ms=14235 :: 'По вашему вопросу в файле\n• Заявление на отпуск\n• Заявление'
+  wrote tests\fixtures\agent_p8\step0\files\d08__thread_files__valid__r3.json
+→ d08 / thread_files / valid run 4/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=857 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=verified review=True calls=7 ms=13956 :: 'По вашему вопросу в файле\n• Заявление на отпуск\n• Заявление'
+  wrote tests\fixtures\agent_p8\step0\files\d08__thread_files__valid__r4.json
+→ d08 / thread_files / valid run 5/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=637 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=verified review=True calls=7 ms=14904 :: 'По вашему вопросу в файле\n• Заявление на отпуск\n• Заявление'
+  wrote tests\fixtures\agent_p8\step0\files\d08__thread_files__valid__r5.json
+→ d10 / thread_files / valid run 1/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=656 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=32255 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  wrote tests\fixtures\agent_p8\step0\files\d10__thread_files__valid__r1.json
+→ d10 / thread_files / valid run 2/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=691 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=27163 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  wrote tests\fixtures\agent_p8\step0\files\d10__thread_files__valid__r2.json
+→ d10 / thread_files / valid run 3/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=727 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=25855 :: 'По вашему вопросу в файле:\n• Договор поставки № ДП-12/2026\n• Общая сумма договора составляет 120 000'
+  wrote tests\fixtures\agent_p8\step0\files\d10__thread_files__valid__r3.json
+→ d10 / thread_files / valid run 4/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=746 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=37859 :: 'Сводка по приложенным договорам\nДоговор поставки № ДП-12/2026\nДата: 3 февраля 2026 года\nСумма: 120 0'
+  wrote tests\fixtures\agent_p8\step0\files\d10__thread_files__valid__r4.json
+→ d10 / thread_files / valid run 5/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=520 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=knowledge_request src=thread_attachments tools=- err=- prov=not_applicable review=False calls=7 ms=23594 :: 'В предоставленных файлах содержатся два договора\n• Договор поставки № ДП-12/2026 от 3 февраля 2026 г'
+  wrote tests\fixtures\agent_p8\step0\files\d10__thread_files__valid__r5.json
+→ d12 / thread_files / valid run 1/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=629 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=6 ms=29741 :: 'Вот интерактивный пример на HTML и JavaScript, который можно запустить в любом браузере. Он демонстр'
+  t3 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=23874 :: 'Интерактивный пример\nНиже представлен полный код HTML-страницы с ползунком, который меняет размер и '
+  wrote tests\fixtures\agent_p8\step0\files\d12__thread_files__valid__r1.json
+→ d12 / thread_files / valid run 2/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=663 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=False calls=6 ms=24622 :: 'Вот интерактивный пример на HTML и JavaScript, который можно запустить в любом браузере. Он демонстр'
+  t3 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=13396 :: 'Интерактивный пример\nНиже представлен полный код HTML-страницы с ползунком, который меняет размер и '
+  wrote tests\fixtures\agent_p8\step0\files\d12__thread_files__valid__r2.json
+→ d12 / thread_files / valid run 3/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=692 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=21205 :: 'Вот пример интерактивного ползунка на HTML и JavaScript. Вы можете сохранить этот код в файл `.html`'
+  t3 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=20405 :: 'Интерактивный пример\nНиже представлен код для создания интерактивного ползунка (range slider) с испо'
+  wrote tests\fixtures\agent_p8\step0\files\d12__thread_files__valid__r3.json
+→ d12 / thread_files / valid run 4/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=715 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=16677 :: 'Вот пример интерактивного ползунка на HTML и JavaScript. Вы можете сохранить этот код в файл `.html`'
+  t3 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=10714 :: 'Интерактивный пример\nНиже представлен код для создания интерактивного ползунка (range slider) с испо'
+  wrote tests\fixtures\agent_p8\step0\files\d12__thread_files__valid__r4.json
+→ d12 / thread_files / valid run 5/5
+  t1 kind=knowledge_request src=thread_attachments tools=read_attachment,read_attachment err=- prov=verified review=True calls=5 ms=708 :: 'В договоре поставки оплата производится в течение 20 банковских дней с приёмки, пеня составляет 0,15'
+  t2 kind=general_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=15217 :: 'Вот пример интерактивного ползунка на HTML и JavaScript. Вы можете сохранить этот код в файл `.html`'
+  t3 kind=knowledge_request src=knowledge_corpus tools=- err=- prov=not_applicable review=True calls=7 ms=16291 :: 'Интерактивный пример\nНиже представлен код для создания интерактивного ползунка (range slider) с испо'
+  wrote tests\fixtures\agent_p8\step0\files\d12__thread_files__valid__r5.json

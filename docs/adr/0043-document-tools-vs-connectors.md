@@ -106,7 +106,9 @@
   `domain/content/export_request.py`, рендерит `AnswerExportService`, файл
   регистрируется в треде (`tests/golden/test_requested_carrier_is_a_file.py`).
 - **S3** — реестр коннекторов: типизированный каталог + `GET /api/plugins` +
-  статусы `installed|available|unavailable(reason)`; фронт перестаёт читать мок.
+  статусы `installed|available|unavailable(reason)` (в S4.0 заменены на
+  `admin_configured` + `connection` + `action`: одного флага не хватало, чтобы отличить
+  «не настроен админ» от «пользователь не входил»); фронт перестаёт читать мок.
   *Сделано:* `domain/integrations/catalog.py` (каталог восьми инструментов, ключи и
   scope у каждого коннектора), `presentation/api/routers/plugins.py` (статус из
   `MCPRegistry.list_servers()`), `web/src/lib/pluginCatalog.ts` +
@@ -146,7 +148,7 @@
 Следствия, которые нельзя обойти:
 
 - Отзыв и переподключение — операции пользователя (`GET /api/connectors`,
-  `POST /api/connectors/{id}/connect`, `POST /api/connectors/{id}/disconnect`), а не
+  `POST /api/connectors/{id}/connect`, `DELETE /api/connectors/{id}/connection`), а не
   администратора.
 - Токен в логах/трейсах запрещён: пишем только `connector_id` и статус.
 - Write-инструменты коннектора (send mail, create event) требуют approved HITL-claim —
@@ -159,11 +161,124 @@
 
 - **S4.0** — состояния карточки: `admin_configured` из env, `connection` из
   per-user хранилища связей; UI получает три кнопки вместо одной. Без OAuth-обмена.
+  *Сделано (2026-12-07):*
+  - `domain/integrations/connection.py` — `PluginConnection` (`status`, `connected_at`,
+    `expires_at`, `scopes`, `secret_ref`) и `effective_state(now)`: `connected` с
+    прошедшим `expires_at` читается как `expired`.
+  - `domain/integrations/catalog.py` — `admin_configured: bool | None` (**`None` у Email:
+    администратора там нет, форму заполняет пользователь**), `connection`, и
+    `plugin_action(...)` — единственное место таблицы состояний:
+    `false` → `unavailable`, `not_connected` → `sign_in`, `connected` → `use`,
+    `expired` → `reconnect`, плюс `connect_account` для ящика.
+  - `core/config/connectors.py` — `GOOGLE_OAUTH_*`, `MS_GRAPH_*` (`SecretStr`, пусто =
+    не задано). В S4.0 `admin_configured` требовал **обе** половины: клиент в env **и**
+    зарегистрированный MCP-сервер; клиент без сервера давал «Недоступно». S4.1 это
+    развёл (`admin_configured` — клиент, `tools_ready` — сервер): вход возможен раньше
+    сервера, иначе пользователь не может ничего сделать в ожидании публикации.
+  - миграция `v3w4x5y6z7a8`: `palatium_ai.plugin_connections` с FORCE RLS по
+    `palatium.user_id`, CHECK на закрытый словарь статусов, PK `(user_id, plugin_id)`.
+    Токенов в таблице нет — только `secret_ref` из секрет-стора (пишет S4.1), поэтому
+    схема не потребует второй миграции под токены.
+  - **S4.1 переименовала таблицу в `user_connections`** (миграция `x5y6z7a8b9c0`):
+    «plugin_connections» читалось как связи плагинов вообще, хотя это личный аккаунт
+    пользователя. Та же PK `(user_id, plugin_id)`, плюс `account_label` (адрес из OIDC
+    userinfo) и `last_error` (машинный код отказа, например `refresh_rejected`).
+  - репозиторий **только читает**: в S4.0 нет продового пути, который сделал бы связь
+    `connected`; состояние появляется лишь в тестовой фикстуре
+    (`tests/integration/test_plugin_connections_postgres.py`: изоляция A/B, `WITH CHECK`
+    на чужого владельца, CHECK статуса, истёкший `expires_at`).
+  - `GET /api/plugins` отдаёт `admin_configured`, `connection`, `action`; имена
+    env-ключей видит **только администратор** — остальным список вырезается, а карточка
+    говорит «Настраивает администратор развёртывания». Поля ящика (IMAP/SMTP) остаются
+    пользователю: он их и вводит.
+  - фронт: одна кнопка с состоянием (`plugins.use|signIn|connectAccount|reconnect|
+    unavailable`), «Недоступно» выключена, «Войти»/«Переподключить» открывают диалог
+    со scope и причиной. Вход у провайдера в этой сборке не включён, и диалог это
+    говорит прямо, вместо кнопки, которая ничего не делает.
 - **S4.1** — OAuth Google (authorize/callback, state/PKCE, шифрование токенов,
   `disconnect`), затем вызов read-инструмента Drive через MCP.
+  *Сделано (2026-12-08) — вход у провайдера из UI, без env для пользователя:*
+  - `domain/integrations/oauth.py` — чистый OAuth: `authorize_url` (`S256`,
+    фиксированный порядок параметров, `access_type=offline`/`prompt=consent` у Google,
+    `offline_access` у Entra), `token_request_form`, `parse_token_response`
+    (`error` в теле — отказ, `token_type` только bearer), `connection_expires_at`
+    (срок связи = срок refresh token).
+  - `core/security/connector_secret_box.py` — AES-256-GCM, ключ из
+    `CONNECTORS_SECRET_KEY` через HKDF-SHA256, AAD `user_id:plugin_id`; формат
+    `v1.<nonce>.<ciphertext>`. Без ключа `begin` не начинается
+    (`ConnectorNotReadyError`): незашифрованный токен в базе хуже отказа.
+  - миграция `w4x5y6z7a8b9`: `palatium_ai.connector_secrets` (`(user_id, secret_ref)`
+    PK, `ciphertext`, `key_version >= 1`, `FORCE RLS` + fail-closed предикат).
+  - `presentation/api/routers/connectors.py`: `POST /{id}/connect` (Bearer → URL
+    согласия + HttpOnly-cookie с **отпечатком** state), `GET /{provider}/callback`
+    (public: браузерная навигация без Bearer; скоуп берётся из одноразового state,
+    cookie защищает от пересылки ссылки), `DELETE /{id}/connection` (идемпотентно).
+    Callback отдаёт только машинный статус `connected|denied|invalid|failed` —
+    текст провайдера в URL не попадает. Отключение сначала отзывает токен у провайдера
+    (`GOOGLE_REVOKE_ENDPOINT`), потом удаляет шифротекст и строку связи.
+  - подпись аккаунта: после обмена кода `ConnectorOAuthService.complete` спрашивает
+    OIDC userinfo (`openid email`) и пишет `account_label`; недоступность userinfo не
+    валит вход — связь остаётся без подписи, а не без токена.
+  - `access_token()` обновляет access token по refresh token сам; отказ провайдера
+    (`invalid_grant`/`refresh_rejected`) переводит связь в `expired` с `last_error`,
+    а не оставляет `connected` со сломанным доступом.
+  - state — `connectors:oauth_state:<sha256>` в Redis, `GETDEL` (повтор не проходит),
+    TTL `CONNECTORS_OAUTH_STATE_TTL_SECONDS`.
+  - `ConnectorOAuthService.complete` пишет секрет **до** строки связи и удаляет его,
+    если запись связи упала: витрина не должна увидеть `connected` без токенов.
+  - фронт: «Войти» вызывает `POST /connect` и уходит на `authorize_url`; возврат
+    читает `?connector=<id>&connector_status=<status>`, показывает тост и снимает
+    параметры из адреса, чтобы F5 не повторил «подключено».
+  - **Изменение S4.0:** `admin_configured` теперь означает только OAuth-клиент
+    администратора; опубликован ли MCP-сервер — отдельный факт `tools_ready`.
+    Смешивать их значило запирать вход до появления сервера; `connected` без сервера
+    даёт `unavailable/reason=tool_not_published`, но связь сохраняется и станет
+    `use` без повторного согласия.
+  - решение «callback — public endpoint» записано в `AuthMiddleware`
+    (`_PUBLIC_OAUTH_CALLBACK`) и проверено `tests/unit/test_api_auth_week0.py`.
+- **S6** — форма ящика IMAP/SMTP + шифрование креденшелов. *Не начато:* в S4.1
+  `ConnectorsConfig.secret_key` уже тот же, `admin_configured=null` отдаётся, но
+  формы ввода в UI ещё нет; кнопка `connect_account` пока только открывает диалог
+  требований.
 - **S4.2** — Gmail read → send за HITL; **S4.3** — Calendar.
 - **S5** — тот же механизм для Entra ID (общий код OAuth, разный провайдер).
 - **S6** — форма ящика IMAP/SMTP + шифрование креденшелов.
+
+### Решено заранее для S4.1: redirect URI и минимальные scopes
+
+Redirect URI (регистрируется у провайдера и в env, совпадение байт в байт, иначе
+провайдер откажет):
+
+| Среда | Google | Microsoft Entra |
+|---|---|---|
+| dev (Vite на 5173) | `http://localhost:5173/api/connectors/google/callback` | `http://localhost:5173/api/connectors/microsoft/callback` |
+| стенд | `https://<stand-host>/api/connectors/google/callback` | `https://<stand-host>/api/connectors/microsoft/callback` |
+| прод | `https://<prod-host>/api/connectors/google/callback` | `https://<prod-host>/api/connectors/microsoft/callback` |
+
+Почему браузерный origin, а не порт API: redirect выполняет браузер, и адрес в
+`GOOGLE_OAUTH_REDIRECT_URI` должен указывать туда, где пользователь реально находился.
+В dev Vite проксирует `/api` на 8000, поэтому 5173 — верный origin.
+
+Минимальные права (уже в каталоге, `catalog.py`) — по умолчанию **только чтение**:
+
+- Gmail — `openid email https://www.googleapis.com/auth/gmail.readonly`;
+- Drive — `https://www.googleapis.com/auth/drive.readonly`;
+- Calendar — `https://www.googleapis.com/auth/calendar.events.readonly`;
+- Outlook — delegated `openid profile email Mail.Read Calendars.Read`.
+
+`openid email` нужны не инструменту, а карточке: «Аккаунт: user@gmail.com» берётся из
+userinfo, а не угадывается по scope. Запись (send mail, create event, изменение файла)
+— отдельное явное расширение scope + approved HITL-claim, а не тот же вход.
+
+Верификация провайдеров (блокер не разработки, а сроков):
+
+- Google: `gmail.modify` и `drive.readonly` — **restricted scopes**, приложению нужна
+  верификация (недели). До неё — режим Testing: только тестовые пользователи, refresh
+  token живёт **7 дней** — ровно поэтому `expires_at` в `user_connections` означает
+  смерть связи, а не срок access token.
+- Entra ID: delegated `Mail.*` требует **admin consent** арендатора; согласие даёт
+  администратор заказчика, поэтому `admin_configured` для Outlook — это ещё и
+  подтверждение, что consent получен.
 
 
 ## Блокеры приёмки (нужны от владельца)

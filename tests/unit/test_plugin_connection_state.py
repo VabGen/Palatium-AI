@@ -134,8 +134,8 @@ def test_effective_states_keys_by_plugin_id() -> None:
     assert dict(states) == {"gmail": "connected", "drive": "expired"}
 
 
-@pytest.mark.parametrize("status", ["not_connected", "connected", "expired"])
-def test_every_state_maps_to_an_action(status: str) -> None:
+@pytest.mark.parametrize("status", ("not_connected", "connected", "expired"))
+def test_every_state_maps_to_an_action(status: PluginConnectionState) -> None:
     """Ни одно состояние словаря не проваливается в «нет действия»."""
     action = _action(admin_configured=True, connection=status)
     assert action in {"use", "sign_in", "reconnect"}

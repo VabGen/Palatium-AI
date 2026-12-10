@@ -44,6 +44,7 @@ from palatium_ai.application.services.turn_attachment_context import (
     turn_attachment_context,
 )
 from palatium_ai.application.services.turn_file_reference_memo import turn_file_reference_memo
+from palatium_ai.application.services.turn_persistence import turn_persistence_gate
 from palatium_ai.application.services.turn_response_cache import (
     TurnResponseCacheContext,
     turn_response_cache,
@@ -66,6 +67,8 @@ from palatium_ai.domain.attachments.context import AttachmentTurnContext
 from palatium_ai.domain.attachments.errors import AttachmentNotFoundError
 from palatium_ai.domain.content import DocumentRevision
 from palatium_ai.domain.hitl.cards import HITLCardView
+from palatium_ai.domain.mcp.tool_errors import SED_AUTH_CODES
+from palatium_ai.domain.memory.replay import ReplayDecision, ReplayPlan
 from palatium_ai.domain.memory.turns import attachment_ids_payload
 from palatium_ai.domain.policies.attachment_stickiness import AttachmentStickinessPolicy
 from palatium_ai.domain.policies.link_safety import ProseMode
@@ -94,6 +97,33 @@ if TYPE_CHECKING:
     from palatium_ai.domain.sessions.models import SessionRecord
 
 logger = get_logger(__name__)
+
+
+def _sed_auth_required_frame(
+    final_state: AgentGraphState | None,
+    *,
+    task_id: str,
+    thread_id: str,
+) -> dict[str, Any] | None:
+    """SSE frame that lets the widget heal an expired SED link (owner step 1.8).
+
+    The answer still carries the localized "reconnect" copy — this frame is the machine
+    signal next to it: which code failed and under which turn id the retry must be
+    replayed, so the exchange-and-retry happens only for a fixable auth loss and only
+    once (the client treats 403/429/502 as stop codes).
+    """
+    execution = final_state.get("execution") if final_state is not None else None
+    code = getattr(execution, "error", None)
+    if code not in SED_AUTH_CODES:
+        return None
+    return {
+        "event": "auth_required",
+        "code": str(code),
+        "turn_id": task_id,
+        "task_id": task_id,
+        "thread_id": thread_id,
+    }
+
 
 __all__ = [
     "IntentService",
@@ -852,15 +882,29 @@ class IntentService:
                 },
             )
             turn_attachments = await attachment_task
+            persist_turn = True
             if self._dialog_turn_store is not None:
                 payload = self._user_turn_attachment_payload(resolved_attachments, turn_attachments)
-                await self._dialog_turn_store.append_turn(
-                    thread_id=thread_id,
-                    role="user",
-                    content=text,
-                    task_id=resolved_task_id,
-                    payload=payload,
-                )
+                if task_id is not None:
+                    # Caller-supplied id: this may be the one allowed replay of a turn
+                    # that died on a SED auth failure (owner step 1.8). The claim runs in
+                    # one transaction under the thread lock; a duplicate retry writes
+                    # nothing and must not persist its answer either.
+                    plan = await self._claim_turn_replay(
+                        thread_id=thread_id,
+                        task_id=resolved_task_id,
+                        content=text,
+                        payload=payload,
+                    )
+                    persist_turn = not plan.is_duplicate
+                else:
+                    await self._dialog_turn_store.append_turn(
+                        thread_id=thread_id,
+                        role="user",
+                        content=text,
+                        task_id=resolved_task_id,
+                        payload=payload,
+                    )
             untrusted_context = turn_attachments.fenced_text
         except BaseException:
             if not attachment_task.done():
@@ -902,25 +946,27 @@ class IntentService:
         revision: DocumentRevision | None = None
         finalized: FinalizedTurn | None = None
         if interrupted is not None:
-            formatted = await self._hitl_flow.finalize_tool_interrupt(
-                interrupt_payload=interrupted,
-                thread_id=thread_id,
-                task_id=resolved_task_id,
-                user_id=user_id,
-                org_id=org_id,
-            )
+            with turn_persistence_gate(persist=persist_turn):
+                formatted = await self._hitl_flow.finalize_tool_interrupt(
+                    interrupt_payload=interrupted,
+                    thread_id=thread_id,
+                    task_id=resolved_task_id,
+                    user_id=user_id,
+                    org_id=org_id,
+                )
         else:
             # A tool interrupt is not a revised document; otherwise the diff comes from
             # the same single computation that persists the turn.
-            finalized = await self._graph_runner.finalize_formatted_state(
-                final_state,
-                text=text,
-                thread_id=thread_id,
-                task_id=resolved_task_id,
-                user_id=user_id,
-                org_id=org_id,
-                operation="process",
-            )
+            with turn_persistence_gate(persist=persist_turn):
+                finalized = await self._graph_runner.finalize_formatted_state(
+                    final_state,
+                    text=text,
+                    thread_id=thread_id,
+                    task_id=resolved_task_id,
+                    user_id=user_id,
+                    org_id=org_id,
+                    operation="process",
+                )
             formatted = finalized.result
             revision = finalized.revision
         await self._after_process_metrics_and_cache(
@@ -944,6 +990,48 @@ class IntentService:
             clarify_answer_source=(finalized.clarify_answer_source if finalized is not None else False),
             attachment_scope=finalized.attachment_scope if finalized is not None else None,
         )
+
+    async def _claim_turn_replay(
+        self,
+        *,
+        thread_id: str,
+        task_id: str,
+        content: str,
+        payload: dict[str, object] | None,
+    ) -> ReplayPlan:
+        """Claim a repeated turn id before the retry runs (owner step 1.8).
+
+        The widget heals ``sed_token_missing``/``sed_unauthorized`` by re-exchanging the
+        host token and repeating the *same* turn id once. The store performs the whole
+        decision in one transaction under the thread lock (``plan_turn_replay``):
+
+        * the failed user/assistant pair is deleted **by row id** and the retry's user
+          turn is appended — exactly once;
+        * a finished answer with that id is never erased, and a retry that arrives while
+          another tab already owns the id writes nothing (``is_duplicate``).
+
+        Duplicate retries still answer their own tab; ``persist_turn=False`` only stops
+        the transcript from gaining a second copy. A row without an id, a hole in ``seq``
+        or a reused id earlier in the thread is fail-closed: nothing is deleted.
+        """
+        store = self._dialog_turn_store
+        if store is None:
+            return ReplayPlan(ReplayDecision.ORDINARY)
+        plan = await store.claim_turn_replay(
+            thread_id=thread_id,
+            task_id=task_id,
+            content=content,
+            payload=dict(payload) if payload is not None else None,
+        )
+        log = logger.info if plan.decision is ReplayDecision.REPLAY else logger.warning
+        log(
+            "turn.replay_claim",
+            thread_id=thread_id,
+            task_id=task_id,
+            decision=plan.decision.value,
+            deleted=len(plan.delete_ids),
+        )
+        return plan
 
     async def _commit_turn_state(self, final_state: AgentGraphState | None) -> None:
         """Persist this turn's documents once, after the answer exists (SPEC-002 §5).
@@ -1121,15 +1209,28 @@ class IntentService:
                 },
             )
             turn_attachments = await attachment_task
+            persist_turn = True
             if self._dialog_turn_store is not None:
                 payload = self._user_turn_attachment_payload(resolved_attachments, turn_attachments)
-                await self._dialog_turn_store.append_turn(
-                    thread_id=thread_id,
-                    role="user",
-                    content=text,
-                    task_id=resolved_task_id,
-                    payload=payload,
-                )
+                if task_id is not None:
+                    # Caller-supplied id: the one allowed replay of a turn that died on a
+                    # SED auth failure (owner step 1.8). The claim is atomic; a duplicate
+                    # retry (another tab) writes nothing, this one or the other.
+                    plan = await self._claim_turn_replay(
+                        thread_id=thread_id,
+                        task_id=resolved_task_id,
+                        content=text,
+                        payload=payload,
+                    )
+                    persist_turn = not plan.is_duplicate
+                else:
+                    await self._dialog_turn_store.append_turn(
+                        thread_id=thread_id,
+                        role="user",
+                        content=text,
+                        task_id=resolved_task_id,
+                        payload=payload,
+                    )
             untrusted = turn_attachments.fenced_text
         except BaseException:
             if not attachment_task.done():
@@ -1186,25 +1287,27 @@ class IntentService:
         revision: DocumentRevision | None = None
         finalized: FinalizedTurn | None = None
         if interrupted is not None:
-            formatted = await self._hitl_flow.finalize_tool_interrupt(
-                interrupt_payload=interrupted,
-                thread_id=thread_id,
-                task_id=resolved_task_id,
-                user_id=user_id,
-                org_id=org_id,
-            )
+            with turn_persistence_gate(persist=persist_turn):
+                formatted = await self._hitl_flow.finalize_tool_interrupt(
+                    interrupt_payload=interrupted,
+                    thread_id=thread_id,
+                    task_id=resolved_task_id,
+                    user_id=user_id,
+                    org_id=org_id,
+                )
         else:
             # W7b: the same diff that lands in the persisted turn, so a live revision is
             # visible without a reload. A tool interrupt is not a revised document.
-            finalized = await self._graph_runner.finalize_formatted_state(
-                final_state,
-                text=text,
-                thread_id=thread_id,
-                task_id=resolved_task_id,
-                user_id=user_id,
-                org_id=org_id,
-                operation="process_stream",
-            )
+            with turn_persistence_gate(persist=persist_turn):
+                finalized = await self._graph_runner.finalize_formatted_state(
+                    final_state,
+                    text=text,
+                    thread_id=thread_id,
+                    task_id=resolved_task_id,
+                    user_id=user_id,
+                    org_id=org_id,
+                    operation="process_stream",
+                )
             formatted = finalized.result
             revision = finalized.revision
         await self._after_process_metrics_and_cache(
@@ -1228,6 +1331,13 @@ class IntentService:
             clarify_answer_source=(finalized.clarify_answer_source if finalized is not None else False),
             attachment_scope=finalized.attachment_scope if finalized is not None else None,
         )
+        auth_frame = _sed_auth_required_frame(
+            final_state if interrupted is None else None,
+            task_id=resolved_task_id,
+            thread_id=thread_id,
+        )
+        if auth_frame is not None:
+            yield auth_frame
         yield frame
 
     @traceable(name="intent_service.process_hitl_choice")

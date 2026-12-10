@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from palatium_ai.domain.memory.ports import ThreadDeletion, ThreadPage
+from palatium_ai.domain.memory.replay import ReplayPlan, plan_turn_replay
 from palatium_ai.domain.memory.turns import DialogRole, DialogTurn, DialogTurnWindow
 from palatium_ai.infrastructure.database.models.dialog_turn import DialogTurnORM
 from palatium_ai.infrastructure.database.models.session import SessionORM
@@ -110,6 +111,51 @@ class PostgresDialogTurnStore:
             removed = len(deleted.all())
             await session.commit()
             return removed
+
+    async def claim_turn_replay(
+        self,
+        *,
+        thread_id: str,
+        task_id: str,
+        content: str,
+        payload: dict[str, Any] | None = None,
+    ) -> ReplayPlan:
+        """Atomic replay claim: plan under the thread lock, then delete/append once.
+
+        The whole thread is read inside the transaction because the plan must see *every*
+        earlier use of the id (a reused id earlier in the thread is not a replay). Deletion
+        is by row id, so a hole in ``seq`` cannot widen it to a later turn.
+        """
+        async with self._session_factory() as session:
+            await self._lock_thread(session, thread_id=thread_id)
+            rows = await session.execute(
+                select(DialogTurnORM).where(DialogTurnORM.thread_id == thread_id).order_by(DialogTurnORM.seq.asc())
+            )
+            turns = tuple(_to_domain(row) for row in rows.scalars().all())
+            plan = plan_turn_replay(turns, task_id=task_id)
+            if plan.delete_ids:
+                await session.execute(
+                    delete(DialogTurnORM).where(
+                        DialogTurnORM.thread_id == thread_id,
+                        DialogTurnORM.id.in_(plan.delete_ids),
+                    )
+                )
+            if plan.append_user:
+                session_id = await self._resolve_session_id(session, thread_id=thread_id)
+                next_seq = await self._next_seq(session, thread_id=thread_id)
+                session.add(
+                    DialogTurnORM(
+                        session_id=session_id,
+                        thread_id=thread_id,
+                        role="user",
+                        content=content,
+                        payload=payload,
+                        task_id=task_id,
+                        seq=next_seq,
+                    )
+                )
+            await session.commit()
+            return plan
 
     async def list_thread_ids(self, *, limit: int, cursor: str | None = None) -> ThreadPage:
         """Страница тредов с репликами, keyset-курсор ``last_activity|thread_id``.

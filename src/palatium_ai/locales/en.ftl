@@ -16,6 +16,20 @@ mcp_empty_result = No results found for the request.
 
 mcp_tool_error = Could not retrieve data. Try again later.
 
+sed_auth_required = The EDMS link dropped: the access expired or was not supplied. Reconnect to the EDMS and repeat the request — search and cards become available again.
+
+sed_forbidden = Your EDMS account has no rights for this operation. Ask the EDMS administrator to review the rights.
+
+sed_not_found = The EDMS has no such object — check the number, date or title, and refine the request.
+
+sed_request_invalid = The EDMS rejected the request parameters. Refine the wording and try again.
+
+sed_unavailable = The EDMS is not responding, so I could not retrieve data from it. Repeat the request later — some questions can be answered from attached files.
+
+sed_write_failed = The EDMS rejected the change — the document was not modified. Try again later, or check the card in the EDMS.
+
+sed_write_unconfirmed = The request reached the EDMS, but there is no confirmation of the outcome: I am not asserting the change was applied. Check the card in the EDMS before repeating.
+
 mcp_server_unavailable = The corporate search module is temporarily unavailable. Try again later, or refine the request — some questions can be answered without the external base.
 
 mcp_server_unavailable_with_files = The corporate search module is temporarily unavailable, so I cannot search the corporate base right now. I can still analyse the files attached to this message.

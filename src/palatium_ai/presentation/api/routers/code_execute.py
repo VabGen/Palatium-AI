@@ -1,6 +1,6 @@
 # src/palatium_ai/presentation/api/routers/code_execute.py
 
-"""User-initiated Python Run (HITL-gated, ADR 0029)."""
+"""User-initiated Python Run: click runs it (ADR 0044), card path kept for step-up."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ logger = structlog.get_logger(__name__)
 
 
 class CodeExecuteRequest(BaseModel):
-    """Mint a HITL card for running Python in the sandbox."""
+    """Run request: the fence source plus already-owned attachment ids."""
 
     model_config = {"frozen": True}
 
@@ -100,7 +100,7 @@ async def request_code_execute(body: CodeExecuteRequest, request: Request) -> HI
 
 @router.post("/execute", response_model=CodeExecuteRunView)
 async def execute_code(body: CodeExecuteRequest, request: Request) -> CodeExecuteRunView:
-    """Run Python from the Run click itself — no second approval card (ADR 0045).
+    """Run Python from the Run click itself — no second approval card (ADR 0044).
 
     The click is the user's explicit consent, so this path executes in the same isolated
     sandbox the card approve used (same hash bind, TTL, caps, sanitize, audit) and

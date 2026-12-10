@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BlockRenderer } from '../../src/components/BlockRenderer';
 import { t } from '../../src/i18n';
 import { CODE_COLLAPSE_AFTER } from '../../src/lib/codeHighlight';
+import { PREVIEW_HEIGHT_MESSAGE } from '../../src/lib/codePreview';
 import type { ContentDocument } from '../../src/types/contentDocument';
 
 function docWithCode(language: string, content: string): ContentDocument {
@@ -162,5 +163,34 @@ describe('BlockRenderer code block — Copy / highlight / collapse (Big Tech 202
     const py = render(<BlockRenderer document={docWithCode('python', 'print(1)\n')} />);
     expect(py.container.querySelector('iframe')).toBeNull();
     expect(py.container.querySelector('.block-code__pre')).not.toBeNull();
+  });
+
+  it('grows the Preview frame to the height it reports (Kimi full display)', async () => {
+    const doc: ContentDocument = {
+      schema_version: 1,
+      locale: 'ru-RU',
+      title: '',
+      blocks: [{ type: 'code', language: 'html', filename: 'index.html', content: '<h1>Hi</h1>' }],
+      actions: [],
+      meta: { confidence: 1, requires_review: false, source_refs: [], interaction: 'none' },
+    };
+    const { container } = render(<BlockRenderer document={doc} />);
+
+    const frame = container.querySelector('iframe.block-code__preview') as HTMLIFrameElement | null;
+    expect(frame).not.toBeNull();
+    const frameWindow = frame?.contentWindow ?? null;
+    expect(frameWindow).not.toBeNull();
+    if (!frame || !frameWindow) return;
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: PREVIEW_HEIGHT_MESSAGE, height: 720 },
+        source: frameWindow,
+      })
+    );
+
+    await waitFor(() => {
+      expect(frame.style.height).toBe('720px');
+    });
   });
 });

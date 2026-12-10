@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 import { IconSearch } from '../icons/kimiStroke';
 import {
   FEATURED_PLUGIN_IDS,
@@ -6,10 +7,19 @@ import {
   PLUGIN_SECTION_VISIBLE,
   type PluginSectionId,
 } from '../lib/pluginLayout';
-import { missingCredentialKeys, type PluginItem } from '../lib/pluginCatalog';
+import {
+  canDisconnect,
+  isActionDisabled,
+  isUsable,
+  pluginActionLabelKey,
+  pluginStateBadgeKey,
+  type PluginItem,
+} from '../lib/pluginCatalog';
+import { disconnectConnector, startConnectorConnect } from '../api/client';
 import { usePluginCatalog } from '../lib/usePluginCatalog';
 import { t } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
+import { KimiDialog } from './KimiDialog';
 import { PluginInstallDialog } from './PluginInstallDialog';
 import { PluginLogo } from './ui/PluginLogo';
 
@@ -45,6 +55,17 @@ export function PluginsPage({ onUsePlugin }: PluginsPageProps) {
   const [activeSection, setActiveSection] = useState<PluginSectionId>('installed');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [installTarget, setInstallTarget] = useState<PluginItem | null>(null);
+  const [disconnectTarget, setDisconnectTarget] = useState<PluginItem | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  /**
+   * Ошибка входа видна на странице, а не только тостом: тост исчезает, а вернувшийся
+   * из OAuth человеку нужен видимый «Повторить» рядом с карточкой.
+   */
+  const [connectError, setConnectError] = useState<{
+    messageKey: MessageKey;
+    pluginId: string | null;
+  } | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const stickyRef = useRef<HTMLDivElement | null>(null);
   const sectionRef = useRef(new Map<string, HTMLElement>());
@@ -61,7 +82,7 @@ export function PluginsPage({ onUsePlugin }: PluginsPageProps) {
       labelKey,
       items:
         id === 'installed'
-          ? catalog.items.filter(plugin => plugin.installed)
+          ? catalog.items.filter(isUsable)
           : id === 'featured'
             ? featured
             : catalog.items.filter(plugin => plugin.category === id),
@@ -94,6 +115,78 @@ export function PluginsPage({ onUsePlugin }: PluginsPageProps) {
   const checkInstall = useCallback(() => {
     catalog.reload();
   }, [catalog]);
+
+  const { reload: reloadCatalog } = catalog;
+
+  /* Возврат от провайдера: сервер отвечает редиректом с машинным статусом. Тост +
+     перечитывание каталога — и статус убирается из адреса, иначе F5 повторит его. */
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const outcome = params.get('connector_status');
+    if (!outcome) return;
+    const connectorId = params.get('connector');
+    params.delete('connector');
+    params.delete('connector_status');
+    const qs = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`
+    );
+    if (outcome === 'connected') {
+      setConnectError(null);
+      toast.success(t('plugins.connect.connected'));
+      reloadCatalog();
+      return;
+    }
+    const messageKey: MessageKey =
+      outcome === 'denied'
+        ? 'plugins.connect.denied'
+        : outcome === 'invalid'
+          ? 'plugins.connect.invalid'
+          : 'plugins.connect.failed';
+    setConnectError({ messageKey, pluginId: connectorId });
+    reloadCatalog();
+  }, [reloadCatalog]);
+
+  /** «Подключить» уходит на страницу согласия провайдера — токенов в браузере нет. */
+  const connectPlugin = useCallback((plugin: PluginItem) => {
+    setConnecting(true);
+    setConnectError(null);
+    startConnectorConnect(plugin.id)
+      .then(({ authorize_url }) => {
+        window.location.assign(authorize_url);
+      })
+      .catch(() => {
+        setConnecting(false);
+        setConnectError({ messageKey: 'plugins.connect.startFailed', pluginId: plugin.id });
+      });
+  }, []);
+
+  /* «Повторить» возвращается ровно к той карточке, чей вход не удался; без id (старый
+     редирект) остаётся закрыть сообщение — повторять наугад нельзя. */
+  const retryConnect = useCallback(() => {
+    const pluginId = connectError?.pluginId;
+    if (!pluginId) return;
+    const plugin = catalog.items.find(item => item.id === pluginId);
+    if (plugin) connectPlugin(plugin);
+  }, [catalog.items, connectError, connectPlugin]);
+
+  /** «Отключить» сначала спрашивает: отзыв токена не отменяется кнопкой «Назад». */
+  const confirmDisconnect = useCallback(() => {
+    const plugin = disconnectTarget;
+    if (!plugin) return;
+    setDisconnecting(true);
+    disconnectConnector(plugin.id)
+      .then(() => {
+        toast.success(t('plugins.disconnect.done', { name: plugin.name }));
+        setDisconnectTarget(null);
+        reloadCatalog();
+      })
+      .catch(() => toast.error(t('plugins.disconnect.failed')))
+      .finally(() => setDisconnecting(false));
+  }, [disconnectTarget, reloadCatalog]);
 
   const jumpTo = useCallback((id: PluginSectionId) => {
     const page = pageRef.current;
@@ -136,10 +229,13 @@ export function PluginsPage({ onUsePlugin }: PluginsPageProps) {
   };
 
   const handleAction = (plugin: PluginItem) => {
-    if (plugin.installed) {
+    /* Пять состояний, одно место: «Использовать» передаёт носитель в чат, «Недоступно»
+       не нажимается вовсе, остальные три открывают диалог с точной причиной. */
+    if (plugin.action === 'use') {
       onUsePlugin?.(plugin);
       return;
     }
+    if (plugin.action === 'unavailable') return;
     setInstallTarget(plugin);
   };
 
@@ -196,6 +292,25 @@ export function PluginsPage({ onUsePlugin }: PluginsPageProps) {
           </p>
         ) : null}
 
+        {connectError ? (
+          <div className="market-page__error" role="alert">
+            <span className="market-page__error-text">{t(connectError.messageKey)}</span>
+            {connectError.pluginId ? (
+              <button type="button" className="market-page__error-action" onClick={retryConnect}>
+                {t('plugins.retry')}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="market-page__error-dismiss"
+              aria-label={t('plugins.dismiss')}
+              onClick={() => setConnectError(null)}
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
+
         {visibleSections.map(section => {
           const expandedNow = expanded.has(section.id) || Boolean(q);
           const cards = expandedNow
@@ -218,38 +333,73 @@ export function PluginsPage({ onUsePlugin }: PluginsPageProps) {
                 </h2>
               ) : null}
               <div className="market-list">
-                {cards.map(plugin => (
-                  <article key={plugin.id} className="market-card">
-                    <span className="market-card__icon" aria-hidden>
-                      <PluginLogo
-                        id={plugin.id}
-                        name={plugin.name}
-                        accent={plugin.accent}
-                        size={46}
-                      />
-                    </span>
-                    <div className="market-card__body">
-                      <h3 className="market-card__title">{plugin.name}</h3>
-                      <p className="market-card__desc">{plugin.description}</p>
-                      {!plugin.installed && missingCredentialKeys(plugin).length > 0 ? (
-                        <p className="market-card__note">
-                          {t('plugins.missingKeys', {
-                            keys: missingCredentialKeys(plugin).join(', '),
-                          })}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="market-card__actions">
-                      <button
-                        type="button"
-                        className="market-card__cta"
-                        onClick={() => handleAction(plugin)}
-                      >
-                        {plugin.installed ? t('plugins.use') : t('plugins.install')}
-                      </button>
-                    </div>
-                  </article>
-                ))}
+                {cards.map(plugin => {
+                  const badge = pluginStateBadgeKey(plugin);
+                  return (
+                    <article key={plugin.id} className="market-card">
+                      <span className="market-card__icon" aria-hidden>
+                        <PluginLogo
+                          id={plugin.id}
+                          name={plugin.name}
+                          accent={plugin.accent}
+                          size={46}
+                        />
+                      </span>
+                      <div className="market-card__body">
+                        <h3 className="market-card__title">
+                          {plugin.name}
+                          {badge ? (
+                            <span className="market-card__badge">{t(badge)}</span>
+                          ) : null}
+                        </h3>
+                        <p className="market-card__desc">{plugin.description}</p>
+                        {/* Аккаунт виден на карточке, без открытия диалога: человек должен
+                            узнавать, чей ящик подключён, не заходя внутрь. */}
+                        {plugin.accountLabel ? (
+                          <p className="market-card__account">
+                            {t('plugins.account', { account: plugin.accountLabel })}
+                          </p>
+                        ) : null}
+                        {/* Ключи развёртывания карточка не показывает никому: сервер уже
+                            вырезал их для не-админа, а администратор найдёт их в диалоге.
+                            Здесь остаётся одна честная причина. */}
+                        {plugin.action === 'unavailable' ? (
+                          <p className="market-card__note">
+                            {plugin.connection === 'connected'
+                              ? t('plugins.serverPending')
+                              : t('plugins.adminOnly')}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="market-card__actions">
+                        <button
+                          type="button"
+                          className="market-card__cta"
+                          onClick={() => handleAction(plugin)}
+                          disabled={isActionDisabled(plugin)}
+                          title={
+                            isActionDisabled(plugin)
+                              ? plugin.connection === 'connected'
+                                ? t('plugins.serverPending')
+                                : t('plugins.adminOnly')
+                              : undefined
+                          }
+                        >
+                          {t(pluginActionLabelKey(plugin))}
+                        </button>
+                        {canDisconnect(plugin) ? (
+                          <button
+                            type="button"
+                            className="market-card__cta market-card__cta--quiet"
+                            onClick={() => setDisconnectTarget(plugin)}
+                          >
+                            {t('plugins.disconnect')}
+                          </button>
+                        ) : null}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
               {!expandedNow && tail.length > 0 ? (
                 <button
@@ -287,13 +437,47 @@ export function PluginsPage({ onUsePlugin }: PluginsPageProps) {
         key={installItem?.id ?? 'none'}
         plugin={installItem}
         checking={catalog.loading}
+        connecting={connecting}
         onCheck={checkInstall}
+        onConnect={connectPlugin}
         onClose={() => setInstallTarget(null)}
         onUse={plugin => {
           setInstallTarget(null);
           onUsePlugin?.(plugin);
         }}
       />
+      {/* Подтверждение перед отключением: отзыв токена у провайдера — не то действие,
+          которое стоит совершать одним случайным кликом. */}
+      <KimiDialog
+        open={disconnectTarget !== null}
+        title={t('plugins.disconnect.title', { name: disconnectTarget?.name ?? '' })}
+        description={t('plugins.disconnect.body')}
+        closeLabel={t('plugins.disconnect.cancel')}
+        onClose={() => setDisconnectTarget(null)}
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              className="kimi-btn kimi-btn--ghost"
+              onClick={() => setDisconnectTarget(null)}
+            >
+              {t('plugins.disconnect.cancel')}
+            </button>
+            <button
+              type="button"
+              className="kimi-btn kimi-btn--primary"
+              onClick={confirmDisconnect}
+              disabled={disconnecting}
+              data-autofocus
+            >
+              {disconnecting ? t('plugins.disconnect.working') : t('plugins.disconnect.confirm')}
+            </button>
+          </>
+        }
+      >
+        <p className="plugin-install__note">{t('plugins.disconnect.note')}</p>
+      </KimiDialog>
     </div>
   );
 }

@@ -677,18 +677,27 @@ def resolved_worker_result(state: AgentGraphState) -> WorkerResult | None:
 AnswerDisposition = Literal["answer", "revise", "clarify", "honest_refusal"]
 
 
-def decide_after_worker(result: WorkerResult | None, *, grounding: GroundingMode) -> AnswerDisposition:
+def decide_after_worker(
+    result: WorkerResult | None,
+    *,
+    grounding: GroundingMode,
+    tool_evidence: bool = False,
+) -> AnswerDisposition:
     """I2: ``grounding="required"`` with no verified evidence never answers (SPEC-001 §4).
 
     A branch of the graph, not a sentence in a prompt: "answer only from the file" is an
     instruction no model call can be trusted to honour, and the failure mode it hides — fluent
     prose over nothing — is exactly what this invariant forbids.
 
-    Two boundaries are deliberate:
+    Three boundaries are deliberate:
 
     * ``result is None`` means **not measured**, not "no evidence". Punishing it here would make
       the seam blame a file it never opened (I7); the turn was either grounded by retrieval (which
       has its own empty-result gate) or was never attached to a file.
+    * ``tool_evidence`` means the worker read a live system through an MCP read tool and the answer
+      is woven from that payload (G12). The evidence exists; it is simply not quote-anchored in a
+      file we opened, so no text finding is minted for it (I3 stays intact). Empty payloads never
+      reach here — the MCP path returns ``soft_empty_output`` for those.
     * ``revise`` is never returned. A retry without new evidence is the loop SPEC-001 §6 rejects;
       the Critic's ``max_revisions`` owns the case where a revision can actually add something.
     """
@@ -697,6 +706,8 @@ def decide_after_worker(result: WorkerResult | None, *, grounding: GroundingMode
     if result is None:
         return "answer"
     if result.findings:
+        return "answer"
+    if tool_evidence:
         return "answer"
     if result.status == "needs_clarification":
         return "clarify"

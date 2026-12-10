@@ -440,6 +440,13 @@ def assistant_turn_payload(
     coerced_scope = _coerce_attachment_scope(attachment_scope)
     if coerced_scope is not None:
         payload["attachment_scope"] = coerced_scope
+    # A turn that ended on a SED auth code is replayable exactly once (owner step 1.8):
+    # the marker is what lets the retry distinguish "fixable auth loss" from "erase a
+    # finished answer". Any other error code stays out of the transcript payload.
+    from palatium_ai.domain.mcp.tool_errors import sed_answer_key
+
+    if result.error is not None and sed_answer_key(result.error) is not None:
+        payload["error_code"] = result.error
     return payload
 
 

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from palatium_ai.application.services.attachment_reference_resolver import AttachmentReferenceResolver
 from palatium_ai.application.services.attachment_service import AttachmentService
 from palatium_ai.application.services.code_execute_service import CodeExecuteService
+from palatium_ai.application.services.connector_oauth_service import build_connector_oauth_service
 from palatium_ai.application.services.document_export_service import DocumentExportService
 from palatium_ai.application.services.feedback_service import FeedbackService
 from palatium_ai.application.services.hitl_respond_facade import HitlRespondFacade
@@ -53,11 +54,11 @@ from palatium_ai.infrastructure.code_execute.attachment_staging import CodeExecu
 from palatium_ai.infrastructure.code_execute.denied_runner import DeniedCodeSandboxRunner
 from palatium_ai.infrastructure.code_execute.docker_runner import DockerCodeSandboxRunner
 from palatium_ai.infrastructure.code_execute.http_runner import HttpCodeSandboxRunner
+from palatium_ai.infrastructure.database.connector_secret_repository import PostgresConnectorSecretRepository
 from palatium_ai.infrastructure.database.init_db import (
     ensure_database_and_schema,
 )
 from palatium_ai.infrastructure.database.message_feedback_repository import PostgresMessageFeedbackRepository
-from palatium_ai.infrastructure.database.plugin_connection_repository import PostgresPluginConnectionRepository
 from palatium_ai.infrastructure.database.project_repository import PostgresProjectRepository
 from palatium_ai.infrastructure.database.repositories import (
     McpToolCallRepository,
@@ -65,6 +66,7 @@ from palatium_ai.infrastructure.database.repositories import (
 )
 from palatium_ai.infrastructure.database.runtime import create_session_factory
 from palatium_ai.infrastructure.database.skill_optout_repository import PostgresSkillWorkspaceRepository
+from palatium_ai.infrastructure.database.user_connection_repository import PostgresUserConnectionRepository
 from palatium_ai.infrastructure.database.user_skill_repository import PostgresUserSkillRepository
 from palatium_ai.infrastructure.embeddings.factory import create_embedding_client_for_schema
 from palatium_ai.infrastructure.export.docx import ContentDocumentDocxExporter
@@ -87,6 +89,7 @@ from palatium_ai.infrastructure.memory.graphiti_adapter import GraphitiMemoryPor
 from palatium_ai.infrastructure.memory.mem0_adapter import Mem0HttpTransport, Mem0MemoryPort
 from palatium_ai.infrastructure.memory.memory_op_queue import PostgresMemoryOpQueue
 from palatium_ai.infrastructure.memory.postgres_memory_port import PostgresMemoryPort
+from palatium_ai.infrastructure.security.oauth_state_store import RedisOAuthStateStore
 from palatium_ai.infrastructure.security.sed_bearer_store import SedBearerStore
 from palatium_ai.infrastructure.vision.blob_image_source import BlobVisionImageSource
 from palatium_ai.infrastructure.web.factory import build_web_search_port
@@ -108,13 +111,14 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
     from palatium_ai.application.services.attachment_read_service import AttachmentReadService
+    from palatium_ai.application.services.connector_oauth_service import ConnectorOAuthService
     from palatium_ai.application.services.document_ingest_service import DocumentIngestService
     from palatium_ai.application.services.intent_service import IntentService
     from palatium_ai.application.services.mcp_capabilities import MCPCapabilityIndex
     from palatium_ai.application.services.memory_extract import MemoryExtractService
     from palatium_ai.domain.graph.port import GraphPort
     from palatium_ai.domain.graph.write_port import GraphWritePort
-    from palatium_ai.domain.integrations.connection import PluginConnectionStorePort
+    from palatium_ai.domain.integrations.connection import ConnectorSecretStorePort, PluginConnectionStorePort
     from palatium_ai.domain.knowledge.port import KnowledgePort
     from palatium_ai.domain.memory.ports import DialogTurnStore, MemoryPort
     from palatium_ai.domain.skills.port import SkillCatalogPort
@@ -154,8 +158,12 @@ class AppResources:
     skill_workspace: SkillWorkspacePort | None = None
     #: The caller's own skills (stage 3b): rows in Postgres, merged by the API and prompt.
     user_skill_store: UserSkillStorePort | None = None
-    #: Per-user connector links (ADR-0043 S4.0). Read-only until S4.1 writes tokens.
+    #: Per-user connector links (ADR-0043 S4.0 read; S4.1 writes after OAuth consent).
     plugin_connection_store: PluginConnectionStorePort | None = None
+    #: Encrypted connector tokens, addressed by ``PluginConnection.secret_ref`` (S4.1).
+    connector_secret_store: ConnectorSecretStorePort | None = None
+    #: OAuth authorize/callback/disconnect; ``None`` when the deployment cannot run it.
+    connector_oauth_service: ConnectorOAuthService | None = None
     memory_extract_hitl_service: MemoryExtractHitlService | None = None
     code_execute_service: CodeExecuteService | None = None
     checkpointer_handle: CheckpointerHandle | None = None
@@ -587,8 +595,18 @@ async def startup(settings: Settings) -> AppResources:
     skill_workspace = PostgresSkillWorkspaceRepository(session_factory)
     # Stage 3b: a user's own skills live in Postgres under FORCE RLS (read-only image).
     user_skill_store = PostgresUserSkillRepository(session_factory)
-    # ADR-0043 S4.0: per-user connector links (read-only; S4.1 adds the token exchange).
-    plugin_connection_store = PostgresPluginConnectionRepository(session_factory)
+    # ADR-0043 S4.0/S4.1: per-user connector links + encrypted tokens behind OAuth.
+    plugin_connection_store = PostgresUserConnectionRepository(session_factory)
+    connector_secret_store = PostgresConnectorSecretRepository(session_factory)
+    connector_oauth_service = build_connector_oauth_service(
+        settings.connectors,
+        connections=plugin_connection_store,
+        secrets=connector_secret_store,
+        states=RedisOAuthStateStore(
+            redis_client,
+            ttl_seconds=settings.connectors.oauth_state_ttl_seconds,
+        ),
+    )
     hitl_signing = _hitl_signing_secret(settings)
     hitl_service = build_hitl_service(
         redis_client=redis_client,
@@ -786,6 +804,8 @@ async def startup(settings: Settings) -> AppResources:
         skill_workspace=skill_workspace,
         user_skill_store=user_skill_store,
         plugin_connection_store=plugin_connection_store,
+        connector_secret_store=connector_secret_store,
+        connector_oauth_service=connector_oauth_service,
         memory_extract_hitl_service=memory_extract_hitl_service,
         code_execute_service=code_execute_service,
         checkpointer_handle=checkpointer_handle,

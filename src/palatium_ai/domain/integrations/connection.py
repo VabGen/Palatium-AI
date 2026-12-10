@@ -46,6 +46,10 @@ class PluginConnection:
     ``secret_ref`` указывает, где в секрет-сторе лежат токены (S4.1 пишет их туда же
     по этой ссылке). Хранить сами токены в строке связи нельзя: тогда любая выборка
     связи (а их читает и UI, и телеметрия) становится выборкой секрета.
+
+    ``account_label`` — «какой аккаунт подключён» (адрес почты из OIDC userinfo). Это
+    не секрет и не токен: строка нужна человеку, чтобы отличить личный ящик от рабочего.
+    Не пришла — ``None``, и карточка не выдумывает адрес.
     """
 
     plugin_id: str
@@ -54,6 +58,10 @@ class PluginConnection:
     expires_at: datetime | None = None
     scopes: tuple[str, ...] = field(default_factory=tuple)
     secret_ref: str | None = None
+    account_label: str | None = None
+    #: Машинный код последнего отказа (``refresh_rejected`` и т.п.). Текст провайдера
+    #: сюда не попадает: строка читается витриной.
+    last_error: str | None = None
 
     def effective_state(self, *, now: datetime) -> PluginConnectionState:
         """Состояние с учётом срока жизни связи.
@@ -71,11 +79,59 @@ class PluginConnection:
         return "connected"
 
 
+def secret_ref_for(plugin_id: str) -> str:
+    """Детерминированный адрес токенов в секрет-сторе.
+
+    Не случайный: повторный вход перезаписывает ровно тот же адрес, а ``disconnect``
+    не должен искать «какой из рефов прошлый». Пара ``(user_id, secret_ref)`` — ключ
+    хранилища, поэтому один пользователь не перетрёт секрет другого.
+    """
+    pid = plugin_id.strip()
+    if not pid:
+        msg = "secret_ref requires a non-empty plugin_id"
+        raise ValueError(msg)
+    return f"connector:{pid}"
+
+
 class PluginConnectionStorePort(Protocol):
-    """Чтение связей пользователя. Записи в S4.0 нет — см. ``Postgres…Repository``."""
+    """Связи пользователя: чтение для витрины и запись для OAuth-обмена (S4.1)."""
 
     async def list_connections(self, *, user_id: str) -> tuple[PluginConnection, ...]:
         """Все связи пользователя (включая ``expired``): карточка различает их."""
+        ...
+
+    async def upsert_connection(
+        self,
+        *,
+        user_id: str,
+        org_id: str,
+        connection: PluginConnection,
+    ) -> None:
+        """Записать связь ``connected`` после успешного входа (одна строка на пару)."""
+        ...
+
+    async def mark_expired(self, *, user_id: str, plugin_id: str, reason: str) -> bool:
+        """Связь перестала работать: ``expired`` + машинный код, без потери строки."""
+        ...
+
+    async def delete_connection(self, *, user_id: str, plugin_id: str) -> bool:
+        """Удалить связь; ``False`` — её не было (повторный ``disconnect`` идемпотентен)."""
+        ...
+
+
+class ConnectorSecretStorePort(Protocol):
+    """Зашифрованные токены пользователя. Значение — уже шифротекст (``ConnectorSecretBox``)."""
+
+    async def put_secret(self, *, user_id: str, secret_ref: str, sealed: str) -> None:
+        """Сохранить/перезаписать шифротекст по адресу ``(user_id, secret_ref)``."""
+        ...
+
+    async def get_secret(self, *, user_id: str, secret_ref: str) -> str | None:
+        """Прочитать шифротекст; ``None`` — секрета нет (связь без токенов)."""
+        ...
+
+    async def delete_secret(self, *, user_id: str, secret_ref: str) -> bool:
+        """Удалить секрет; ``False`` — его не было."""
         ...
 
 
@@ -90,8 +146,10 @@ def effective_states(
 
 __all__ = [
     "PLUGIN_CONNECTION_STATES",
+    "ConnectorSecretStorePort",
     "PluginConnection",
     "PluginConnectionState",
     "PluginConnectionStorePort",
     "effective_states",
+    "secret_ref_for",
 ]

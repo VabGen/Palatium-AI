@@ -183,3 +183,29 @@ def test_dev_token_endpoint_strips_admin_role() -> None:
     principal = tokens.verify_bearer(response.json()["access_token"])
     assert "admin" not in principal.roles
     assert "reader" in principal.roles
+
+
+def test_oauth_callback_is_public_but_connect_is_not() -> None:
+    """Return from Google is a browser navigation (no bearer); starting a sign-in is not."""
+    security = _hs_security()
+    tokens = JwtTokenService(security)
+    app = FastAPI()
+
+    @app.get("/api/connectors/google/callback")
+    async def callback() -> dict[str, str]:
+        return {"ok": "1"}
+
+    @app.post("/api/connectors/gmail/connect")
+    async def connect() -> dict[str, str]:
+        return {"ok": "1"}
+
+    @app.get("/api/connectors/anything/else")
+    async def other() -> dict[str, str]:
+        return {"ok": "1"}
+
+    app.add_middleware(AuthMiddleware, security=security, token_service=tokens)
+    client = TestClient(app)
+
+    assert client.get("/api/connectors/google/callback").status_code == 200
+    assert client.post("/api/connectors/gmail/connect").status_code == 401
+    assert client.get("/api/connectors/anything/else").status_code == 401

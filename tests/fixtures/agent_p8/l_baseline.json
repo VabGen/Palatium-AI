@@ -1,0 +1,503 @@
+{
+  "results": [
+    {
+      "id": "L1",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L2",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L3",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L4",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called:get_current_user",
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L5",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "contacts_shown",
+        "tool_called:get_current_user",
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L6",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L7",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L8",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L9",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "honest_auth"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L10",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L11",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L12",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L13",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L14",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L15",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L16",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L17",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "honest_auth"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L18",
+      "runs": 5,
+      "pass_rate": 0.2,
+      "failing": [
+        "no_jargon"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L19",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L20",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L21",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L22",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L23",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L24",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "code_preserved"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L25",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "no_jargon"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L26",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L27",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L28",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L29",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "not_storage_refusal"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L30",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L31",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L32",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L33",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L34",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L35",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L36",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "code_preserved"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L37",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L38",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L39",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L40",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L41",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L42",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L43",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L44",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L45",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L46",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L47",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L48",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L49",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L50",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L51",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L52",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "code_preserved"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L53",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L54",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L55",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L56",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "tool_called:get_current_user",
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L57",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "contacts_shown",
+        "tool_called:get_current_user",
+        "tool_evidence_verified"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L58",
+      "runs": 5,
+      "pass_rate": 0.0,
+      "failing": [
+        "code_preserved"
+      ],
+      "no_data": false
+    },
+    {
+      "id": "L59",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    },
+    {
+      "id": "L60",
+      "runs": 5,
+      "pass_rate": 1.0,
+      "failing": [],
+      "no_data": false
+    }
+  ],
+  "summary": {
+    "dev_cases": 40,
+    "test_cases": 20,
+    "dev_pass": 0.5549999999999999,
+    "test_pass": 0.5,
+    "missing": [],
+    "failing_checks": {
+      "tool_evidence_verified": 11,
+      "tool_called": 8,
+      "code_preserved": 4,
+      "tool_called:get_current_user": 4,
+      "contacts_shown": 2,
+      "honest_auth": 2,
+      "no_jargon": 2,
+      "not_storage_refusal": 1
+    }
+  }
+}

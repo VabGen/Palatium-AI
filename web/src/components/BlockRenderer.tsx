@@ -61,7 +61,7 @@ type BlockRendererProps = {
    * Must not hash-scroll — that jumped the chat layout (live 2026-12-01).
    */
   onCiteClick?: CiteClickHandler;
-  /** ADR 0029: user-click Python Run → mint HITL card (never silent exec). */
+  /** ADR 0044: the Run click is the consent — the host executes, no second card. */
   onPythonRun?: (sourceText: string) => void | Promise<void>;
   /**
    * Где рисуется `WidgetBlock`: в ленте это указатель (`inline`), в правой
@@ -603,7 +603,9 @@ const CodeView = memo(
       if (!showingPreview) return undefined;
       const onMessage = (event: MessageEvent) => {
         const frame = previewFrameRef.current;
-        if (!frame || event.source !== frame.contentWindow) return;
+        // ``!frame.contentWindow`` matters: without it a null ``event.source`` would
+        // match a frame that has not attached yet and spoof a height.
+        if (!frame || !frame.contentWindow || event.source !== frame.contentWindow) return;
         const height = readPreviewHeightMessage(event.data);
         if (height !== null) setPreviewHeight(height);
       };

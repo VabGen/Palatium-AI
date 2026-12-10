@@ -27,12 +27,14 @@ from palatium_ai.core.exceptions import AuditChainIntegrityError, AuditWriteDegr
 from palatium_ai.core.logging.context import trace_id_var
 from palatium_ai.core.observability import get_audit_logger
 from palatium_ai.core.observability.metrics import agent_metrics, warm_intent_observability
+from palatium_ai.core.security.connector_secret_box import ConnectorSecretBox
 from palatium_ai.presentation.api.routers import (
     admin,
     agents,
     attachments,
     auth,
     code_execute,
+    connectors,
     documents,
     feedback,
     health,
@@ -150,6 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(hitl.router, prefix="/api/hitl", tags=["hitl"])
     application.include_router(documents.router, prefix="/api/documents", tags=["documents"])
     application.include_router(plugins.router, prefix="/api/plugins", tags=["plugins"])
+    application.include_router(connectors.router, prefix="/api/connectors", tags=["connectors"])
     application.include_router(attachments.router, prefix="/api/attachments", tags=["attachments"])
     application.include_router(memory.router, prefix="/api/memory", tags=["memory"])
     application.include_router(code_execute.router, prefix="/api/code-execute", tags=["code-execute"])
@@ -314,6 +317,38 @@ def _assert_environment_hardening(settings: Settings) -> None:
     _assert_identity_hardening(settings)
     _assert_budget_and_fallback_hardening(settings)
     _assert_hitl_hardening(settings)
+    _assert_connectors_hardening(settings)
+
+
+def _assert_connectors_hardening(settings: Settings) -> None:
+    """A configured OAuth client without a token key/return address is a broken sign-in.
+
+    Fail at boot rather than at the first user's callback: a user who reaches Google and
+    comes back to a 503 has already consented, and the retry looks like a product bug.
+    """
+    providers = settings.connectors.configured_providers()
+    if not providers:
+        return
+    key_value = settings.connectors.secret_key_value()
+    if key_value is None:
+        raise RuntimeError(
+            f"CONNECTORS_SECRET_KEY is required when OAuth clients are configured ({', '.join(sorted(providers))})"
+        )
+    # Reuse the box's own minimum: a key shorter than 16 chars derives fine but protects
+    # nothing, and a second threshold here would drift from the encryption code.
+    try:
+        ConnectorSecretBox(key_value)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+    missing_redirects = settings.connectors.providers_missing_redirect()
+    if missing_redirects:
+        names = ", ".join(
+            "GOOGLE_OAUTH_REDIRECT_URI" if provider == "google" else "MS_GRAPH_REDIRECT_URI"
+            for provider in sorted(missing_redirects)
+        )
+        raise RuntimeError(f"{names} must be set when the matching OAuth client is configured")
+    if settings.connectors.post_connect_redirect_or_none() is None:
+        raise RuntimeError("CONNECTORS_POST_CONNECT_REDIRECT must be set when OAuth clients are configured")
 
 
 def _is_weak_jwt_issuer_secret(secret: str) -> bool:

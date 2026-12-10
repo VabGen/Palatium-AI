@@ -11,7 +11,11 @@ from palatium_ai.application.services.code_execute_sanitize import (
     fence_sandbox_output,
     sanitize_sandbox_stream,
 )
-from palatium_ai.application.services.code_execute_service import CODE_EXEC_TASK_PREFIX, CodeExecuteService
+from palatium_ai.application.services.code_execute_service import (
+    CODE_EXEC_TASK_PREFIX,
+    CodeExecuteService,
+    CodeExecuteStepUpRequiredError,
+)
 from palatium_ai.application.services.hitl_respond_facade import HitlRespondFacade
 from palatium_ai.application.services.hitl_service import HitlService
 from palatium_ai.domain.code_execute.hashing import code_sha256
@@ -192,6 +196,36 @@ async def test_run_click_disabled_raises(
             org_id="org-1",
             source_text='print("x")',
         )
+
+
+@pytest.mark.asyncio()
+async def test_run_click_refuses_when_step_up_is_mandatory(
+    code_execute_stack: tuple[CodeExecuteService, FakeCodeSandboxRunner, HitlService],
+) -> None:
+    """MFA step-up is re-authentication, not a redundant click: fail closed, run nothing."""
+    _service, runner, _hitl = code_execute_stack
+    step_up_hitl = HitlService(
+        InMemoryHitlCardStore(),
+        signing_secret="unit-test-hitl-hmac-key-32bytes!!",
+        step_up_required=True,
+    )
+    guarded = CodeExecuteService(
+        hitl_service=step_up_hitl,
+        mcp_registry=make_platform_mcp_registry(code_runner=runner),
+        enabled=True,
+        image_digest="palatium-code-execute-dev",
+        hitl_ttl_seconds=300,
+        limits=CodeExecuteLimits(),
+    )
+
+    with pytest.raises(CodeExecuteStepUpRequiredError):
+        await guarded.run_now(
+            thread_id="t-stepup",
+            owner_user_id="u1",
+            org_id="org-1",
+            source_text='print("never")',
+        )
+    assert runner.last_create_kwargs is None
 
 
 def test_code_execute_result_document_renders_stdout_for_run_click() -> None:

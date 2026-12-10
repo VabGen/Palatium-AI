@@ -251,6 +251,9 @@ def build_formatter_input(
         worker_result=selectors.resolved_worker_result(state),
         grounding_degraded=bool(execution is not None and getattr(execution, "grounding_degraded", False)),
         policy_refusal=policy_refusal,
+        # A successful read tool produced a payload: measured proof even when the payload
+        # has no quotable prose (G12). The marker travels from the tool path, not the model.
+        tool_evidence=bool(execution is not None and getattr(execution, "tool_evidence", ())),
     )
 
     packet = snapshot.context_packet(

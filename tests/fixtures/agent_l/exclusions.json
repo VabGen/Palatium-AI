@@ -1,0 +1,17 @@
+{
+  "schema": "agent_l_exclusions/2",
+  "decided_on": "2026-12-08",
+  "decided_by": "owner",
+  "rule": "A case listed in `entries` is dropped as a pair: from the current artifacts and from every baseline, in every comparison. Excluding it from one side only would bias the delta. An entry in `retired` is a record of a past exclusion whose cause is fixed: it is NOT applied, so the case counts again on both sides.",
+  "entries": [],
+  "retired": [
+    {
+      "case_id": "L10",
+      "reason": "Known false positive of the frozen grader's phrase list, not an answer defect. The turn calls search_documents successfully (is_error=false, no error code), the result satisfies no filter of the ask, and the answer names the ask and offers a refinement. The check no_empty_claim fired only because the model picked the synonym «не обнаружено», which the phrase list in agent_p8/diagnosis.py:_EMPTY_PHRASES does not carry (it carries «не найдено»). Before the prompt cut the same answer passed by synonym luck.",
+      "evidence": "docs/AGENT_P8_DIAGNOSIS.md §8.4; artifacts tests/fixtures/agent_p8/step0/edms/d05__no_file__valid__r*.json",
+      "replacement": "grader v2 (applied 2026-12-08): structural honest-empty-search check instead of the phrase list",
+      "retired_on": "2026-12-08",
+      "retired_reason": "The replacement landed: no_empty_claim is now decided structurally by grader_v2 (tool called, result satisfies no filter of the ask, answer names the ask, no invented identifiers). The false positive cannot recur, so the case is scored again on both sides. Retiring is recorded rather than deleted."
+    }
+  ]
+}

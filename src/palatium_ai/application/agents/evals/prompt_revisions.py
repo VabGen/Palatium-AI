@@ -62,8 +62,8 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
     PromptRevision(
         prompt_id="formatter.system",
         relative_path="application/agents/formatter/prompts.py",
-        sha256="f80936eb69588a87fb63d905ddf0f9965cb723b578474fe38a596727ad808d6a",
-        changed_on="2026-12-07",
+        sha256="4abf0276d298ec27265a03e4583c916006534d88d182b09bb3fa850d76d98c41",
+        changed_on="2026-12-08",
         adr_or_eval="golden_manifest:formatter + tests/unit/test_formatter_prompt_examples.py",
     ),
     # The shape section is composed into *both* Formatter prompts at import time, so a
@@ -121,8 +121,8 @@ AUDIT_PROMPT_REVISIONS: tuple[PromptRevision, ...] = (
     PromptRevision(
         prompt_id="attachment_map.system",
         relative_path="application/wiring.py",
-        sha256="c78834a17a1cc2815811d7ca5d73c40eeb90eceef1ac36e56608f44f45aae5bf",
-        changed_on="2026-12-07",
+        sha256="5eb1d525af3a50316613a473bb07f9110712ab4a70977b79a8336126d98a3440",
+        changed_on="2026-12-08",
         adr_or_eval="tests/unit/test_prompt_audit_closures.py",
     ),
     PromptRevision(

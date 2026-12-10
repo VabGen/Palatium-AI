@@ -40,6 +40,7 @@ from palatium_ai.application.agents.researcher.prompts import (
     RESEARCHER_SYSTEM_PROMPT,
 )
 from palatium_ai.application.agents.researcher.schema import ResearcherSynthesisWire
+from palatium_ai.application.services.connector_tool_access import resolve_connector_tool_access
 from palatium_ai.application.services.evidence_measure import (
     EVIDENCE_MAX_FINDINGS,
     findings_from_answer,
@@ -76,8 +77,14 @@ from palatium_ai.domain.agents.researcher import (
     ResearcherOutput,
 )
 from palatium_ai.domain.dialog.history import history_messages, limit_history_messages
+from palatium_ai.domain.integrations.tool_access import (
+    ConnectorToolAccess,
+    connector_tool_requires_confirmation,
+    is_connector_server,
+)
 from palatium_ai.domain.llm.models import ChatMessage, DocumentPart, ImagePart
 from palatium_ai.domain.mcp.models import MCPToolDescriptor
+from palatium_ai.domain.mcp.tool_errors import sed_answer_key
 from palatium_ai.domain.mcp.tool_policy import (
     classify_risk_tier,
     classify_side_effect,
@@ -85,12 +92,18 @@ from palatium_ai.domain.mcp.tool_policy import (
     resolve_platform_pin,
 )
 from palatium_ai.domain.memory.tool_output import strip_untrusted_tool_output, wrap_untrusted_tool_output
+from palatium_ai.domain.policies.contact_disclosure import ContactDisclosurePolicy
 from palatium_ai.domain.policies.document_synthesis import DocumentSynthesisPolicy
 from palatium_ai.domain.policies.file_reference import FileReferencePolicy
 from palatium_ai.domain.policies.hop_budget import HopBudgetPolicy
 from palatium_ai.domain.policies.prompt_assembly import PromptAssemblyParts, PromptAssemblyPolicy
 from palatium_ai.domain.policies.researcher_observation import ResearcherObservationPolicy
 from palatium_ai.domain.policies.retrieval import RetrievalPolicy
+from palatium_ai.domain.policies.search_query import (
+    DOCUMENT_SEARCH_TOOLS,
+    SearchQueryPolicy,
+    attachment_titles,
+)
 from palatium_ai.domain.policies.turn_budget import BudgetExhaustedError
 from palatium_ai.domain.policies.value_grounding import ValueGroundingPolicy
 
@@ -100,6 +113,7 @@ if TYPE_CHECKING:
     )
     from palatium_ai.application.services.mcp_capabilities import MCPCapabilityIndex
     from palatium_ai.domain.agents.agent_config import AgentConfig
+    from palatium_ai.domain.ports.connector_access import ConnectorToolAccessPort
     from palatium_ai.domain.ports.harness import HarnessPort
     from palatium_ai.domain.ports.mcp import MCPRegistryPort, McpToolCallRecorderPort
 
@@ -137,6 +151,9 @@ class McpPathDeps:
     #: ADR 0033 (P5): opt-in bounded model-driven tool selection. Off is the shipped
     #: pipeline — the loop is only *offered* to a flag-on turn and can still decline.
     bounded_tool_selection: bool = False
+    #: S4.4: права на инструменты коннекторов для пользователя сессии. Не подан —
+    #: ни одного внешнего инструмента (fail-closed), доменные серверы не затрагиваются.
+    connector_access: ConnectorToolAccessPort | None = None
 
 
 async def _plural_read_ids(
@@ -756,21 +773,26 @@ async def execute_mcp_capability(
     if bounded is not None:
         return bounded
 
-    binding = await resolve_mcp_tool_binding(deps, task_input)
+    connection_access = await resolve_connector_tool_access(deps.connector_access, user_id=context.user_id)
+    binding = await resolve_mcp_tool_binding(
+        deps,
+        task_input,
+        allowed_servers=connection_access.allowed_servers,
+    )
     if binding is None:
-        if deps.capability_index.degraded_servers() and task_input.context_packet.requires_mcp:
-            # The turn cannot be answered without external data, and the module that
-            # would supply it is down: say so instead of answering from the model alone
-            # (Level 5 graceful degradation, 055).
-            logger.warning(
-                "researcher.mcp_degraded_no_binding",
-                task_id=task_input.task_id,
-                degraded_servers=list(deps.capability_index.degraded_servers()),
-            )
-            agent_metrics.record_error(deps.agent_role, "mcp_server_unavailable")
-            return failure_output(task_uuid, summary=None, error=MCP_SERVER_UNAVAILABLE)
-        return None
+        return _missing_binding_output(deps, task_input, task_uuid)
     server_name, tool_name = binding
+
+    blocked = _blocked_connector_output(
+        deps,
+        task_input,
+        task_uuid,
+        connection_access,
+        server_name=server_name,
+        tool_name=tool_name,
+    )
+    if blocked is not None:
+        return blocked
 
     descriptor = await fetch_mcp_descriptor(deps, mcp_registry, server_name, tool_name, task_input.task_id)
     if descriptor is None:
@@ -854,6 +876,57 @@ async def execute_mcp_capability(
     )
 
 
+def _missing_binding_output(
+    deps: McpPathDeps,
+    task_input: ResearcherInput,
+    task_uuid: UUID,
+) -> AgentOutput | None:
+    """План требовал внешних данных, а подходящего инструмента нет.
+
+    ``None`` — это нормальный «несвязанный» ход (ответит LLM-путь). Но если MCP обязателен
+    (``requires_mcp``), а сервер отвечал ошибкой, честный ответ — назвать недоступный модуль,
+    а не писать прозу от модели (Level 5 degradation, 055).
+    """
+    if not (deps.capability_index.degraded_servers() and task_input.context_packet.requires_mcp):
+        return None
+    logger.warning(
+        "researcher.mcp_degraded_no_binding",
+        task_id=task_input.task_id,
+        degraded_servers=list(deps.capability_index.degraded_servers()),
+    )
+    agent_metrics.record_error(deps.agent_role, "mcp_server_unavailable")
+    return failure_output(task_uuid, summary=None, error=MCP_SERVER_UNAVAILABLE)
+
+
+def _blocked_connector_output(
+    deps: McpPathDeps,
+    task_input: ResearcherInput,
+    task_uuid: UUID,
+    connection_access: ConnectorToolAccess,
+    *,
+    server_name: str,
+    tool_name: str,
+) -> AgentOutput | None:
+    """S4.4: отказ по связи коннектора — типизированный ответ, а не попытка вызова.
+
+    План мог быть построен в прошлом ходе (или в checkpoint), когда аккаунт был
+    подключён. Состояние связи проверяется заново перед каждым вызовом: без этого
+    повтор прочитал бы «разрешённый» план и вызвал инструмент без действующего доступа.
+    """
+    reason = connection_access.blocked_reason(server_name)
+    if reason is None:
+        return None
+    logger.info(
+        "researcher.connector_blocked",
+        task_id=task_input.task_id,
+        server_name=server_name,
+        tool_name=tool_name,
+        reason=reason,
+    )
+    agent_metrics.record_error(deps.agent_role, reason)
+    return failure_output(task_uuid, summary=None, error=reason)
+
+
 async def _try_bounded_path(
     deps: McpPathDeps,
     task_input: object,
@@ -886,6 +959,8 @@ async def _try_bounded_path(
 async def resolve_mcp_tool_binding(
     deps: McpPathDeps,
     task_input: object,
+    *,
+    allowed_servers: frozenset[str] | None = None,
 ) -> tuple[str, str] | None:
     task_input = _require_researcher_input(task_input)
     execution_plan = task_input.context_packet.execution_plan
@@ -908,6 +983,7 @@ async def resolve_mcp_tool_binding(
             task_text=task_input.context_packet.user_text,
             requested_capabilities=task_input.context_packet.candidate_capabilities,
             local_retrieval_empty=local_retrieval_empty,
+            allowed_servers=allowed_servers,
         )
     except Exception:
         logger.exception("capability index resolve failed", task_id=task_input.task_id)
@@ -942,6 +1018,37 @@ async def fetch_mcp_descriptor(
     return descriptor
 
 
+def _retrieval_query_text(task_input: ResearcherInput, *, tool_name: str) -> str:
+    """Ask text handed to the argument builder: no platform-added file name (G2, step 2).
+
+    ``search_documents`` / ``search_knowledge`` take a free-text query over the corpus.
+    When Contextualizer or the thread-file inheritance folded an attachment title into
+    the ask, that title became the query and the corpus answered «ничего не найдено»
+    while the file sat in the thread. Names the person typed this turn stay: those are
+    their words, not an addition. An ask that is nothing but the title keeps the title —
+    stripping it would leave nothing to search (that ask is a read, step 5's path).
+    """
+    packet = task_input.context_packet
+    if tool_name not in DOCUMENT_SEARCH_TOOLS:
+        return packet.user_text
+    scoped = SearchQueryPolicy.for_retrieval(
+        query_text=packet.user_text,
+        raw_user_text=task_input.raw_user_text,
+        attachment_titles=attachment_titles(packet.untrusted_context),
+    )
+    if not scoped.changed:
+        return packet.user_text
+    logger.info(
+        "search.query_without_attachment_title",
+        tool_name=tool_name,
+        task_id=task_input.task_id,
+        removed=len(scoped.removed),
+        query_chars=len(scoped.text),
+        empty_after_strip=not scoped.text,
+    )
+    return scoped.text or packet.user_text
+
+
 async def build_mcp_tool_arguments(
     deps: McpPathDeps,
     task_input: object,
@@ -954,10 +1061,11 @@ async def build_mcp_tool_arguments(
     task_input = _require_researcher_input(task_input)
     if server_name == _PLATFORM_SERVER and tool_name == _READ_ATTACHMENT_TOOL:
         return await _build_file_reread_arguments(deps, task_input, context, tool_name, task_uuid)
+    user_text = _retrieval_query_text(task_input, tool_name=tool_name)
     try:
         return await deps.argument_builder.build_arguments(
             descriptor=descriptor,
-            user_text=task_input.context_packet.user_text,
+            user_text=user_text,
             route_plan=task_input.context_packet.route_plan,
             task_kind=task_input.context_packet.task_kind,
             candidate_capabilities=task_input.context_packet.candidate_capabilities,
@@ -1003,6 +1111,22 @@ def ensure_mcp_hitl_approval(
 ) -> AgentOutput | None:
     task_input = _require_researcher_input(task_input)
     try:
+        # S4.4: чтение из коннектора подтверждения не требует — это решает платформенный
+        # каталог коннекторов (``connector_tool_requires_confirmation``), а не сам сервер.
+        # Всё, что каталог не узнал как чтение (send/create/delete/upload и любое
+        # незнакомое имя), идёт по общему HITL-пути ниже и без подтверждения не выполняется.
+        if is_connector_server(server_name) and not connector_tool_requires_confirmation(
+            server_name=server_name,
+            tool_name=tool_name,
+        ):
+            logger.info(
+                "researcher.connector_read_no_hitl",
+                task_id=task_input.task_id,
+                server_name=server_name,
+                tool_name=tool_name,
+            )
+            return None
+
         side_effect = classify_side_effect(descriptor, server_name=server_name)
         risk_tier = classify_risk_tier(descriptor, side_effect=side_effect, server_name=server_name)
         pin = resolve_platform_pin(descriptor, server_name=server_name)
@@ -1169,6 +1293,18 @@ async def mcp_outcome_to_output(
     if server_name == _PLATFORM_SERVER and tool_name == _READ_ATTACHMENT_TOOL:
         outcome = merge_attachment_read_outcomes((outcome,))
     raw = mcp_joined_text(outcome)
+    if sed_answer_key(outcome.error_code) is not None:
+        # The adapter reported a functional failure inside a successful envelope
+        # (missing/expired SED bearer, 403, timeout…). The turn must end with catalog
+        # copy for that code, never with a synthesized answer over an error body and
+        # never with the adapter's English sentence (owner step 1.9).
+        logger.warning(
+            "researcher.mcp_sed_error",
+            tool=f"{server_name}.{tool_name}",
+            task_id=str(task_uuid),
+            error_code=str(outcome.error_code),
+        )
+        return failure_output(task_uuid, summary=None, error=str(outcome.error_code))
     if outcome.error_code == "server_unavailable":
         logger.warning(
             "researcher.mcp_server_unavailable",
@@ -1475,6 +1611,22 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
                     missing=(MISSING_QUOTES_NOT_VERBATIM,),
                     coverage=measured.coverage,
                 )
+    # G12/G14: a contact value the tool payload does not contain is invented, whatever
+    # its shape. Only the value span (with its label) is cut; prose the model wrote
+    # around it stays, and the boundary's disclosure gate owns the «was it asked?» rule.
+    invented_contacts = ContactDisclosurePolicy.ungrounded_values(
+        answer=output.summary,
+        source_text=body,
+    )
+    if invented_contacts:
+        stripped = ContactDisclosurePolicy.drop_values(output.summary, invented_contacts)
+        logger.warning(
+            "researcher.invented_contact_value",
+            task_id=str(task_uuid),
+            values=len(invented_contacts),
+        )
+        if stripped.strip():
+            output = output.model_copy(update={"summary": stripped})
     output = ResearcherOutput(
         summary=output.summary,
         confidence=output.confidence,
@@ -1486,6 +1638,9 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
         evidence_excerpt=evidence_excerpt,
         evidence_attachment_id=attachment_id,
         measured=measured,
+        # A downgraded (no_evidence) answer is not a delivered read: the label belongs to
+        # the tool payload that actually backs prose, not to the call itself.
+        tool_evidence=(f"{server_name}.{tool_name}",) if output.summary.strip() else (),
     )
     agent_metrics.record_grounding_satisfied()
     status: Literal["success", "failure", "partial"] = (
@@ -1733,6 +1888,7 @@ def _verbatim_mcp_output(
                 evidence_excerpt=body[:EVIDENCE_EXCERPT_MAX_CHARS],
                 evidence_attachment_id=attachment_id,
                 measured=measured,
+                tool_evidence=(source.removeprefix("mcp:"),),
             )
             agent_metrics.record_grounding_satisfied()
             return AgentOutput(
@@ -1754,6 +1910,7 @@ def _verbatim_mcp_output(
         grounding_satisfied=True,
         evidence_excerpt=body,
         evidence_attachment_id=attachment_id,
+        tool_evidence=(source.removeprefix("mcp:"),),
     )
     agent_metrics.record_grounding_satisfied()
     status: Literal["success", "failure", "partial"] = "partial" if confidence < confidence_threshold else "success"

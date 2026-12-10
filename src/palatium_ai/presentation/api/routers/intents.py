@@ -54,6 +54,14 @@ class ClassifyIntentRequest(BaseModel):
 
     text: str = Field(min_length=1, max_length=32_000)
     thread_id: str = Field(min_length=1, max_length=128)
+    #: Turn id for one idempotent replay (owner step 1.8). The widget sends the id from
+    #: the ``auth_required`` frame after re-exchanging the host token; the server then
+    #: replaces the turn that died on a SED auth failure instead of appending a twin.
+    turn_id: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Retry the same turn once after an auth_required frame.",
+    )
     #: Attachments to fold into this turn as fenced untrusted context (020).
     #: Ids must belong to the caller and be ``ready``/``indexed`` already.
     attachment_ids: tuple[UUID, ...] = Field(default_factory=tuple, max_length=5)
@@ -164,6 +172,7 @@ async def process_intent(body: ClassifyIntentRequest, request: Request) -> Forma
         return await resources.intent_service.process(
             text=body.text,
             thread_id=body.thread_id,
+            task_id=body.turn_id,
             user_id=principal.subject,
             org_id=principal.org_id,
             is_admin=principal_is_admin(request, principal),
@@ -269,6 +278,7 @@ async def process_intent_stream(body: ClassifyIntentRequest, request: Request) -
     stream = resources.intent_service.process_stream(
         text=body.text,
         thread_id=body.thread_id,
+        task_id=body.turn_id,
         user_id=principal.subject,
         org_id=principal.org_id,
         is_admin=principal_is_admin(request, principal),

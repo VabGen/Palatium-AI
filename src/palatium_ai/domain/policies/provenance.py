@@ -46,17 +46,27 @@ class ProvenancePolicy:
         worker_result: WorkerResult | None,
         grounding_degraded: bool = False,
         policy_refusal: bool = False,
+        tool_evidence: bool = False,
     ) -> ProvenanceState:
         """Decide what the boundary may claim about this answer.
 
         ``policy_refusal`` is not an unverified answer — it is an honest "I will not
         answer without a source". Neither the banner nor a ``verified`` label belongs on
         it, so it lands in ``not_applicable`` with the social turns.
+
+        ``tool_evidence`` is a *measured* fact, not a model claim: the turn executed a
+        read-only tool that returned a non-empty structured payload (G12). Such a payload
+        usually yields no quote-backed ``Finding`` — minting one from a JSON stub would
+        invent a quote (I3) — yet the answer demonstrably rests on the tool's output, so
+        the turn is ``verified`` instead of ``unverified``. Refusals and degraded
+        grounding keep precedence: a tool that failed does not earn the label.
         """
         if task_kind in INAPPLICABLE_TASK_KINDS or policy_refusal:
             return "not_applicable"
         if grounding_degraded:
             return "unverified"
+        if tool_evidence:
+            return "verified"
         if worker_result is None:
             # No measurement exists. Only a turn that *had* to be grounded owes a claim.
             return "unverified" if grounding == "required" else "not_applicable"

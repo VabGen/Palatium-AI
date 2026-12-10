@@ -678,6 +678,21 @@ export type ProcessStreamHandlers = {
   useMemory?: boolean;
   /** Stage 4: skills the composer pinned to this ask; never persisted past the turn. */
   attachedSkills?: readonly string[];
+  /**
+   * Typed ``auth_required`` frame (owner step 1.8): the SED link died mid-turn and the
+   * client is about to refresh the host token and repeat the same turn id once.
+   *
+   * The callback exists so the surface can drop the failed draft before the replay:
+   * the localized "reconnect" text of the failed attempt is not an answer and must not
+   * stay on screen while the retry streams.
+   */
+  onAuthRequired?: (turnId: string) => void;
+  /**
+   * Turn id for the ONE idempotent replay after an `auth_required` frame (owner step 1.8).
+   * Set by the healer itself, never by a caller: the retry must reuse the failed turn's
+   * id so the server replaces that turn instead of appending a twin.
+   */
+  turnId?: string;
 };
 
 /**
@@ -739,6 +754,7 @@ export async function processIntentStream(
       body: JSON.stringify({
         text,
         thread_id: threadId,
+        ...(handlers.turnId ? { turn_id: handlers.turnId } : {}),
         ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
         ...(composerMode ? { composer_mode: composerMode } : {}),
         ...(attachedSkills.length > 0 ? { attached_skills: attachedSkills } : {}),
@@ -787,6 +803,13 @@ export async function processIntentStream(
   let answerAccumulated = '';
   let textAccumulated = '';
   let hasTextDelta = false;
+  /**
+   * Turn id from the typed `auth_required` frame (owner step 1.8): the SED link is
+   * fixable, so the widget re-exchanges the host token and repeats this turn ONCE under
+   * the same id. Stop codes (403/429/502) never re-enter here — `fetchWithAuth` returns
+   * them as responses, and the retry path does not swallow them.
+   */
+  let authRequiredTurnId: string | null = null;
 
   const flushBlock = (block: string) => {
     const lines = block.split('\n');
@@ -875,6 +898,17 @@ export async function processIntentStream(
     if (eventName === 'done') {
       return;
     }
+    if (eventName === 'auth_required') {
+      // Typed, not prose: the answer already carries the localized "reconnect" copy;
+      // this frame only says the retry is worth exactly one attempt and under which id.
+      if (typeof payload.turn_id === 'string' && payload.turn_id.trim()) {
+        authRequiredTurnId = payload.turn_id.trim();
+        // Drop the failed draft now, not after the retry: the "reconnect" text of the
+        // failed attempt must not stay on screen as if it were the answer.
+        handlers.onAuthRequired?.(authRequiredTurnId);
+      }
+      return;
+    }
     if (eventName === 'error') {
       // F27: a machine reason (`empty_turn_text`) is translated by the catalog; any other
       // detail is the server's own text, which this client has always surfaced as-is.
@@ -909,6 +943,17 @@ export async function processIntentStream(
   }
 
   if (streamError) throw new Error(streamError);
+  if (authRequiredTurnId !== null && handlers.turnId === undefined && !signal?.aborted) {
+    // One replay, same turn id: the exchange must land before the request is repeated,
+    // and a stop code from that exchange propagates instead of looping. This runs
+    // BEFORE the missing-result check on purpose — the failed stream carries no result,
+    // and throwing here is exactly what made the heal unreachable.
+    await ensureAccessToken(userId, orgId, true);
+    return processIntentStream(text, threadId, userId, orgId, attachmentIds, {
+      ...handlers,
+      turnId: authRequiredTurnId,
+    });
+  }
   if (!result) throw new Error(t('error.requestFailed'));
   return result;
 }
@@ -1579,7 +1624,7 @@ export type SkillFileContentPayload = {
   truncated: boolean;
 };
 
-/** Plugin catalog (ADR-0043 S3): what this deployment can actually run. */
+/** Plugin catalog (ADR-0043 S3/S4.0/S4.1): what this deployment can actually run. */
 export type PluginCredentialPayload = {
   key: string;
   purpose: string;
@@ -1587,24 +1632,66 @@ export type PluginCredentialPayload = {
   secret: boolean;
 };
 
-export type PluginCardPayload = {
+/** Connector state the server derived from the caller's row; never `null` here. */
+export type ConnectorConnectionState = 'not_connected' | 'connected' | 'expired';
+
+/** What the card button does — decided on the server, mirrored for exhaustiveness. */
+export type PluginAction = 'use' | 'sign_in' | 'connect_account' | 'reconnect' | 'unavailable';
+
+type PluginCardCommon = {
   id: string;
   name: string;
   description: string;
-  kind: 'document_tool' | 'connector';
   area: string;
-  status: 'installed' | 'available' | 'unavailable';
+  action: PluginAction;
   missing_credentials: PluginCredentialPayload[];
-  scopes: string[];
-  reason: string | null;
 };
+
+/**
+ * Built-in document tool: `status: "installed"` and **no** `connection` /
+ * `admin_configured` fields — there is nothing to connect, so `null` would only invite
+ * the UI to ask "connected?" about PDF.
+ */
+export type BuiltinPluginCardPayload = PluginCardCommon & {
+  kind: 'document_tool';
+  status: 'installed';
+};
+
+/** External service connector: deployment client + the caller's own connection. */
+export type ConnectorPluginCardPayload = PluginCardCommon & {
+  kind: 'connector';
+  provider: 'google' | 'microsoft' | '';
+  /**
+   * `true`/`false` — настроил ли администратор OAuth-клиент; `null` — администратор тут
+   * ни при чём (ящик IMAP настраивает сам пользователь). `false` и `null` не
+   * взаимозаменяемы: первое даёт «Недоступно», второе — форму подключения.
+   */
+  admin_configured: boolean | null;
+  /**
+   * Опубликован ли MCP-сервер инструмента. Отдельный факт от `admin_configured`:
+   * клиент может быть настроен до появления сервера — вход тогда работает, а
+   * «Использовать» ещё нет.
+   */
+  tools_ready: boolean;
+  /** Связь **вызывающего** с коннектором. */
+  connection: ConnectorConnectionState;
+  /** "Аккаунт: user@gmail.com" — подпись из OIDC userinfo, не секрет. */
+  account_label?: string | null;
+  connected_at?: string | null;
+  expires_at?: string | null;
+  scopes?: string[];
+  /** `not_configured` / `account_not_connected` / `session_expired` / `tool_not_published`. */
+  reason?: string | null;
+};
+
+export type PluginCardPayload = BuiltinPluginCardPayload | ConnectorPluginCardPayload;
 
 /**
  * Read the deployment's plugin catalog.
  *
- * The backend decides `installed` from the MCP registry, so the page cannot offer a
- * connector this deployment has no configuration for — the mock catalog it replaces
- * showed Gmail installed while every send would have failed.
+ * The backend decides both facts — what this deployment configured and what the caller
+ * allowed — so the page cannot offer a connector that has no client or no link. The mock
+ * catalog this replaces showed Gmail installed while every send would have failed.
  */
 export async function listPlugins(
   userId?: string | null,
@@ -1615,6 +1702,46 @@ export async function listPlugins(
   if (!res.ok) throw await apiFailure(res);
   const json = (await res.json()) as { items?: PluginCardPayload[] };
   return json.items ?? [];
+}
+
+/**
+ * Начать вход в коннектор: сервер вернёт URL согласия провайдера.
+ *
+ * Сам браузер уходит по этому адресу, поэтому токенов в ответе нет, а state и
+ * PKCE-проверка живут на сервере. Cookie-привязка ставится тем же ответом.
+ */
+export async function startConnectorConnect(
+  pluginId: string,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<{ authorize_url: string }> {
+  const res = await fetchWithAuth(
+    `/connectors/${encodeURIComponent(pluginId)}/connect`,
+    { method: 'POST' },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  return (await res.json()) as { authorize_url: string };
+}
+
+/**
+ * Отключить аккаунт: сервер отзывает токен у провайдера (если тот это умеет), удаляет
+ * связь и шифротекст. Идемпотентно.
+ */
+export async function disconnectConnector(
+  pluginId: string,
+  userId?: string | null,
+  orgId?: string | null
+): Promise<{ disconnected: boolean }> {
+  const res = await fetchWithAuth(
+    `/connectors/${encodeURIComponent(pluginId)}/connection`,
+    { method: 'DELETE' },
+    userId,
+    orgId
+  );
+  if (!res.ok) throw await apiFailure(res);
+  return (await res.json()) as { disconnected: boolean };
 }
 
 /** Read the product skill catalog — the same list the agent routes over. */

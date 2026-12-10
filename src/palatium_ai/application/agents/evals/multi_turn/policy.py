@@ -1,6 +1,11 @@
 # src/palatium_ai/application/agents/evals/multi_turn/policy.py
 
-"""§5 multi-turn fixture floor + sha256 pins (hand-authored dialogs)."""
+r"""§5 multi-turn fixture floor + sha256 pins (hand-authored dialogs).
+
+``sha256`` is the canonical LF-normalised digest (``\\r\\n`` collapsed to ``\\n``, see
+application/agents/evals/canonical_hash.py): one value for a CRLF working copy and a clean
+LF checkout, so the pin describes the dialog and not ``core.autocrlf``.
+"""
 
 from __future__ import annotations
 
@@ -29,37 +34,37 @@ MULTI_TURN_REVISIONS: tuple[MultiTurnRevision, ...] = (
     MultiTurnRevision(
         case_id="mt_like_last_time_with_prior",
         relative_path="dialogs/like_last_time_with_prior.json",
-        sha256="06124ce3bab866dc8fdcc5280e397f986c12ea5c72a3b1c9404aecc65d2dc796",
+        sha256="e4bb23ae2ddfdd3212188b89f395f5ae16ebdf7f9181808b51719a04c009ee80",
         changed_on="2026-11-16",
     ),
     MultiTurnRevision(
         case_id="mt_topic_switch",
         relative_path="dialogs/topic_switch.json",
-        sha256="e041695067fdba7b14bdd50dc21a3be755cb2237ee99b4c62495f11da1b5c992",
+        sha256="e0a5a07d3ef3de7d134b05346f425f5f7580dbb4793ee6a181b739cf78f3c034",
         changed_on="2026-11-16",
     ),
     MultiTurnRevision(
         case_id="mt_requirement_refine",
         relative_path="dialogs/requirement_refine.json",
-        sha256="9772d8178f1a290efac141115d2b5fe89102b7d19a7213a9ca8d842a9714ca77",
+        sha256="bb1bf4789da7be1f8f6eb4d2916c79bf1b92d2f8a68731903d0b922987774d14",
         changed_on="2026-11-16",
     ),
     MultiTurnRevision(
         case_id="mt_correction_accept",
         relative_path="dialogs/correction_accept.json",
-        sha256="7979fa8ef220c529f0ae39478e459da786879a0095f2e91d35ce7f5b73a32559",
+        sha256="38a905b6d61e3f416303c29522a225a393bd348b4cae8d06019ab52e7763f197",
         changed_on="2026-11-16",
     ),
     MultiTurnRevision(
         case_id="mt_explicit_reset",
         relative_path="dialogs/explicit_reset.json",
-        sha256="cf9a20974be5421c648b70d77b0c1163ab4a87bf76efa1f7cead268ca218a3d1",
+        sha256="b0eb2260c5398c1187b8b2c6e99ccc750914c7188c7ec98cd3a78ce0897265cd",
         changed_on="2026-11-16",
     ),
     MultiTurnRevision(
         case_id="mt_reset_then_incomplete",
         relative_path="dialogs/reset_then_incomplete.json",
-        sha256="58f0f9ef44e40e8ae35b0b323a3f3fbf290010ebe2992c2c163641213e83b1f4",
+        sha256="0e0b45104d2631646ad967032e7c18126f996da06668ef62ab6c7a88e18cc657",
         changed_on="2026-11-16",
     ),
 )

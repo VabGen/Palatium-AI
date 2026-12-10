@@ -6,6 +6,7 @@ import {
   TRAY_PLUGIN_IDS,
 } from '../lib/pluginLayout';
 import type { PluginItem } from '../lib/pluginCatalog';
+import { isUsable } from '../lib/pluginCatalog';
 import { usePluginCatalog } from '../lib/usePluginCatalog';
 import { PluginLogo } from './ui/PluginLogo';
 import { PopoverSurface } from './ui/PopoverSurface';
@@ -55,7 +56,7 @@ export function PluginsPopover({ onManage, onUsePlugin, disabled }: PluginsPopov
 
   const trayLogos = pickPlugins(catalog.items, TRAY_PLUGIN_IDS);
   const recommended = pickPlugins(catalog.items, RECOMMENDED_PLUGIN_IDS);
-  const installed = pickPlugins(catalog.items, POPOVER_INSTALLED_PLUGIN_IDS);
+  const installed = pickPlugins(catalog.items, POPOVER_INSTALLED_PLUGIN_IDS).filter(isUsable);
   /* «Установить» здесь ведёт на витрину: там сказано, чего именно не хватает, и можно
      перепроверить реестр. Тост «появится позже» не отвечал на вопрос «почему». */
   const install = () => {

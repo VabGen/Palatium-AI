@@ -1,0 +1,19 @@
+{
+  "schema": "agent_p8_diagnosis_dataset/1",
+  "generated_at": "2026-12-08T07:12:37+00:00",
+  "file_count": 10,
+  "expected_file_count": 10,
+  "files": {
+    "p_dept_colloquial__no_file__expired__r1.json": "6b192fd64b6904bc4a9e4ddb31c919cd883d2a09fb592965946027dbdcdf0f51",
+    "p_dept_colloquial__no_file__expired__r2.json": "765fc75fdb7f4bc8545a4bb158f89b9065320e6f5203dafa67ad44a278c7f8a4",
+    "p_dept_colloquial__no_file__expired__r3.json": "67d591970ab205f771d6d27c0c09370b8173bb70f9e775f70367acd8eb71f0bc",
+    "p_dept_colloquial__no_file__expired__r4.json": "65662538fc380db67f6583b86345ef4de2cff13d5eaf70c2db05368edb1362b4",
+    "p_dept_colloquial__no_file__expired__r5.json": "29c0ce887194a30f6829d30e5b78e564d5af5dc6f12005e38765578e0ba8b807",
+    "p_self_summary__no_file__expired__r1.json": "f6e94edc5b992260526fcdf99bdde273dbdfb94f9bf955bf0816f2a47fc9f7b0",
+    "p_self_summary__no_file__expired__r2.json": "86eb244b2b51eb2a832d124a4538f8feed5b6afc22b7ce52e0c889fcb47f8414",
+    "p_self_summary__no_file__expired__r3.json": "2a2164beb030206c69c04d5e602b6f02a84ee59dc5243642be17288d803ed20d",
+    "p_self_summary__no_file__expired__r4.json": "853b7c811d661b12fae245e6d274e10c466c3eed3cf37607cb72a9926ced256c",
+    "p_self_summary__no_file__expired__r5.json": "39d8f51ea11b5f376cefa15c82f5f43434c84adf22dbcb1fe587a9220d0194ce"
+  },
+  "set_sha256": "0343338a2be5f6751620cd7cb33aff17ad24937ff33eb50cfae17036a8d456e7"
+}

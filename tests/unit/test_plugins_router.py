@@ -110,10 +110,27 @@ def test_without_oauth_client_connectors_are_unavailable(monkeypatch: pytest.Mon
     assert len(body["items"]) == 8
     gmail = _item(body, "gmail")
     assert gmail["admin_configured"] is False
-    assert gmail["connection"] is None
+    assert gmail["connection"] == "not_connected"
     assert gmail["action"] == "unavailable"
     assert gmail["reason"] == "not_configured"
     assert _item(body, "pdf")["action"] == "use"
+
+
+def test_builtin_tools_carry_status_and_no_connection_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Встроенный инструмент отдаёт `status: installed` и не имеет connection/admin_configured.
+
+    Не `null`, а именно отсутствие: `null` читался бы как «состояние неизвестно», и UI
+    снова начал бы спрашивать «подключено?» у PDF.
+    """
+    client = _client(monkeypatch, servers=[])
+
+    pdf = _item(client.get("/plugins/").json(), "pdf")
+
+    assert pdf["kind"] == "document_tool"
+    assert pdf["status"] == "installed"
+    assert "connection" not in pdf
+    assert "admin_configured" not in pdf
+    assert "scopes" not in pdf
 
 
 def test_configured_client_asks_the_user_to_sign_in(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,7 +145,7 @@ def test_configured_client_asks_the_user_to_sign_in(monkeypatch: pytest.MonkeyPa
 
     gmail = _item(body, "gmail")
     assert gmail["admin_configured"] is True
-    assert gmail["connection"] is None
+    assert gmail["connection"] == "not_connected"
     assert gmail["action"] == "sign_in"
     assert gmail["missing_credentials"] == []
     assert _item(body, "pdf")["action"] == "use"
@@ -263,5 +280,41 @@ def test_missing_store_means_not_connected(monkeypatch: pytest.MonkeyPatch) -> N
 
     gmail = _item(client.get("/plugins/").json(), "gmail")
 
-    assert gmail["connection"] is None
+    assert gmail["connection"] == "not_connected"
     assert gmail["action"] == "sign_in"
+
+
+def test_account_label_reaches_the_card_but_secret_ref_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Подпись аккаунта — для человека; адрес секрета — внутренняя деталь.
+
+    `secret_ref` не секрет, но и не данные витрины: лишнее поле в ответе — это лишний
+    канал, через который однажды утечёт не то.
+    """
+    connections = _Connections(
+        [
+            PluginConnection(
+                plugin_id="gmail",
+                status="connected",
+                account_label="user@gmail.com",
+                secret_ref="connector:gmail",
+                scopes=("https://www.googleapis.com/auth/gmail.readonly",),
+            )
+        ]
+    )
+    client = _client(
+        monkeypatch,
+        servers=["gmail"],
+        settings=_settings(google=True),
+        connections=connections,
+    )
+
+    response = client.get("/plugins/")
+    gmail = _item(response.json(), "gmail")
+
+    assert gmail["account_label"] == "user@gmail.com"
+    # Права — из каталога: карточка показывает, что попросит вход, а не что записала строка.
+    assert "https://www.googleapis.com/auth/gmail.readonly" in gmail["scopes"]
+    assert "secret_ref" not in gmail
+    assert "connector:gmail" not in response.text

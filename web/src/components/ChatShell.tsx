@@ -1918,6 +1918,15 @@ export function ChatShell() {
         onHop: node => setPendingNode(node),
         // Что понято — детерминированная строка сервера, до первого контента.
         onLead: text => setPendingLead(text),
+        // Ход упал на истёкшем токене СЭД: клиент обновит токен и повторит тот же ход.
+        // Неудачный черновик («выполните повторную авторизацию») снимаем сразу — он
+        // не ответ, а повтор принесёт настоящий текст заново.
+        onAuthRequired: () => {
+          hasTextDelta = false;
+          hasTypedPreview = false;
+          clearMarkdownStreamPreview();
+          clearStreamPreview();
+        },
       });
       const hydratedCards = await hydratePendingHitlCards(
         fieldsFromFormatterResult(result).hitlCards,

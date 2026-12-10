@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
 
+from palatium_ai.domain.memory.replay import ReplayPlan
 from palatium_ai.domain.memory.turns import DialogRole, DialogTurn, DialogTurnWindow
 
 
@@ -74,6 +75,23 @@ class DialogTurnStore(Protocol):
         """Keep the first ``keep`` turns (by seq); delete the rest. Returns deleted count.
 
         ``keep=0`` clears the transcript. Used by user Edit (Big Tech rewind).
+        """
+        ...
+
+    async def claim_turn_replay(
+        self,
+        *,
+        thread_id: str,
+        task_id: str,
+        content: str,
+        payload: dict[str, Any] | None = None,
+    ) -> ReplayPlan:
+        """Atomically decide and apply a repeated turn id (owner step 1.8).
+
+        One transaction under the thread lock: read the tail, plan with
+        ``domain.memory.replay.plan_turn_replay``, delete exactly the failed pair by id and
+        append the retry's user turn when the plan says so. A duplicate retry (another tab
+        already claimed the id) writes nothing. Returns the plan that was executed.
         """
         ...
 

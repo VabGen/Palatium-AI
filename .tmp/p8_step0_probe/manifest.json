@@ -1,0 +1,10 @@
+{
+  "schema": "agent_p8_diagnosis_dataset/1",
+  "generated_at": "2026-12-08T06:57:23+00:00",
+  "file_count": 1,
+  "expected_file_count": 1,
+  "files": {
+    "d13__no_file__valid__r1.json": "46875c7592ac920f418a04f282065e833473a1cfd006e12068273ba1d7cc5a11"
+  },
+  "set_sha256": "3f100be1c5df19b481c34b4d786ec9e7cf9f4a03e6f7653c11a8a5e641f0a804"
+}

@@ -200,6 +200,16 @@ def align_formatter_meta(document: ContentDocument, task_input: FormatterInput) 
     # fallback): internal contract vocabulary the model mirrored from our payload/prompts
     # must not reach blocks, card labels or the persisted transcript (020, 055).
     document = InternalVocabularyPolicy.sanitize_document(document)
+    # G14: a contact value (phone, email, extension) is shown only when this turn's own
+    # words asked for it. The self-card carries all three for every employee; printing
+    # them in an answer to «кто я» is disclosure nobody requested. Same boundary as the
+    # vocabulary scrub, so fast path, worker writer and the LLM path cannot drift apart.
+    from palatium_ai.domain.policies.contact_disclosure import ContactDisclosurePolicy
+
+    asked_for_contacts = ContactDisclosurePolicy.asks_for_contacts(
+        task_input.raw_user_text or task_input.context_packet.user_text
+    )
+    document = ContactDisclosurePolicy.sanitize_document(document, asked=asked_for_contacts)
     # V1/S4 rides the same boundary: ``<hitl-*>`` is our notation, never answer text. The
     # parsers strip it in the payload they build, but a document that never sees a parser
     # — ``grounded_render`` projects a worker ``Finding.claim`` verbatim — carried the raw

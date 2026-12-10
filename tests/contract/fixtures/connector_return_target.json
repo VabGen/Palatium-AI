@@ -1,0 +1,9 @@
+{
+  "_comment": "Cross-layer contract: the OAuth callback return target (FastAPI) must open the Plugins view in the hash-routed SPA. read by tests/contract/test_connector_return_target.py and web/tests/unit/connector-return.test.ts",
+  "default_target": "/ui/#/plugins",
+  "example_return": "/ui/?connector=gmail&connector_status=connected#/plugins",
+  "mount_path": "/ui/",
+  "view": "plugins",
+  "status_param": "connector_status",
+  "connector_param": "connector"
+}

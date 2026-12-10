@@ -40,7 +40,11 @@ EMPLOYEE_LOOKUP_TERMS: frozenset[str] = frozenset(
     }
 )
 
-GET_CURRENT_USER_LEXICON = "who am I roles department current user SED. кто я сэд роли подразделение текущий пользователь"
+GET_CURRENT_USER_LEXICON = (
+    "who am I roles department current user SED contacts phone position. "
+    "кто я сэд роли роль подразделение отдел должность контакты контакт телефон "
+    "почта текущий пользователь профиль"
+)
 
 #: Role/department self-card cues (EVAL E2) — never profile ``user.org``.
 EDMS_SELF_IDENTITY_ROLE_TERMS: frozenset[str] = frozenset(
@@ -59,6 +63,50 @@ EDMS_SELF_IDENTITY_ROLE_TERMS: frozenset[str] = frozenset(
 EDMS_SELF_IDENTITY_WHO_TERMS: frozenset[str] = frozenset({"кто", "who"})
 EDMS_SELF_IDENTITY_WHO_ANCHORS: frozenset[str] = frozenset(
     {"сэд", "sed", "edms", "пользователь", "user", "current", "roles", "роли"}
+)
+
+#: Профильные сущности «обо мне» (владелец, шаг 1.11). Это основы слов, а не фразы:
+#: правило — «первое лицо + сущность профиля», поэтому «дай мои контакты», «мой отдел»
+#: и «какая у меня должность» — один и тот же вопрос о себе, а «документы моего отдела»
+#: остаётся поиском (см. ``_SELF_ASK_OBJECT_RE``).
+SELF_PROFILE_STEMS: tuple[str, ...] = (
+    "роль",
+    "роли",
+    "ролей",
+    "подразделение",
+    "отдел",
+    "отдела",
+    "контакт",
+    "контакты",
+    "телефон",
+    "должность",
+    "должности",
+    "профиль",
+    "profile",
+    "role",
+    "roles",
+    "department",
+    "contact",
+    "contacts",
+    "phone",
+    "position",
+)
+
+#: First person that makes the ask about the asker: subject/possessive, plus «у меня»
+#: and «про меня». Dative «мне» is deliberately absent — «покажи мне документы отдела»
+#: is a document ask, and a self-marker there would steal it.
+SELF_ASK_MARKER_RE = re.compile(
+    r"(?<!\w)(?:я|мой|моя|мою|моё|мое|мои|моего|моей|моих|моим|моими|моём|моем|"
+    r"обо\s+мене|про\s+меня|у\s+меня|who\s+am\s+i|my|mine|myself)(?!\w)",
+    re.IGNORECASE,
+)
+
+#: An object of a *document* ask. «документы моего отдела», «поручения моей группы» —
+#: search over an organisational slice, not the user's own profile card.
+_SELF_ASK_OBJECT_RE = re.compile(
+    r"документ|поручен|задач|договор|карточк|вложен|файл|справочник|"
+    r"document|documents|task|tasks|file|files",
+    re.IGNORECASE,
 )
 
 SEARCH_DOCUMENTS_LEXICON = (
@@ -696,11 +744,58 @@ def text_signals_edms_self_identity(task_text: str) -> bool:
     """True when the ask is the authenticated employee (roles/department / «кто я»).
 
     Closed EVAL + ``GET_CURRENT_USER_LEXICON`` tokens — not profile ``user.org``.
+    The domain rule (owner step 1.11) also covers the other reference variants: a
+    first-person ask plus a profile entity is the same question as «кто я», while a
+    document ask about an organisational slice is not (``text_asks_edms_self_profile``).
     """
+    if text_asks_edms_self_profile(task_text):
+        return True
     terms = _local_terms(task_text)
     if terms & EDMS_SELF_IDENTITY_ROLE_TERMS:
         return True
     return bool(terms & EDMS_SELF_IDENTITY_WHO_TERMS) and bool(terms & EDMS_SELF_IDENTITY_WHO_ANCHORS)
+
+
+def _within_one_edit(left: str, right: str) -> bool:
+    """Одна опечатка: заменённая, задвоенная, пропущенная буква или перестановка рядом.
+
+    Перестановка считается одной опечаткой (Damerau): «отдле» вместо «отдел» — самый
+    частый вид опечатки на клавиатуре, и без него правило теряло бы инструмент.
+    """
+    if left == right:
+        return True
+    if abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) == len(right):
+        diff = [index for index, (a, b) in enumerate(zip(left, right, strict=True)) if a != b]
+        if len(diff) == 1:
+            return True
+        return len(diff) == 2 and diff[1] == diff[0] + 1 and left[diff[0]] == right[diff[1]] and left[diff[1]] == right[diff[0]]
+    shorter, longer = (left, right) if len(left) < len(right) else (right, left)
+    return any(longer[:index] + longer[index + 1 :] == shorter for index in range(len(longer)))
+
+
+def _matches_self_profile_stem(token: str) -> bool:
+    """Stem or one-letter-typo match against the closed profile vocabulary."""
+    return any(token.startswith(stem) or stem.startswith(token) or _within_one_edit(token, stem) for stem in SELF_PROFILE_STEMS)
+
+
+def text_asks_edms_self_profile(task_text: str) -> bool:
+    """True for «мой отдел» / «дай мои контакты» / «какие у меня роли» (step 1.11).
+
+    Structural composition, not a phrase list: a first-person marker plus a profile
+    entity (role, department, contacts, position), and no document object. Roster asks
+    («кто работает в моём отделе») stay on ``list_department_employees``: they ask for
+    other people, not for the asker's own card.
+    """
+    raw = (task_text or "").strip()
+    if not raw or SELF_ASK_MARKER_RE.search(raw) is None:
+        return False
+    if _SELF_ASK_OBJECT_RE.search(raw) is not None:
+        return False
+    if text_asks_org_roster(raw):
+        return False
+    return any(_matches_self_profile_stem(token) for token in _local_terms(raw))
 
 
 def _local_terms(text: str) -> set[str]:

@@ -9,7 +9,7 @@
  * prose, as on kimi.ai) still Preview as one page: the host stitches every web
  * asset from the document into the active HTML (CSS → ``<style>``, JS →
  * ``<script>``). External scripts/modules/frames are stripped; a CSP meta blocks
- * network I/O. Python/Run stays deferred behind HITL + sandbox (020).
+ * network I/O. Python Run executes server-side behind the same click (ADR 0044).
  */
 import { resolveCodeLanguage } from './codeHighlight';
 import type { CodeBlock, ContentBlock } from '../types/contentDocument';

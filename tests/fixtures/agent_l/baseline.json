@@ -1,0 +1,428 @@
+{
+  "schema": "agent_l_baseline/1",
+  "recorded_at": "2026-12-08T01:58:02+00:00",
+  "source": "tests/fixtures/agent_p8/* (5 runs per case, pre-Step-1 artifacts)",
+  "min_delta": 0.1,
+  "cases": {
+    "L1": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L2": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L3": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L4": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L5": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L6": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L7": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L8": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L9": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L10": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L11": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L12": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L13": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L14": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L15": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L16": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L17": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L18": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ],
+    "L19": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L20": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L21": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L22": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L23": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L24": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L25": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L26": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L27": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L28": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L29": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L30": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L31": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L32": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L33": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L34": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L35": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L36": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L37": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L38": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L39": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L40": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L41": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L42": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L43": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L44": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L45": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L46": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L47": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L48": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L49": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L50": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L51": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L52": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L53": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L54": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L55": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L56": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L57": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L58": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "L59": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "L60": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  }
+}

@@ -150,3 +150,61 @@ describe('host refresh', () => {
     await expect(pending).resolves.toBe('tok-2');
   });
 });
+
+/** JWT без подписи: тесту нужен только `exp`, подпись проверяет сервер. */
+function fakeSedJwt(expiresInSeconds: number, nowMs: number = Date.now()): string {
+  const payload = { exp: Math.floor(nowMs / 1000) + expiresInSeconds };
+  const encoded = btoa(JSON.stringify(payload)).replace(/\+/g, '-').replace(/\//g, '_');
+  return `header.${encoded}.signature`;
+}
+
+describe('proactive SED refresh (owner step 1.8)', () => {
+  it('asks the host for a new Канцлер token at ~80 % of its TTL, not at expiry', async () => {
+    vi.useFakeTimers();
+    setRuntimeMode('host');
+    const events = requestedEvents();
+
+    setSedToken(fakeSedJwt(100));
+    // 79 секунд из 100 — токен ещё живой, обновление было бы лишним обращением к СЭД.
+    await vi.advanceTimersByTimeAsync(79_000);
+    expect(events).toHaveLength(0);
+
+    // 80 % — запрос уходит, и это ОДИН запрос: ход не должен ждать истечения.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(events).toHaveLength(1);
+  });
+
+  it('drops the pending timer when the token is cleared', async () => {
+    vi.useFakeTimers();
+    setRuntimeMode('host');
+    const events = requestedEvents();
+
+    setSedToken(fakeSedJwt(100));
+    setSedToken(null);
+    await vi.advanceTimersByTimeAsync(100_000);
+
+    expect(events).toHaveLength(0);
+  });
+
+  it('does not schedule anything for a token without a readable exp', async () => {
+    vi.useFakeTimers();
+    setRuntimeMode('host');
+    const events = requestedEvents();
+
+    setSedToken('kancler-access');
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+
+    expect(events).toHaveLength(0);
+  });
+
+  it('stays silent outside host mode even if a token carried an exp', async () => {
+    vi.useFakeTimers();
+    setRuntimeMode('standalone');
+    const events = requestedEvents();
+
+    setSedToken(fakeSedJwt(100));
+    await vi.advanceTimersByTimeAsync(100_000);
+
+    expect(events).toHaveLength(0);
+  });
+});

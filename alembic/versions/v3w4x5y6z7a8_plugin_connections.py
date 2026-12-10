@@ -37,8 +37,7 @@ POLICY_NAME = "plugin_connections_user_isolation"
 # Fail-closed: unset/empty palatium.user_id → no rows (060). A connector link is a
 # user's grant of access; a query without a scope must see none of them.
 _POLICY_PREDICATE = (
-    "nullif(current_setting('palatium.user_id', true), '') IS NOT NULL "
-    "AND user_id = current_setting('palatium.user_id', true)"
+    "nullif(current_setting('palatium.user_id', true), '') IS NOT NULL AND user_id = current_setting('palatium.user_id', true)"
 )
 
 

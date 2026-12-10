@@ -27,6 +27,7 @@ from palatium_ai.application.services.intent_turn_helpers import (
     turn_revision,
     write_audit,
 )
+from palatium_ai.application.services.turn_persistence import is_turn_persistence_suppressed
 from palatium_ai.application.services.turn_state_session_repo import project_turn_state
 from palatium_ai.core.config.settings import get_settings
 from palatium_ai.core.logging import get_logger
@@ -645,7 +646,7 @@ class IntentHitlFlow:
         # choice resume is a new document (RevisionPolicy). One computation feeds both the
         # persisted payload and the caller, so live and hydrated turns never disagree.
         revision = turn_revision(formatted, final_state)
-        if self._dialog_turn_store is not None:
+        if self._dialog_turn_store is not None and not is_turn_persistence_suppressed():
             await self._dialog_turn_store.append_turn(
                 thread_id=thread_id,
                 role="assistant",
@@ -861,7 +862,7 @@ class IntentHitlFlow:
             hitl_cards=(card,),
             error=None,
         )
-        if self._dialog_turn_store is not None:
+        if self._dialog_turn_store is not None and not is_turn_persistence_suppressed():
             await self._dialog_turn_store.append_turn(
                 thread_id=thread_id,
                 role="assistant",

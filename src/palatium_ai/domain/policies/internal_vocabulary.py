@@ -112,7 +112,25 @@ _BARE_TERM_RE = re.compile(rf"(?<![A-Za-z0-9_])(?P<term>{_TERM_ALTERNATION})(?![
 _ATTACHMENT_REF_RE = re.compile(rf"attachment:(?:(?P<id>{_UUID}):)?(?P<name>[^\s,;)\]]+)")
 _ATTACHMENT_ID_ONLY_RE = re.compile(rf"attachment:(?P<id>{_UUID})")
 _MCP_REF_RE = re.compile(r"mcp:[A-Za-z0-9_]+\.[A-Za-z0-9_]+")
+#: ``(employee_id: 550e8400-…)`` and ``employee_id: 550e8400-…`` — an internal field
+#: label printed next to its value. The label is ours, the value is traffic; replacing
+#: only the value leaves ``(employee_id: файл)``, which reads as our schema leaking and
+#: still fails ``no_internal_ids``. The *enclosure* goes as a whole (owner, 2026-12-08).
+#: The value is one token by construction: a sentence that merely starts with the label
+#: keeps its prose.
+_ID_VALUE = rf"(?:{_UUID}|[0-9A-Za-z._-]{{1,64}})"
+_LABELLED_ID_PAREN_RE = re.compile(
+    rf"[ \t]*\(\s*(?:employee_id|document_id|user_id|attachment_id)\s*[:=]\s*{_ID_VALUE}\s*\)",
+    re.IGNORECASE,
+)
+_LABELLED_ID_BARE_RE = re.compile(
+    rf"(?<![A-Za-z0-9_])(?:employee_id|document_id|user_id|attachment_id)\s*[:=]\s*{_ID_VALUE}",
+    re.IGNORECASE,
+)
 _BARE_UUID_RE = re.compile(rf"(?<![0-9a-fA-F-]){_UUID}(?![0-9a-fA-F-])")
+#: After an enclosure is dropped, a colon that introduced it may dangle before a
+#: separator («Карточка: , затем…»). Removed only on the path where a label went.
+_DANGLING_SEPARATOR_RE = re.compile(r"[ \t]*:[ \t]*(?=[,;.!?])")
 _WHITESPACE_RUN_RE = re.compile(r"[ \t]{2,}")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:!?)\]])")
 
@@ -150,7 +168,19 @@ _MAX_STYLE_TAIL = 40
 
 #: Literal markers that only mean something once fully assembled. A token stream
 #: that cuts one in half paints the prefix before the sanitiser can see the term.
-_STREAM_ANCHORS: tuple[str, ...] = ("attachment:", *tuple(INTERNAL_TERM_REPLACEMENTS))
+_STREAM_ANCHORS: tuple[str, ...] = (
+    "attachment:",
+    *(f"{label}:" for label in ("employee_id", "document_id", "user_id", "attachment_id")),
+    *(f"({label}" for label in ("employee_id", "document_id", "user_id", "attachment_id")),
+    *tuple(INTERNAL_TERM_REPLACEMENTS),
+)
+#: An unterminated ``(employee_id: …`` tail: the label is visible, the closing paren is
+#: not, so the enclosure cannot be removed yet — hold it instead of painting it.
+_LABELLED_ID_TAIL_RE = re.compile(
+    r"\(\s*(?:employee_id|document_id|user_id|attachment_id)\s*[:=][^)\n]*$|"
+    r"(?<![A-Za-z0-9_])(?:employee_id|document_id|user_id|attachment_id)\s*[:=][^\s)\n]*$",
+    re.IGNORECASE,
+)
 #: An unterminated ``attachment:<uuid>[:name]`` reference held until a delimiter.
 _REF_DELIMITER_RE = re.compile(r"[\s,;)\]]")
 #: Style identifier standing alone (no partial-token handling here — ``safe_cut`` owns that).
@@ -214,9 +244,16 @@ class InternalVocabularyPolicy:
         cleaned = _SELF_ID_RU_RE.sub(lambda m: f"{m.group('prefix')}{ASSISTANT_NAME}", cleaned)
         cleaned = _SELF_ID_EN_RE.sub(lambda m: f"{m.group('prefix')}{ASSISTANT_NAME}", cleaned)
         cleaned = _ATTACHMENT_REF_RE.sub(_attachment_ref_replacement, cleaned)
-        cleaned = _ATTACHMENT_ID_ONLY_RE.sub("файл", cleaned)
+        # A bare internal id is not a file (G13): substituting «файл» claimed the id *was*
+        # one — «(employee_id: файл)» — and put a word into the answer the user never
+        # received. The reference goes with the id; the surrounding prose stays.
+        cleaned = _ATTACHMENT_ID_ONLY_RE.sub("", cleaned)
         cleaned = _MCP_REF_RE.sub("инструмент", cleaned)
-        cleaned = _BARE_UUID_RE.sub("файл", cleaned)
+        # Label + value together, before the bare-uuid rule can leave the label behind.
+        without_enclosures = _LABELLED_ID_PAREN_RE.sub("", cleaned)
+        without_enclosures = _LABELLED_ID_BARE_RE.sub("", without_enclosures)
+        cleaned = _DANGLING_SEPARATOR_RE.sub("", without_enclosures) if without_enclosures != cleaned else without_enclosures
+        cleaned = _BARE_UUID_RE.sub("", cleaned)
         cleaned = _BACKTICKED_TERM_RE.sub(lambda m: _replacement(m.group("term")), cleaned)
         cleaned = _BARE_TERM_RE.sub(lambda m: _replacement(m.group("term")), cleaned)
         cleaned = _WHITESPACE_RUN_RE.sub(" ", cleaned)
@@ -229,6 +266,8 @@ class InternalVocabularyPolicy:
             or _ATTACHMENT_REF_RE.search(text)
             or _MCP_REF_RE.search(text)
             or _BARE_UUID_RE.search(text)
+            or _LABELLED_ID_PAREN_RE.search(text)
+            or _LABELLED_ID_BARE_RE.search(text)
             or _SELF_ID_RU_RE.search(text)
             or _SELF_ID_EN_RE.search(text)
             or _STYLE_SPAN_RE.search(text)
@@ -298,6 +337,7 @@ class InternalVocabularyPolicy:
             len(text),
             cls._anchor_cut(text),
             cls._ref_cut(text),
+            cls._labelled_id_cut(text),
             cls._self_id_cut(text),
             cls._placeholder_cut(text),
             page_marker_hold_start(text),
@@ -330,6 +370,21 @@ class InternalVocabularyPolicy:
         if start < 0 or len(text) - start > _MAX_HELD_REF_CHARS:
             return len(text)
         return len(text) if _REF_DELIMITER_RE.search(text, start) else start
+
+    @classmethod
+    def _labelled_id_cut(cls, text: str) -> int:
+        """Hold a trailing ``(employee_id: …`` until the enclosure closes.
+
+        The enclosure is removed as a whole; painting ``(employee_id: 550e84`` now and
+        closing the paren in the next frame would leave the label visible forever,
+        because an already-emitted delta is not re-sanitised (020).
+        """
+        match = _LABELLED_ID_TAIL_RE.search(text)
+        if match is None:
+            return len(text)
+        if len(text) - match.start() > _MAX_HELD_REF_CHARS:
+            return len(text)
+        return match.start()
 
     @classmethod
     def _self_id_cut(cls, text: str) -> int:
@@ -458,7 +513,7 @@ def _replacement(term: str) -> str:
 def _attachment_ref_replacement(match: re.Match[str]) -> str:
     """Keep the user-facing filename, drop the internal id."""
     name = (match.group("name") or "").strip()
-    return name if name and not _BARE_UUID_RE.fullmatch(name) else "файл"
+    return name if name and not _BARE_UUID_RE.fullmatch(name) else ""
 
 
 __all__ = [

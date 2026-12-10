@@ -9858,6 +9858,91 @@ button.history-sidebar__project-row.is-active {
   background: color-mix(in srgb, var(--kimi-neutral) 8%, transparent);
 }
 
+/* «Недоступно» — не действие, а причина: настройку делает администратор, и кнопка не
+   должна выглядеть нажимаемой (иначе человек ждёт, что клик что-то изменит). */
+.market-card__cta:disabled {
+  color: var(--kimi-labels-tertiary);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.market-card__cta:disabled:hover {
+  background: color-mix(in srgb, var(--kimi-neutral) 5%, transparent);
+}
+
+/* «Отключить» — действие с последствиями: тише основной кнопки, но всё ещё кнопка. */
+.market-card__cta--quiet {
+  background: transparent;
+  color: var(--kimi-labels-secondary);
+}
+
+.market-card__cta--quiet:hover {
+  background: color-mix(in srgb, var(--kimi-neutral) 8%, transparent);
+  color: var(--kimi-labels-primary);
+}
+
+/* Состояние связи видно на карточке и без открытия диалога (ADR-0043 S4.0). */
+.market-card__badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--kimi-accent, #1a7f37) 12%, transparent);
+  color: color-mix(in srgb, var(--kimi-neutral) 70%, transparent);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 18px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.market-card__account {
+  margin: 2px 0 0;
+  color: var(--kimi-labels-tertiary);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Ошибка входа остаётся на странице: тост исчезает, а «Повторить» — нет. */
+.market-page__error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, #d93025 30%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, #d93025 6%, transparent);
+  color: var(--kimi-labels-primary);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+
+.market-page__error-text {
+  flex: 1 1 auto;
+}
+
+.market-page__error-action,
+.market-page__error-dismiss {
+  border: 0;
+  background: transparent;
+  color: var(--kimi-labels-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.market-page__error-dismiss {
+  color: var(--kimi-labels-tertiary);
+  font-size: var(--text-base);
+  line-height: 1;
+}
+
 /* kimi.ai `/plugins` sections: stacked, 24px apart, 2-up 392×82 white cards. */
 .market-plugin-section {
   margin-top: 24px;

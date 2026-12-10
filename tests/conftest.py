@@ -154,6 +154,7 @@ from palatium_ai.domain.mcp.external_schemas import (
     EDMS_SEARCH_TASKS_SCHEMA,
 )
 from palatium_ai.domain.mcp.models import MCPToolCall, MCPToolDescriptor, MCPToolResult, MCPToolSummary
+from palatium_ai.domain.memory.replay import ReplayPlan, plan_turn_replay
 from palatium_ai.domain.memory.turns import DialogTurn, DialogTurnWindow
 
 if TYPE_CHECKING:
@@ -525,6 +526,24 @@ class FakeDialogTurnStore:
         deleted = len(items) - safe_keep
         self._turns[thread_id] = items[:safe_keep]
         return deleted
+
+    async def claim_turn_replay(
+        self,
+        *,
+        thread_id: str,
+        task_id: str,
+        content: str,
+        payload: dict[str, object] | None = None,
+    ) -> ReplayPlan:
+        """Mirror the Postgres claim: plan on the real turns, delete by id, one append."""
+        turns = tuple(self._turns.get(thread_id, []))
+        plan = plan_turn_replay(turns, task_id=task_id)
+        doomed = set(plan.delete_ids)
+        if doomed:
+            self._turns[thread_id] = [turn for turn in turns if turn.id not in doomed]
+        if plan.append_user:
+            await self.append_turn(thread_id=thread_id, role="user", content=content, task_id=task_id, payload=payload)
+        return plan
 
 
 class FakeMCPRegistry:

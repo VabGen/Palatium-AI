@@ -1,0 +1,157 @@
+{
+  "c_code": {
+    "turns": 10,
+    "before": 0.5,
+    "after": 0.5
+  },
+  "c_interactive": {
+    "turns": 10,
+    "before": 0.5,
+    "after": 0.5
+  },
+  "conv": {
+    "turns": 340,
+    "before": 0.6823529411764706,
+    "after": 0.6823529411764706
+  },
+  "d01": {
+    "turns": 20,
+    "before": 0.5,
+    "after": 0.5
+  },
+  "d02": {
+    "turns": 20,
+    "before": 0.5,
+    "after": 0.5
+  },
+  "d03": {
+    "turns": 45,
+    "before": 0.4444444444444444,
+    "after": 0.4444444444444444
+  },
+  "d04": {
+    "turns": 20,
+    "before": 0.5,
+    "after": 0.5
+  },
+  "d05": {
+    "turns": 20,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "d06": {
+    "turns": 20,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "d07": {
+    "turns": 20,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "d08": {
+    "turns": 20,
+    "before": 0.25,
+    "after": 0.25
+  },
+  "d10": {
+    "turns": 20,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "d11": {
+    "turns": 20,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "d12": {
+    "turns": 70,
+    "before": 0.6428571428571429,
+    "after": 0.6428571428571429
+  },
+  "d13": {
+    "turns": 46,
+    "before": 0.21739130434782608,
+    "after": 0.21739130434782608
+  },
+  "d13_contacts": {
+    "turns": 45,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "d13_dept": {
+    "turns": 45,
+    "before": 0.2222222222222222,
+    "after": 0.2222222222222222
+  },
+  "d13_roles": {
+    "turns": 45,
+    "before": 0.2222222222222222,
+    "after": 0.2222222222222222
+  },
+  "d_letter": {
+    "turns": 10,
+    "before": 0.5,
+    "after": 0.5
+  },
+  "f_analysis": {
+    "turns": 15,
+    "before": 0.3333333333333333,
+    "after": 0.3333333333333333
+  },
+  "f_control": {
+    "turns": 15,
+    "before": 0.3333333333333333,
+    "after": 0.3333333333333333
+  },
+  "f_extract": {
+    "turns": 15,
+    "before": 0.3333333333333333,
+    "after": 0.3333333333333333
+  },
+  "f_objection": {
+    "turns": 20,
+    "before": 0.5,
+    "after": 0.5
+  },
+  "f_summary": {
+    "turns": 10,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "f_three": {
+    "turns": 10,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "p_contacts_typo": {
+    "turns": 5,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "p_dept_colloquial": {
+    "turns": 10,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "p_post": {
+    "turns": 5,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "p_role": {
+    "turns": 5,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "p_self_summary": {
+    "turns": 10,
+    "before": 0.0,
+    "after": 0.0
+  },
+  "_all": {
+    "turns": 966,
+    "before": 0.4161490683229814,
+    "after": 0.4161490683229814
+  }
+}

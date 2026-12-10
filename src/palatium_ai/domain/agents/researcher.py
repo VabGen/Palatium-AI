@@ -140,6 +140,11 @@ class ResearcherOutput(BaseModel):
     #: absent for unmeasured turns (no attachment body in hand), and that is different from
     #: "measured empty" — an I7 distinction the graph must not blur (SPEC-001 §5).
     measured: WorkerResult | None = None
+    #: MCP tools that executed successfully and returned a non-empty payload this turn.
+    #: Produced by the tool path itself (``mcp_outcome_to_output``), never parsed from the
+    #: model: it is the measured proof ``ProvenancePolicy`` needs when a structured stub
+    #: yields no quote-backed finding (G12) without inventing one (I3).
+    tool_evidence: tuple[str, ...] = ()
 
 
 class ResearcherTaskResult(TaskResult):
@@ -160,6 +165,8 @@ class ResearcherTaskResult(TaskResult):
     worker_kind: WorkerKind = "researcher"
     worker_language: str = ""
     worker_findings: tuple[str, ...] = ()
+    #: Successful read-tool executions that back this turn (see ``ResearcherOutput``).
+    tool_evidence: tuple[str, ...] = ()
     #: Measured evidence record for an answer written over one attachment (SPEC-001 §5).
     #: ``None`` means "not measured" — no attachment body was in hand — and the log says so
     #: instead of reporting a zero that looks like a violation (I7: no verdict without data).

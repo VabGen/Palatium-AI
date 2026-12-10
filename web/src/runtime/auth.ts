@@ -53,6 +53,71 @@ export function getAuthToken(): string | null {
 export function setSedToken(next: string | null): void {
   const normalized = next?.trim() ?? '';
   sedToken = normalized.length > 0 ? normalized : null;
+  scheduleSedProactiveRefresh();
+}
+
+/**
+ * Доля срока жизни токена, после которой виджет сам просит host обновить Канцлер
+ * access (080: упреждающее обновление, владелец — шаг 1.8).
+ *
+ * 80 %, а не 100 %: запрос из середины хода не должен совпасть с истечением. Порог —
+ * доля, а не секунды: TTL задаёт СЭД, виджет его не назначает.
+ */
+const SED_REFRESH_AT_FRACTION = 0.8;
+
+/** setTimeout держит int32 мс: длиннее ~24.8 суток таймер выстреливает сразу. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+let sedRefreshTimer: number | null = null;
+
+/** `exp` из JWT без проверки подписи. Только срок жизни, не доверие к содержимому. */
+function jwtExpiresAtMs(raw: string): number | null {
+  const parts = raw.split('.');
+  if (parts.length < 2) return null;
+  const payload = parts[1];
+  if (!payload) return null;
+  try {
+    const padded = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=');
+    const claims: unknown = JSON.parse(atob(padded));
+    if (typeof claims !== 'object' || claims === null) return null;
+    const exp = (claims as { exp?: unknown }).exp;
+    return typeof exp === 'number' && Number.isFinite(exp) ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearSedRefreshTimer(): void {
+  if (sedRefreshTimer === null) return;
+  window.clearTimeout(sedRefreshTimer);
+  sedRefreshTimer = null;
+}
+
+/**
+ * Ставит один таймер на ~80 % жизни текущего Канцлер-токена.
+ *
+ * Срабатывание — это тот же `sed:auth-token-requested`, что и при 401: host отвечает
+ * `sed:auth-token-refreshed`, мост обменивает токен. Поэтому упреждение не вводит
+ * второго пути обновления, а просто сдвигает существующий раньше срока.
+ */
+function scheduleSedProactiveRefresh(): void {
+  clearSedRefreshTimer();
+  if (sedToken === null) return;
+  if (typeof window === 'undefined') return;
+  const expiresAt = jwtExpiresAtMs(sedToken);
+  if (expiresAt === null) return;
+  const remaining = expiresAt - Date.now();
+  if (remaining <= 0) return;
+  const delay = Math.min(Math.floor(remaining * SED_REFRESH_AT_FRACTION), MAX_TIMER_DELAY_MS);
+  sedRefreshTimer = window.setTimeout(() => {
+    sedRefreshTimer = null;
+    if (mode !== 'host' || sedToken === null) return;
+    // Отказ виден при следующем запросе (тот же путь, что и 401): здесь только
+    // просьба к host, без пользовательского текста и без цикла повторов.
+    void requestHostTokenRefresh().catch(() => {
+      /* ensureAccessToken surfaces the failure; stop codes do not re-request */
+    });
+  }, delay);
 }
 
 export function getSedToken(): string | null {

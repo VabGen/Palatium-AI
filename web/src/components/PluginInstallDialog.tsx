@@ -1,13 +1,24 @@
 /**
- * "Установить" для коннектора — честный экран требований (ADR-0043 S3).
+ * Диалог карточки коннектора: почему кнопка такая, какая есть (ADR-0043 S3/S4.0).
  *
- * Коннектор нельзя «включить» кнопкой: его запускает MCP-сервер, а серверу нужен OAuth-клиент
- * Google/Entra (или данные ящика). Кнопка, которая врёт «устанавливаю…» и оставляет карточку
- * прежней, — худший вариант: человек не понимает, чего ждать. Поэтому диалог называет ровно
- * то, чего не хватает, даёт скопировать имена ключей и перепроверяет реестр.
+ * Коннектор нельзя «включить» кнопкой: его запускает MCP-сервер, серверу нужен OAuth-клиент
+ * Google/Entra, а пользователю — пройти вход у провайдера. Кнопка, которая врёт
+ * «устанавливаю…» и оставляет карточку прежней, — худший вариант: человек не понимает,
+ * чего ждать. Поэтому диалог называет ровно то, чего не хватает, и не притворяется, что
+ * может это исправить.
  *
- * Почему нельзя ввести ключи здесь: секрет развёртывания — не поле пользователя (ADR-0043,
- * блокер S3). Когда владелец решит, где живут секреты, сюда придёт форма, а не подделка.
+ * Три ветки вместо одной:
+ *  * `unavailable` — настройку выполняет администратор развёртывания; администратору
+ *    показываются имена ключей (сервер отдаёт их только ему), пользователю — нет;
+ *  * `sign_in` / `reconnect` — клиент есть, не хватает входа пользователя. Кнопка —
+ *    «Войти через Google/Microsoft»: `POST /connect` отдаёт URL согласия, браузер уходит
+ *    к провайдеру, возврат приходит на `/callback` и UI читает `connector_status`;
+ *  * `connect_account` — ящик вводит сам пользователь; форма подключения — шаг S6.
+ *
+ * «Проверить снова» остаётся там, где причина неизвестна человеку (администратор мог
+ * только что задать ключи) или ждёт администратора: перечитывание каталога — единственный
+ * честный способ это заметить. Там, где действие — вход, кнопка одна и делает то, что
+ * обещает.
  */
 import { useState } from 'react';
 import toast from 'react-hot-toast';
@@ -17,21 +28,58 @@ import { t } from '../i18n';
 import type { PluginItem } from '../lib/pluginCatalog';
 
 export type PluginInstallDialogProps = {
-  /** Коннектор, на карточке которого нажали «Установить»; `null` — диалог закрыт. */
+  /** Карточка, на кнопке которой нажали; `null` — диалог закрыт. */
   plugin: PluginItem | null;
   checking: boolean;
+  /** Идёт запрос authorize URL: кнопка входа не должна нажиматься дважды. */
+  connecting: boolean;
   onCheck: () => void;
   onClose: () => void;
   /** Подключился после проверки — карточка теперь «Использовать». */
   onUse: (plugin: PluginItem) => void;
+  /** Уйти на страницу согласия провайдера (S4.1). */
+  onConnect: (plugin: PluginItem) => void;
 };
+
+/** Название провайдера для текста кнопки: пользователь должен знать, куда идёт. */
+function providerLabel(provider: PluginItem['provider']): string {
+  if (provider === 'google') return t('plugins.provider.google');
+  if (provider === 'microsoft') return t('plugins.provider.microsoft');
+  return t('plugins.provider.account');
+}
+
+/** Строка состояния: одно предложение, объясняющее именно это действие. */
+function stateNote(plugin: PluginItem): string {
+  switch (plugin.action) {
+    case 'unavailable':
+      /* Две разные причины: нет клиента у администратора — или аккаунт уже подключён,
+         а сервер инструмента ещё не опубликован. Вторая — не «недоступно навсегда». */
+      return plugin.connection === 'connected'
+        ? t('plugins.serverPending')
+        : t('plugins.adminOnly');
+    case 'sign_in':
+      return `${t('plugins.install.signInNote')} ${t('plugins.install.redirectNote', {
+        provider: providerLabel(plugin.provider),
+      })}`;
+    case 'reconnect':
+      return `${t('plugins.install.reconnectNote')} ${t('plugins.install.redirectNote', {
+        provider: providerLabel(plugin.provider),
+      })}`;
+    case 'connect_account':
+      return `${t('plugins.install.accountNote')} ${t('plugins.install.pendingAccount')}`;
+    case 'use':
+      return t('plugins.install.ready', { name: plugin.name });
+  }
+}
 
 export function PluginInstallDialog({
   plugin,
   checking,
+  connecting,
   onCheck,
   onClose,
   onUse,
+  onConnect,
 }: PluginInstallDialogProps) {
   const [copied, setCopied] = useState<string>('');
 
@@ -39,6 +87,11 @@ export function PluginInstallDialog({
 
   const hasDeploymentKey = plugin.missingCredentials.some(item => item.kind === 'deployment');
   const hasAccountKey = plugin.missingCredentials.some(item => item.kind === 'account');
+  /** Вход у провайдера — единственное действие, которое реально подключает аккаунт. */
+  const canSignIn = plugin.action === 'sign_in' || plugin.action === 'reconnect';
+  /* Ящик вводит сам пользователь, но формы ввода ещё нет (S4.3). Кнопка, которая
+     «проверяет» и ничего не меняет, врала бы: честнее «Скоро» и выключенная кнопка. */
+  const mailboxFormPending = plugin.action === 'connect_account';
 
   const copyKey = (key: string) => {
     void navigator.clipboard
@@ -50,34 +103,49 @@ export function PluginInstallDialog({
       .catch(() => toast.error(t('plugins.install.copyFailed')));
   };
 
-  const footer = plugin.installed ? (
+  const footer = (
     <>
       <button type="button" className="kimi-btn kimi-btn--ghost" onClick={onClose}>
         {t('plugins.install.close')}
       </button>
-      <button
-        type="button"
-        className="kimi-btn kimi-btn--primary"
-        onClick={() => onUse(plugin)}
-        data-autofocus
-      >
-        {t('plugins.use')}
-      </button>
-    </>
-  ) : (
-    <>
-      <button type="button" className="kimi-btn kimi-btn--ghost" onClick={onClose}>
-        {t('plugins.install.close')}
-      </button>
-      <button
-        type="button"
-        className="kimi-btn kimi-btn--primary"
-        onClick={onCheck}
-        disabled={checking}
-        data-autofocus
-      >
-        {checking ? t('plugins.install.checking') : t('plugins.install.check')}
-      </button>
+      {plugin.action === 'use' ? (
+        <button
+          type="button"
+          className="kimi-btn kimi-btn--primary"
+          onClick={() => onUse(plugin)}
+          data-autofocus
+        >
+          {t('plugins.use')}
+        </button>
+      ) : canSignIn ? (
+        <button
+          type="button"
+          className="kimi-btn kimi-btn--primary"
+          onClick={() => onConnect(plugin)}
+          disabled={connecting}
+          data-autofocus
+        >
+          {connecting
+            ? t('plugins.install.connecting')
+            : t('plugins.install.continueProvider', {
+                provider: providerLabel(plugin.provider),
+              })}
+        </button>
+      ) : mailboxFormPending ? (
+        <button type="button" className="kimi-btn kimi-btn--primary" disabled data-autofocus>
+          {t('plugins.soon')}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="kimi-btn kimi-btn--primary"
+          onClick={onCheck}
+          disabled={checking}
+          data-autofocus
+        >
+          {checking ? t('plugins.install.checking') : t('plugins.install.check')}
+        </button>
+      )}
     </>
   );
 
@@ -92,15 +160,12 @@ export function PluginInstallDialog({
       footer={footer}
     >
       <div className="plugin-install">
-        {plugin.installed ? (
-          <p className="plugin-install__ready" role="status">
-            {t('plugins.install.ready', { name: plugin.name })}
-          </p>
-        ) : (
-          <p className="plugin-install__note" role="status">
-            {t('plugins.install.notConfigured')}
-          </p>
-        )}
+        <p
+          className={plugin.action === 'use' ? 'plugin-install__ready' : 'plugin-install__note'}
+          role="status"
+        >
+          {stateNote(plugin)}
+        </p>
 
         {plugin.missingCredentials.length > 0 ? (
           <section className="plugin-install__section" aria-label={t('plugins.install.needs')}>
@@ -148,10 +213,10 @@ export function PluginInstallDialog({
           </section>
         ) : null}
 
-        {!plugin.installed && hasDeploymentKey ? (
+        {hasDeploymentKey ? (
           <p className="plugin-install__hint">{t('plugins.install.hintDeployment')}</p>
         ) : null}
-        {!plugin.installed && hasAccountKey ? (
+        {hasAccountKey ? (
           <p className="plugin-install__hint">{t('plugins.install.hintAccount')}</p>
         ) : null}
       </div>

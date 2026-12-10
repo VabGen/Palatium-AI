@@ -107,6 +107,7 @@ from palatium_ai.domain.agents.researcher import (
     ResearcherTaskResult,
 )
 from palatium_ai.domain.attachments.context import AttachmentTurnContext, mime_kind
+from palatium_ai.domain.integrations.tool_access import CONNECTOR_BLOCK_REASONS
 from palatium_ai.domain.mcp.models import ToolExecutionPlan
 from palatium_ai.domain.memory.budget import MemoryPromptBudget
 from palatium_ai.domain.memory.contextualizer import ContextualizerInput, ContextualizerTaskResult
@@ -116,6 +117,7 @@ from palatium_ai.domain.memory.turns import DialogTurnWindow
 from palatium_ai.domain.policies import ContinuityPolicy, MemoryRecallPolicy
 from palatium_ai.domain.policies.attachment_stickiness import AttachmentStickinessPolicy
 from palatium_ai.domain.policies.composer_mode import ComposerModePolicy
+from palatium_ai.domain.policies.contextualizer_rewrite import RewriteAcceptance, RewriteAcceptancePolicy
 from palatium_ai.domain.policies.continuity import EffectiveRoutingIntent
 from palatium_ai.domain.policies.grounding import GroundingPolicy
 from palatium_ai.domain.policies.hop_budget import HopBudgetPolicy
@@ -473,6 +475,66 @@ async def _recall_after_continuity_remap(
     return recall_after
 
 
+def _accepted_ask(
+    *,
+    task_id: str,
+    raw_ask: str,
+    rewritten: str,
+    continuation_kind: str,
+    coverage: RewriteCoverage,
+    has_assistant_prior: bool,
+) -> str:
+    """Ask the turn will use: the rewrite only when the turn is unreadable without it.
+
+    Step 2 / G2. The decision is structural — typed turn axes plus counts, never a phrase
+    list — and it is logged on every turn with the reason and the diff counts only.
+    Ballooning / inventing on a *continuation* stays telemetry (owner decision
+    2026-12-08): expanding an elliptical reply is Contextualizer's job (canon 055). Only
+    a self-contained turn is rolled back to the person's words.
+    """
+    acceptance = RewriteAcceptancePolicy.decide(
+        raw_ask=raw_ask,
+        rewritten=rewritten,
+        has_assistant_prior=has_assistant_prior,
+        continuation_kind=continuation_kind,
+        coverage=coverage,
+    )
+    _record_rewrite_acceptance(
+        task_id=task_id,
+        continuation_kind=continuation_kind,
+        acceptance=acceptance,
+        coverage=coverage,
+    )
+    if acceptance.accept or not raw_ask:
+        return rewritten
+    return raw_ask
+
+
+def _record_rewrite_acceptance(
+    *,
+    task_id: str | None,
+    continuation_kind: str,
+    acceptance: RewriteAcceptance,
+    coverage: RewriteCoverage,
+) -> None:
+    """Log the self-containment decision (step 2 / G2) with counts, never ask text.
+
+    The share of rejected rewrites is the denominator the owner asked to watch: it says
+    how often the model restated a request that was already complete. ``reason`` names
+    the structural axis (``no_assistant_prior`` / ``self_contained:new_topic`` /
+    ``prior_dependent:answer`` …), so a reviewer can split "we stopped a leak" from
+    "we stopped a rewrite that was needed".
+    """
+    logger.info(
+        "contextualizer.rewrite_acceptance",
+        task_id=task_id,
+        continuation_kind=continuation_kind,
+        accepted=acceptance.accept,
+        reason=acceptance.reason,
+        **coverage.counts(),
+    )
+
+
 def _apply_rewrite_coverage(
     *,
     task_id: str | None,
@@ -730,9 +792,20 @@ async def continuation_node(
         # diff is structural (counts only) and is logged on every rewrite — the audit
         # needs a denominator for the ballooning share, not just the flagged turns.
         coverage = RewriteCoveragePolicy.inspect(user_text=raw_ask, rewritten=rewritten_for_effective)
+        # Step 2 / G2: a self-contained turn keeps the user's own words. The measurement
+        # above still sees the model rewrite, so the audit keeps its ballooning
+        # denominator even when the gate replaced the text (see ``_accepted_ask``).
+        ask_for_effective = _accepted_ask(
+            task_id=selectors.require_task_id(state),
+            raw_ask=raw_ask,
+            rewritten=rewritten_for_effective,
+            continuation_kind=routing_intent.continuation_kind,
+            coverage=coverage,
+            has_assistant_prior=any(turn.role == "assistant" for turn in window.turns),
+        )
         effective_user_text = ContinuityPolicy.resolve_effective_user_text(
             raw_user_text=raw_ask,
-            rewritten_query=rewritten_for_effective,
+            rewritten_query=ask_for_effective,
             has_turn_attachments=entry_has_attachments or bool(untrusted_context.strip()),
             continuation_kind=routing_intent.continuation_kind,
         )
@@ -1727,6 +1800,7 @@ async def researcher_node(
             disposition = selectors.decide_after_worker(
                 result.worker_result,
                 grounding=selectors.resolved_grounding(state),
+                tool_evidence=bool(result.tool_evidence),
             )
             if disposition == "clarify":
                 update["requires_clarification"] = True
@@ -2949,12 +3023,19 @@ def _mcp_failure_formatter_result(
         MCP_SERVER_UNAVAILABLE,
         MCP_TOOL_ERROR,
     )
+    from palatium_ai.domain.mcp.tool_errors import sed_answer_key
 
     execution = state.get("execution")
     reason = execution.error if execution is not None else None
     if not isinstance(reason, str):
         return None
+    if reason in CONNECTOR_BLOCK_REASONS:
+        # S4.4: «сервис не подключён» — это состояние возможности, а не сбой инструмента.
+        # Ответ обязан назвать действие (вход/переподключение), иначе пользователь
+        # увидит отказ без следующего шага, а модель получила бы повод выдумать результат.
+        return _connector_blocked_formatter_result(state, reason=reason)
     empty_reasons = {MCP_EMPTY_RESULT, MCP_EMPTY_CORPUS_RESULT}
+    sed_key = sed_answer_key(reason)
     if reason == MCP_SERVER_UNAVAILABLE:
         # Degradation is a capability statement, not an error plaque: name the module
         # and what still works (local uploads) — Level 5, 035.
@@ -2962,7 +3043,7 @@ def _mcp_failure_formatter_result(
     adaptive = is_adaptive_grounding_enabled((state.get("user_id") or "").strip() or None)
     if reason in empty_reasons and adaptive:
         return None
-    if reason not in empty_reasons | {MCP_TOOL_ERROR}:
+    if reason not in empty_reasons | {MCP_TOOL_ERROR} and sed_key is None:
         return None
     if reason in empty_reasons and not adaptive:
         from palatium_ai.core.logging import get_logger
@@ -2977,7 +3058,7 @@ def _mcp_failure_formatter_result(
     task_input = node_inputs.build_formatter_input(snapshot, state)
     # Flag-off mode has no corpus-specific sentence: the shipped "nothing found" line is
     # the honest stub there, and a catalog key nobody added would silently drop the answer.
-    copy_reason = MCP_EMPTY_RESULT if reason == MCP_EMPTY_CORPUS_RESULT else reason
+    copy_reason = sed_key or (MCP_EMPTY_RESULT if reason == MCP_EMPTY_CORPUS_RESULT else reason)
     text = localized_message(
         task_input.response_locale,
         copy_reason,
@@ -2994,6 +3075,48 @@ def _mcp_failure_formatter_result(
         confidence=document.meta.confidence,
         requires_review=False,
         output=document,
+        # The code rides on the result so the persisted turn can mark it replayable
+        # (owner step 1.8); empty-search answers stay error-free.
+        error=reason if sed_key is not None else None,
+    )
+    return cast("AgentGraphState", {"formatted": result}), result
+
+
+def _connector_blocked_formatter_result(
+    state: AgentGraphState,
+    *,
+    reason: str,
+) -> tuple[AgentGraphState, FormatterTaskResult] | None:
+    """Копия «инструмент сервиса недоступен»: что случилось и какое действие остаётся.
+
+    Тот же детерминированный путь, что у деградации MCP (Level 5): модель не пишет этот
+    ответ, поэтому выдумать письмо/событие/файл она не может. Варианта «с файлами» здесь
+    нет — отказ не про приложенный документ, и лишняя строка ничего бы не сообщила.
+    """
+    from palatium_ai.application.agents.formatter.answer_delta import emit_content_document
+    from palatium_ai.application.agents.formatter.deterministic import aligned_document_from_source
+    from palatium_ai.application.agents.formatter.messages import localized_message
+
+    snapshot = OrchestrationSnapshot.from_state(state)
+    task_input = node_inputs.build_formatter_input(snapshot, state)
+    text = localized_message(
+        task_input.response_locale,
+        reason,
+        user_text=selectors.resolved_user_text(state),
+        formality=selectors.resolved_address_formality(state),
+    )
+    if not text:
+        return None
+    document, _mode = aligned_document_from_source(text, task_input=task_input, confidence=0.0)
+    emit_content_document(document)
+    result = FormatterTaskResult(
+        task_id=task_input.task_id,
+        agent_role="formatter",
+        status="success",
+        confidence=document.meta.confidence,
+        requires_review=False,
+        output=document,
+        error=reason,
     )
     return cast("AgentGraphState", {"formatted": result}), result
 
@@ -3515,6 +3638,9 @@ def _terminal_mcp_worker_failure(state: AgentGraphState) -> bool:
         MCP_SERVER_UNAVAILABLE,
         # The thread's file set cannot change on retry: revision is pure waste.
         ATTACHMENT_REFERENCE_UNRESOLVED,
+        # S4.4: connection state is a fact outside the turn — a revision would replay the
+        # same refusal and, worse, could replay a plan built while the account was connected.
+        *CONNECTOR_BLOCK_REASONS,
     }
 
 

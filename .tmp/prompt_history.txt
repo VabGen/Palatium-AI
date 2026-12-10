@@ -1,0 +1,417 @@
+
+## worktree (HEAD): 4707 tokens, 18829 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 4.7% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 0.3% |
+| ## OUTPUT CONTRACT | 83 | 335 | 1.8% |
+| ## ANSWER FIRST (hard rule, both paths) | 177 | 710 | 3.8% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 230 | 921 | 4.9% |
+| ## ASK AND MATERIAL | 78 | 312 | 1.7% |
+| ## ICON POLICY (one rule for both paths) | 383 | 1533 | 8.1% |
+| ## INPUT | 127 | 511 | 2.7% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.3% |
+| ### meta.kind — the closest class of the answer | 119 | 478 | 2.5% |
+| ## CONFIDENCE (meta.confidence, internal) | 87 | 348 | 1.8% |
+| ### meta.formality — one of | 43 | 172 | 0.9% |
+| ### blocks — ordered typed blocks | 36 | 144 | 0.8% |
+| ### chart — when the user asks to chart numbers | 303 | 1212 | 6.4% |
+| ### paragraph — the first block answers | 54 | 217 | 1.1% |
+| ### code.content — complete, verbatim readable source | 146 | 584 | 3.1% |
+| ### code.filename — optional basename; when to split files | 197 | 791 | 4.2% |
+| ### kv.items / table columns (orientation) | 49 | 196 | 1.0% |
+| ### list.style / steps | 123 | 494 | 2.6% |
+| ### heading vs list item | 28 | 114 | 0.6% |
+| ### icon — IconToken | None | 46 | 184 | 1.0% |
+| ### list.items[].emphasis | 43 | 174 | 0.9% |
+| ## SAFETY, FACTS AND LOCALE (hard rules) | 442 | 1769 | 9.4% |
+| ## STYLE HINTS (from input style_hint) | 195 | 781 | 4.1% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 420 | 1682 | 8.9% |
+| ## LENGTH BUDGET (input field verbosity_budget) | 90 | 361 | 1.9% |
+| ## EXAMPLES (structure only — never copy this text or its facts) | 59 | 237 | 1.3% |
+| ### answer_short | 57 | 230 | 1.2% |
+| ### comparison_table | 142 | 571 | 3.0% |
+| ### plan | 73 | 294 | 1.6% |
+| ### analysis_document | 291 | 1166 | 6.2% |
+| ### code_answer | 120 | 482 | 2.5% |
+| ### empty_result | 106 | 424 | 2.3% |
+| ### comparison_table_en | 96 | 386 | 2.0% |
+
+repeated lines: none
+repeated sentences: none
+
+## 0a526fb: 979 tokens, 3917 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| (preamble) | 15 | 61 | 1.5% |
+| ## OUTPUT CONTRACT | 101 | 407 | 10.3% |
+| ## INPUT | 68 | 274 | 6.9% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 1.4% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 10.7% |
+| ### meta.formality — one of | 43 | 172 | 4.4% |
+| ### blocks — ordered typed blocks | 36 | 144 | 3.7% |
+| ### list.style | 59 | 239 | 6.0% |
+| ### heading vs list item | 40 | 163 | 4.1% |
+| ### icon (IconToken | None) | 53 | 214 | 5.4% |
+| ## FAITHFULNESS & LOCALE | 132 | 529 | 13.5% |
+| ## STYLE HINTS (from input style_hint) | 101 | 407 | 10.3% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 206 | 827 | 21.0% |
+
+repeated lines: none
+repeated sentences: none
+
+## c8a1d56: 1486 tokens, 5944 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 15.0% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 1.0% |
+| ## OUTPUT CONTRACT | 101 | 407 | 6.8% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 191 | 765 | 12.9% |
+| ## INPUT | 68 | 274 | 4.6% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.9% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 7.1% |
+| ### meta.formality — one of | 43 | 172 | 2.9% |
+| ### blocks — ordered typed blocks | 36 | 144 | 2.4% |
+| ### code.content — verbatim source | 71 | 284 | 4.8% |
+| ### list.style | 59 | 239 | 4.0% |
+| ### heading vs list item | 40 | 163 | 2.7% |
+| ### icon (IconToken | None) | 53 | 214 | 3.6% |
+| ## FAITHFULNESS & LOCALE | 152 | 611 | 10.2% |
+| ## STYLE HINTS (from input style_hint) | 101 | 407 | 6.8% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 206 | 827 | 13.9% |
+
+repeated lines: none
+repeated sentences: none
+
+## 63a1516: 1566 tokens, 6264 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 14.2% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 1.0% |
+| ## OUTPUT CONTRACT | 101 | 407 | 6.4% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 191 | 765 | 12.2% |
+| ## INPUT | 88 | 354 | 5.6% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.9% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 6.7% |
+| ### meta.formality — one of | 43 | 172 | 2.7% |
+| ### blocks — ordered typed blocks | 36 | 144 | 2.3% |
+| ### code.content — verbatim source | 71 | 284 | 4.5% |
+| ### list.style | 59 | 239 | 3.8% |
+| ### heading vs list item | 40 | 163 | 2.6% |
+| ### icon (IconToken | None) | 53 | 214 | 3.4% |
+| ## FAITHFULNESS & LOCALE | 152 | 611 | 9.7% |
+| ## STYLE HINTS (from input style_hint) | 161 | 647 | 10.3% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 206 | 827 | 13.2% |
+
+repeated lines: none
+repeated sentences: none
+
+## 7a37645: 1960 tokens, 7842 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 11.4% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 0.8% |
+| ## OUTPUT CONTRACT | 101 | 407 | 5.2% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 191 | 765 | 9.7% |
+| ## INPUT | 93 | 372 | 4.7% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.7% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 5.4% |
+| ### meta.formality — one of | 43 | 172 | 2.2% |
+| ### blocks — ordered typed blocks | 36 | 144 | 1.8% |
+| ### code.content — verbatim source | 71 | 284 | 3.6% |
+| ### list.style | 59 | 239 | 3.0% |
+| ### heading vs list item | 40 | 163 | 2.0% |
+| ### icon (IconToken | None) | 53 | 214 | 2.7% |
+| ## FAITHFULNESS & LOCALE | 152 | 611 | 7.8% |
+| ## STYLE HINTS (from input style_hint) | 161 | 647 | 8.2% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 218 | 875 | 11.1% |
+| ## LENGTH BUDGET (input field verbosity_budget) | 90 | 361 | 4.6% |
+| ## EXAMPLES (structure only — never copy this text or its facts) | 49 | 199 | 2.5% |
+| ### comparison_table | 73 | 294 | 3.7% |
+| ### plan | 56 | 225 | 2.9% |
+| ### prose | 53 | 214 | 2.7% |
+| ### boundary_no_source_text | 54 | 219 | 2.8% |
+
+repeated lines: none
+repeated sentences: none
+
+## 7088184: 1988 tokens, 7955 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 11.2% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 0.8% |
+| ## OUTPUT CONTRACT | 101 | 407 | 5.1% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 191 | 765 | 9.6% |
+| ## INPUT | 77 | 308 | 3.9% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.7% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 5.3% |
+| ### meta.formality — one of | 43 | 172 | 2.2% |
+| ### blocks — ordered typed blocks | 36 | 144 | 1.8% |
+| ### code.content — verbatim source | 71 | 284 | 3.6% |
+| ### list.style | 107 | 431 | 5.4% |
+| ### heading vs list item | 37 | 148 | 1.9% |
+| ### icon (IconToken | None) | 53 | 214 | 2.7% |
+| ## FAITHFULNESS & LOCALE | 152 | 611 | 7.6% |
+| ## STYLE HINTS (from input style_hint) | 161 | 647 | 8.1% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 218 | 875 | 11.0% |
+| ## LENGTH BUDGET (input field verbosity_budget) | 90 | 361 | 4.5% |
+| ## EXAMPLES (structure only — never copy this text or its facts) | 49 | 199 | 2.5% |
+| ### comparison_table | 73 | 294 | 3.7% |
+| ### plan | 56 | 225 | 2.8% |
+| ### prose | 53 | 214 | 2.7% |
+| ### boundary_no_source_text | 54 | 219 | 2.7% |
+
+repeated lines: none
+repeated sentences: none
+
+## 752040f: 1935 tokens, 7742 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 11.5% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 0.8% |
+| ## OUTPUT CONTRACT | 101 | 407 | 5.2% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 191 | 765 | 9.9% |
+| ## INPUT | 77 | 308 | 4.0% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.7% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 5.4% |
+| ### meta.formality — one of | 43 | 172 | 2.2% |
+| ### blocks — ordered typed blocks | 36 | 144 | 1.9% |
+| ### code.content — verbatim source | 71 | 284 | 3.7% |
+| ### list.style / steps | 70 | 280 | 3.6% |
+| ### heading vs list item | 37 | 148 | 1.9% |
+| ### icon (IconToken | None) | 50 | 202 | 2.6% |
+| ## FAITHFULNESS & LOCALE | 152 | 611 | 7.9% |
+| ## STYLE HINTS (from input style_hint) | 161 | 647 | 8.3% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 206 | 825 | 10.6% |
+| ## LENGTH BUDGET (input field verbosity_budget) | 90 | 361 | 4.7% |
+| ## EXAMPLES (structure only — never copy this text or its facts) | 49 | 199 | 2.5% |
+| ### comparison_table | 73 | 294 | 3.8% |
+| ### plan | 56 | 225 | 2.9% |
+| ### prose | 53 | 214 | 2.7% |
+| ### boundary_no_source_text | 54 | 219 | 2.8% |
+
+repeated lines: none
+repeated sentences: none
+
+## 9b94353: 2506 tokens, 10024 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 8.9% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 0.6% |
+| ## OUTPUT CONTRACT | 101 | 407 | 4.0% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 230 | 922 | 9.2% |
+| ## INPUT | 77 | 308 | 3.1% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.6% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 4.2% |
+| ### meta.formality — one of | 43 | 172 | 1.7% |
+| ### blocks — ordered typed blocks | 36 | 144 | 1.4% |
+| ### code.content — verbatim readable source | 133 | 532 | 5.3% |
+| ### list.style / steps | 143 | 574 | 5.7% |
+| ### heading vs list item | 37 | 148 | 1.5% |
+| ### icon (IconToken | None) | 80 | 320 | 3.2% |
+| ### list.items[].emphasis | 43 | 173 | 1.7% |
+| ## FAITHFULNESS & LOCALE | 152 | 611 | 6.1% |
+| ## STYLE HINTS (from input style_hint) | 161 | 647 | 6.4% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 337 | 1351 | 13.4% |
+| ## LENGTH BUDGET (input field verbosity_budget) | 90 | 361 | 3.6% |
+| ## EXAMPLES (structure only — never copy this text or its facts) | 49 | 199 | 2.0% |
+| ### comparison_table | 73 | 294 | 2.9% |
+| ### plan | 56 | 225 | 2.2% |
+| ### prose | 53 | 214 | 2.1% |
+| ### document_analysis | 191 | 766 | 7.6% |
+| ### boundary_no_source_text | 54 | 219 | 2.2% |
+
+repeated lines: none
+repeated sentences: none
+
+## 216863e: 2628 tokens, 10512 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 8.5% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 0.6% |
+| ## OUTPUT CONTRACT | 101 | 407 | 3.8% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 230 | 922 | 8.8% |
+| ## INPUT | 77 | 308 | 2.9% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.5% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 4.0% |
+| ### meta.formality — one of | 43 | 172 | 1.6% |
+| ### blocks — ordered typed blocks | 36 | 144 | 1.4% |
+| ### code.content — verbatim readable source | 133 | 532 | 5.1% |
+| ### kv.items / table columns (orientation) | 49 | 196 | 1.9% |
+| ### list.style / steps | 143 | 574 | 5.4% |
+| ### heading vs list item | 37 | 148 | 1.4% |
+| ### icon (IconToken | None) | 80 | 320 | 3.0% |
+| ### list.items[].emphasis | 43 | 173 | 1.6% |
+| ## FAITHFULNESS & LOCALE | 152 | 611 | 5.8% |
+| ## STYLE HINTS (from input style_hint) | 205 | 821 | 7.8% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 367 | 1469 | 14.0% |
+| ## LENGTH BUDGET (input field verbosity_budget) | 90 | 361 | 3.4% |
+| ## EXAMPLES (structure only — never copy this text or its facts) | 49 | 199 | 1.9% |
+| ### comparison_table | 73 | 294 | 2.8% |
+| ### plan | 56 | 225 | 2.1% |
+| ### prose | 53 | 214 | 2.0% |
+| ### document_analysis | 191 | 766 | 7.3% |
+| ### boundary_no_source_text | 54 | 219 | 2.1% |
+
+repeated lines: none
+repeated sentences: none
+
+## 6457d30: 3917 tokens, 15669 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 5.7% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 0.4% |
+| ## OUTPUT CONTRACT | 101 | 407 | 2.6% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 230 | 921 | 5.9% |
+| ## ASK AND MATERIAL | 77 | 308 | 2.0% |
+| ## SPOKEN TURNS (social_reply, or a question about your own behaviour — ADR 0020) | 511 | 2044 | 13.0% |
+| ## ICON POLICY (one rule for both paths) | 371 | 1486 | 9.5% |
+| ## INPUT | 151 | 604 | 3.9% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.4% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 2.7% |
+| ### meta.formality — one of | 43 | 172 | 1.1% |
+| ### blocks — ordered typed blocks | 36 | 144 | 0.9% |
+| ### code.content — verbatim readable source | 133 | 532 | 3.4% |
+| ### kv.items / table columns (orientation) | 49 | 196 | 1.3% |
+| ### list.style / steps | 143 | 574 | 3.7% |
+| ### heading vs list item | 37 | 148 | 0.9% |
+| ### icon (IconToken | None) | 66 | 265 | 1.7% |
+| ### list.items[].emphasis | 43 | 173 | 1.1% |
+| ## FAITHFULNESS & LOCALE | 233 | 934 | 5.9% |
+| ## STYLE HINTS (from input style_hint) | 239 | 958 | 6.1% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 420 | 1682 | 10.7% |
+| ## LENGTH BUDGET (input field verbosity_budget) | 90 | 361 | 2.3% |
+| ## EXAMPLES (structure only — never copy this text or its facts) | 77 | 309 | 2.0% |
+| ### comparison_table | 73 | 294 | 1.9% |
+| ### plan | 56 | 226 | 1.4% |
+| ### prose | 53 | 214 | 1.4% |
+| ### document_analysis | 191 | 767 | 4.9% |
+| ### comparison_table_en | 73 | 294 | 1.9% |
+| ### boundary_no_source_text | 54 | 219 | 1.4% |
+
+repeated lines: none
+repeated sentences: none
+
+## 4c6a545: 4182 tokens, 16730 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 5.3% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 0.4% |
+| ## OUTPUT CONTRACT | 101 | 407 | 2.4% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 230 | 921 | 5.5% |
+| ## ASK AND MATERIAL | 77 | 308 | 1.8% |
+| ## SPOKEN TURNS (social_reply, or a question about your own behaviour — ADR 0020) | 659 | 2639 | 15.8% |
+| ## ICON POLICY (one rule for both paths) | 371 | 1486 | 8.9% |
+| ## INPUT | 151 | 604 | 3.6% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.3% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 2.5% |
+| ### meta.formality — one of | 43 | 172 | 1.0% |
+| ### blocks — ordered typed blocks | 36 | 144 | 0.9% |
+| ### code.content — verbatim readable source | 133 | 532 | 3.2% |
+| ### code.filename — optional basename | 89 | 359 | 2.1% |
+| ### kv.items / table columns (orientation) | 49 | 196 | 1.2% |
+| ### list.style / steps | 143 | 574 | 3.4% |
+| ### heading vs list item | 37 | 148 | 0.9% |
+| ### icon (IconToken | None) | 66 | 265 | 1.6% |
+| ### list.items[].emphasis | 43 | 173 | 1.0% |
+| ## FAITHFULNESS & LOCALE | 233 | 934 | 5.6% |
+| ## STYLE HINTS (from input style_hint) | 266 | 1065 | 6.4% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 420 | 1682 | 10.0% |
+| ## LENGTH BUDGET (input field verbosity_budget) | 90 | 361 | 2.2% |
+| ## EXAMPLES (structure only — never copy this text or its facts) | 77 | 309 | 1.8% |
+| ### comparison_table | 73 | 294 | 1.7% |
+| ### plan | 56 | 226 | 1.3% |
+| ### prose | 53 | 214 | 1.3% |
+| ### document_analysis | 191 | 767 | 4.6% |
+| ### comparison_table_en | 73 | 294 | 1.7% |
+| ### boundary_no_source_text | 54 | 219 | 1.3% |
+
+repeated lines: none
+repeated sentences: none
+
+## f52af1b: 4320 tokens, 17280 chars
+| block | tokens | chars | share |
+| --- | ---: | ---: | ---: |
+| ## WHO YOU ARE (applies to every user-facing sentence) | 223 | 894 | 5.2% |
+| ## YOUR JOB IN THIS TURN | 15 | 63 | 0.3% |
+| ## OUTPUT CONTRACT | 101 | 407 | 2.3% |
+| ## NEVER TALK ABOUT THE FORMATTING (hard rule) | 230 | 921 | 5.3% |
+| ## ASK AND MATERIAL | 77 | 308 | 1.8% |
+| ## SPOKEN TURNS (social_reply, or a question about your own behaviour — ADR 0020) | 625 | 2502 | 14.5% |
+| ## ICON POLICY (one rule for both paths) | 371 | 1486 | 8.6% |
+| ## INPUT | 151 | 604 | 3.5% |
+| ## SEMANTIC RULES (make choices in fields, never in text) | 14 | 59 | 0.3% |
+| ### meta.kind — the closest class of the answer | 105 | 421 | 2.4% |
+| ### meta.formality — one of | 43 | 172 | 1.0% |
+| ### blocks — ordered typed blocks | 36 | 144 | 0.8% |
+| ### code.content — complete, verbatim readable source | 163 | 654 | 3.8% |
+| ### code.filename — optional basename; when to split files | 197 | 791 | 4.6% |
+| ### kv.items / table columns (orientation) | 49 | 196 | 1.1% |
+| ### list.style / steps | 143 | 574 | 3.3% |
+| ### heading vs list item | 37 | 148 | 0.9% |
+| ### icon (IconToken | None) | 66 | 265 | 1.5% |
+| ### list.items[].emphasis | 43 | 173 | 1.0% |
+| ## FAITHFULNESS & LOCALE | 233 | 934 | 5.4% |
+| ## STYLE HINTS (from input style_hint) | 291 | 1164 | 6.7% |
+| ## RESPONSE SHAPE (input field response_shape; overrides style_hint structure) | 420 | 1682 | 9.7% |
+| ## LENGTH BUDGET (input field verbosity_budget) | 90 | 361 | 2.1% |
+| ## EXAMPLES (structure only — never copy this text or its facts) | 77 | 309 | 1.8% |
+| ### comparison_table | 77 | 310 | 1.8% |
+| ### plan | 56 | 226 | 1.3% |
+| ### prose | 53 | 214 | 1.2% |
+| ### document_analysis | 191 | 767 | 4.4% |
+| ### comparison_table_en | 78 | 312 | 1.8% |
+| ### boundary_no_source_text | 54 | 219 | 1.2% |
+
+repeated lines: none
+repeated sentences: none
+
+[note] helpers differ between 0a526fb and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py    | 139 +++++++++++++++++++++
+ .../domain/policies/assistant_identity.py          |  77 ++++++++++++
+ 2 files changed, 216 insertions(+)
+
+[note] helpers differ between c8a1d56 and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py    | 139 +++++++++++++++++++++
+ .../domain/policies/assistant_identity.py          |   8 ++
+ 2 files changed, 147 insertions(+)
+
+[note] helpers differ between 63a1516 and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py    | 139 +++++++++++++++++++++
+ .../domain/policies/assistant_identity.py          |   8 ++
+ 2 files changed, 147 insertions(+)
+
+[note] helpers differ between 7a37645 and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py    | 139 +++++++++++++++++++++
+ .../domain/policies/assistant_identity.py          |   8 ++
+ 2 files changed, 147 insertions(+)
+
+[note] helpers differ between 7088184 and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py    | 139 +++++++++++++++++++++
+ .../domain/policies/assistant_identity.py          |   8 ++
+ 2 files changed, 147 insertions(+)
+
+[note] helpers differ between 752040f and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py    | 139 +++++++++++++++++++++
+ .../domain/policies/assistant_identity.py          |   8 ++
+ 2 files changed, 147 insertions(+)
+
+[note] helpers differ between 9b94353 and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py    | 139 +++++++++++++++++++++
+ .../domain/policies/assistant_identity.py          |   8 ++
+ 2 files changed, 147 insertions(+)
+
+[note] helpers differ between 216863e and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py    | 139 +++++++++++++++++++++
+ .../domain/policies/assistant_identity.py          |   2 +
+ 2 files changed, 141 insertions(+)
+
+[note] helpers differ between 6457d30 and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py          | 16 ++++++++++------
+ 1 file changed, 10 insertions(+), 6 deletions(-)
+
+[note] helpers differ between 4c6a545 and worktree — historical tokens are approximate:
+.../application/agents/formatter/shape_rules.py          | 16 ++++++++++------
+ 1 file changed, 10 insertions(+), 6 deletions(-)
+
+[note] helpers identical between f52af1b and worktree

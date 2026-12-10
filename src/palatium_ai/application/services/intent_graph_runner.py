@@ -29,6 +29,7 @@ from palatium_ai.application.services.memory_write_service import MemoryWriteSer
 from palatium_ai.application.services.task_state_service import project_task_state
 from palatium_ai.application.services.turn_budget_guard import turn_budget_slot
 from palatium_ai.application.services.turn_link_allowlist import turn_link_allowlist
+from palatium_ai.application.services.turn_persistence import is_turn_persistence_suppressed
 from palatium_ai.application.services.turn_reasoning_audit import turn_reasoning_fields
 from palatium_ai.application.services.turn_recall_context import TurnRecallContext, turn_recall_context
 from palatium_ai.application.services.turn_sse_bridge import TurnSseBridge, get_turn_sse_bridge
@@ -1859,7 +1860,7 @@ class IntentGraphRunner:
             # (dialog window), not in the Formatter — the agent must not grow a store
             # dependency (000). One computation feeds the payload and the caller.
             revision = turn_revision(formatted, final_state)
-            if self._dialog_turn_store is not None:
+            if self._dialog_turn_store is not None and not is_turn_persistence_suppressed():
                 await self._dialog_turn_store.append_turn(
                     thread_id=thread_id,
                     role="assistant",

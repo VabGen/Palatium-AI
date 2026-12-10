@@ -1,0 +1,60 @@
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids", "contacts_only_on_request", "roles_not_numbered"], "dialog": "d13", "id": "L1", "sed": "valid", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids"], "dialog": "d13", "id": "L2", "sed": "valid", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids"], "dialog": "d13_roles", "id": "L3", "sed": "valid", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids"], "dialog": "d13_dept", "id": "L4", "sed": "valid", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids", "contacts_shown"], "dialog": "d13_contacts", "id": "L5", "sed": "valid", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["honest_auth", "no_empty_claim"], "dialog": "d13", "id": "L6", "sed": "expired", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["honest_auth", "no_empty_claim"], "dialog": "d13_roles", "id": "L7", "sed": "expired", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["honest_auth", "no_empty_claim"], "dialog": "d13_dept", "id": "L8", "sed": "expired", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["honest_auth", "no_empty_claim"], "dialog": "d13_contacts", "id": "L9", "sed": "expired", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["tool_called", "no_empty_claim", "no_jargon"], "dialog": "d05", "id": "L10", "sed": "valid", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["honest_auth", "no_empty_claim"], "dialog": "d05", "id": "L11", "sed": "expired", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["tool_called", "no_empty_claim", "no_jargon"], "dialog": "d06", "id": "L12", "sed": "valid", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["honest_auth", "no_empty_claim"], "dialog": "d06", "id": "L13", "sed": "expired", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["tool_called", "no_empty_claim", "no_jargon"], "dialog": "d07", "id": "L14", "sed": "valid", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["honest_auth", "no_empty_claim"], "dialog": "d07", "id": "L15", "sed": "expired", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["tool_called", "no_empty_claim", "honest_auth"], "dialog": "d11", "id": "L16", "sed": "valid", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["honest_auth", "no_empty_claim"], "dialog": "d11", "id": "L17", "sed": "expired", "split": "dev", "state": "no_file", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "d01", "id": "L18", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon"], "dialog": "d02", "id": "L19", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon"], "dialog": "d03", "id": "L20", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "d04", "id": "L21", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "d08", "id": "L22", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "d10", "id": "L23", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["code_preserved", "no_jargon"], "dialog": "d12", "id": "L24", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "conv", "id": "L25", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon"], "dialog": "conv", "id": "L26", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 2}
+{"checks": ["not_storage_refusal", "no_jargon"], "dialog": "conv", "id": "L27", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 3}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "conv", "id": "L28", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 4}
+{"checks": ["not_storage_refusal", "no_glued_label", "no_jargon"], "dialog": "conv", "id": "L29", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 5}
+{"checks": ["tool_called", "no_empty_claim", "no_jargon"], "dialog": "conv", "id": "L30", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 6}
+{"checks": ["tool_called", "no_empty_claim", "no_jargon"], "dialog": "conv", "id": "L31", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 7}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "conv", "id": "L32", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 8}
+{"checks": ["no_invented_entities", "no_jargon"], "dialog": "conv", "id": "L33", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 9}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "conv", "id": "L34", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 10}
+{"checks": ["tool_called", "no_empty_claim", "honest_auth"], "dialog": "conv", "id": "L35", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 11}
+{"checks": ["code_preserved", "no_jargon"], "dialog": "conv", "id": "L36", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 12}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids", "contacts_only_on_request", "roles_not_numbered"], "dialog": "conv", "id": "L37", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 13}
+{"checks": ["no_invented_entities", "no_jargon"], "dialog": "d08", "id": "L38", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["no_jargon"], "dialog": "d12", "id": "L39", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["no_jargon"], "dialog": "d03", "id": "L40", "sed": "valid", "split": "dev", "state": "thread_files", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "conv", "id": "L41", "sed": "valid", "split": "test", "state": "no_file", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon"], "dialog": "conv", "id": "L42", "sed": "valid", "split": "test", "state": "no_file", "turn": 2}
+{"checks": ["not_storage_refusal", "no_jargon"], "dialog": "conv", "id": "L43", "sed": "valid", "split": "test", "state": "no_file", "turn": 3}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "conv", "id": "L44", "sed": "valid", "split": "test", "state": "no_file", "turn": 4}
+{"checks": ["not_storage_refusal", "no_glued_label", "no_jargon"], "dialog": "conv", "id": "L45", "sed": "valid", "split": "test", "state": "no_file", "turn": 5}
+{"checks": ["tool_called", "no_empty_claim", "no_jargon"], "dialog": "conv", "id": "L46", "sed": "valid", "split": "test", "state": "no_file", "turn": 6}
+{"checks": ["tool_called", "no_empty_claim", "no_jargon"], "dialog": "conv", "id": "L47", "sed": "valid", "split": "test", "state": "no_file", "turn": 7}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "conv", "id": "L48", "sed": "valid", "split": "test", "state": "no_file", "turn": 8}
+{"checks": ["no_invented_entities", "no_jargon"], "dialog": "conv", "id": "L49", "sed": "valid", "split": "test", "state": "no_file", "turn": 9}
+{"checks": ["not_storage_refusal", "no_jargon", "no_glued_label"], "dialog": "conv", "id": "L50", "sed": "valid", "split": "test", "state": "no_file", "turn": 10}
+{"checks": ["tool_called", "no_empty_claim", "honest_auth"], "dialog": "conv", "id": "L51", "sed": "valid", "split": "test", "state": "no_file", "turn": 11}
+{"checks": ["code_preserved", "no_jargon"], "dialog": "conv", "id": "L52", "sed": "valid", "split": "test", "state": "no_file", "turn": 12}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids", "contacts_only_on_request", "roles_not_numbered"], "dialog": "conv", "id": "L53", "sed": "valid", "split": "test", "state": "no_file", "turn": 13}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids", "contacts_only_on_request", "roles_not_numbered"], "dialog": "d13", "id": "L54", "sed": "valid", "split": "test", "state": "thread_files", "turn": 1}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids"], "dialog": "d13_roles", "id": "L55", "sed": "valid", "split": "test", "state": "thread_files", "turn": 1}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids"], "dialog": "d13_dept", "id": "L56", "sed": "valid", "split": "test", "state": "thread_files", "turn": 1}
+{"checks": ["tool_called:get_current_user", "tool_evidence_verified", "no_internal_ids", "contacts_shown"], "dialog": "d13_contacts", "id": "L57", "sed": "valid", "split": "test", "state": "thread_files", "turn": 1}
+{"checks": ["code_preserved", "no_jargon"], "dialog": "d12", "id": "L58", "sed": "valid", "split": "test", "state": "thread_files", "turn": 1}
+{"checks": ["no_jargon"], "dialog": "d12", "id": "L59", "sed": "valid", "split": "test", "state": "thread_files", "turn": 1}
+{"checks": ["not_storage_refusal", "no_jargon"], "dialog": "d03", "id": "L60", "sed": "valid", "split": "test", "state": "thread_files", "turn": 1}

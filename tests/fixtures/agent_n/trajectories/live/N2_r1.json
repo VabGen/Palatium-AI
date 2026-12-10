@@ -31,12 +31,12 @@
   ],
   "answer_excerpt": "Имеете в виду «Анна» или «Иванова»?",
   "harness_error": null,
-  "token_total": 7737,
+  "token_total": 8039,
   "llm_calls": 1,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 7737,
+      "token_total": 8039,
       "llm_calls": 1
     }
   ]

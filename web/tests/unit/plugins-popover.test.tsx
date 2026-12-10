@@ -15,28 +15,45 @@ vi.mock('../../src/api/client', () => ({ listPlugins }));
 import { PluginsPopover } from '../../src/components/PluginsPopover';
 import { setI18nLocale } from '../../src/i18n';
 import { resetPluginCatalogCache } from '../../src/lib/usePluginCatalog';
+import type { PluginCardPayload } from '../../src/api/client';
 
-const card = (id: string, name: string, status: 'installed' | 'unavailable') => ({
-  id,
-  name,
-  description: `${name} tool`,
-  kind: id === 'pdf' ? ('document_tool' as const) : ('connector' as const),
-  area: 'productivity',
-  status,
-  missing_credentials:
-    status === 'installed'
-      ? []
-      : [
-          {
-            key: 'GOOGLE_OAUTH_CLIENT_ID',
-            purpose: 'OAuth-клиент Google Cloud',
-            kind: 'deployment' as const,
-            secret: true,
-          },
-        ],
-  scopes: [],
-  reason: status === 'installed' ? null : 'not_configured',
-});
+const card = (id: string, name: string, state: 'use' | 'unavailable'): PluginCardPayload =>
+  id === 'pdf'
+    ? {
+        id,
+        name,
+        description: `${name} tool`,
+        kind: 'document_tool',
+        area: 'productivity',
+        status: 'installed',
+        action: 'use',
+        missing_credentials: [],
+      }
+    : {
+        id,
+        name,
+        description: `${name} tool`,
+        kind: 'connector',
+        area: 'productivity',
+        admin_configured: state === 'use',
+        tools_ready: state === 'use',
+        provider: 'google',
+        connection: state === 'use' ? 'connected' : 'not_connected',
+        action: state,
+        missing_credentials:
+          state === 'use'
+            ? []
+            : [
+                {
+                  key: 'GOOGLE_OAUTH_CLIENT_ID',
+                  purpose: 'OAuth-клиент Google Cloud',
+                  kind: 'deployment',
+                  secret: true,
+                },
+              ],
+        scopes: [],
+        reason: state === 'use' ? null : 'not_configured',
+      };
 
 describe('plugins popover', () => {
   beforeEach(() => {
@@ -44,7 +61,7 @@ describe('plugins popover', () => {
     resetPluginCatalogCache();
     listPlugins.mockReset();
     listPlugins.mockResolvedValue([
-      card('pdf', 'PDF', 'installed'),
+      card('pdf', 'PDF', 'use'),
       card('calendar', 'Google Calendar', 'unavailable'),
     ]);
   });

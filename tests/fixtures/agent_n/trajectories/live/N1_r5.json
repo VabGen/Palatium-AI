@@ -31,12 +31,12 @@
   ],
   "answer_excerpt": "Хорошо, Анна.",
   "harness_error": null,
-  "token_total": 7750,
+  "token_total": 8076,
   "llm_calls": 1,
   "tokens_by_turn": [
     {
       "turn": 1,
-      "token_total": 7750,
+      "token_total": 8076,
       "llm_calls": 1
     }
   ]

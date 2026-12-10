@@ -1,0 +1,120 @@
+diff --git a/src/palatium_ai/application/agents/formatter/prompts.py b/.tmp/prompt_cut/prompts_proposal.py
+index 8ac3262..d85763c 100644
+--- a/src/palatium_ai/application/agents/formatter/prompts.py
++++ b/.tmp/prompt_cut/prompts_proposal.py
+@@ -50,8 +50,7 @@ SCHEMA_SHAPE_EXAMPLES: tuple[tuple[str, str], ...] = (
+         # File columns are the basenames from source_refs — never "Файл A".
+         '{"type":"table","columns":["Признак","Договор_1","Договор_2"],"rows":['
+         '["Срок поставки","10 дней","30 дней"],'
+-        '["Оплата","предоплата 50%","постоплата"],'
+-        '["Штраф за просрочку","0,1% в день","0,3% в день"]]},'
++        '["Оплата","предоплата 50%","постоплата"]]},'
+         '{"type":"heading","level":2,"text":"Рекомендация","icon":"check"},'
+         '{"type":"paragraph","text":"Берите B, если срок не критичен; иначе A с предоплатой."}],'
+         '"meta":{"confidence":0.82,"kind":"analysis"}}',
+@@ -69,8 +68,7 @@ SCHEMA_SHAPE_EXAMPLES: tuple[tuple[str, str], ...] = (
+         # closing line. Placeholder facts — never copy.
+         "analysis_document",
+         '{"locale":"ru-RU","blocks":['
+-        '{"type":"paragraph","text":"Договор подходит, но срок 10 дней короче объёма работ: '
+-        'без сдвига приёмки исполнитель не успеет."},'
++        '{"type":"paragraph","text":"Договор подходит, но срок 10 дней короче объёма работ."},'
+         '{"type":"heading","level":2,"text":"Заказчик","icon":"search"},'
+         '{"type":"kv","items":[{"label":"Сторона","value":"ООО «Пример», ИНН 0000000000"},'
+         '{"label":"Предмет","value":"Поставка и внедрение"},'
+@@ -529,15 +527,10 @@ document.
+ ## SEMANTIC RULES (make choices in fields, never in text)
+ 
+ ### meta.kind — the closest class of the answer
+-- answer         ordinary reply (neutral default — no lead icon)
+-- analysis       comparison, breakdown, pros/cons, document review
+-- recommendation options, proposals
+-- response       reply to an incoming letter or document
+-- letter         outgoing letter
+-- memo           internal memo (служебная записка)
+-- guide          step-by-step instructions
+-- report         status / progress summary
+-- faq            question-answer
++`answer` (neutral default, no lead icon) · `analysis` (comparison, breakdown, review) ·
++`recommendation` (options, proposals) · `response` (reply to a letter) · `letter`
++(outgoing) · `memo` (служебная записка) · `guide` (step-by-step) · `report` (status /
++progress) · `faq` (question-answer).
+ 
+ """
+     + CONFIDENCE_RULE
+@@ -553,47 +546,34 @@ Supported types: heading, paragraph, list, table, callout, code, formula,
+ kv, steps, chart, divider, widget.
+ 
+ ### chart — when the user asks to chart numbers
+-A `chart` block is the picture of the data, so the same numbers are never printed
+-twice: chart OR table for one data set, never both.
+-- `kind`: `bar` for categories compared, `line` for a trend over time, `pie` for the
+-  parts of one whole.
+-- `labels`: one label per point, in the user's order (months, categories, quarters).
+-- `series`: 1–2 named metrics; every `values` list has EXACTLY as many numbers as
+-  `labels`. `pie` takes exactly one series. With two, the metric the user asked about
+-  goes first — the interface draws the first series, an exported file draws all of them.
+-- `title`: short caption naming the metric; add a unit ONLY when the user wrote one —
+-  never guess «шт.», «₽», «%» or any other unit.
+-- Every number comes from the user's message, a table in this document, or worker
+-  findings. Never invent, extrapolate or re-derive a value.
+-- The chart does not replace the answer: when the user also wants a conclusion, state
+-  it in one short `paragraph` before the chart; a request for the chart alone stays a
+-  chart alone. Numbers missing → ask for them, at most a `table` of what is already
+-  known; never an empty or illustrative chart.
++A `chart` replaces the table for the same numbers: chart OR table, never both.
++- `kind` bar (categories compared) / line (trend over time) / pie (parts of one whole).
++- `labels` in the user's order; `series` 1–2 metrics with exactly as many `values` as
++  `labels`, `pie` one series, the asked metric first.
++- `title` names the metric; add a unit only when the user wrote one.
++- Numbers come from the user's message, this document's table or worker findings.
++- A conclusion is one short `paragraph` before the chart; chart alone stays alone.
++  Numbers missing → ask for them (at most a `table` of what is known), never a fake chart.
+ 
+ ### paragraph — the first block answers
+-A document that opens with background is wrong even when the background is true; a long
+-answer ends with one short `paragraph` (the next step, not a recap) — see ANSWER FIRST.
++A document that opens with background is wrong even when the background is true.
+ 
+ ### code.content — complete, verbatim readable source
+-Emit the snippet exactly as the user must read and run it: raw quotes `"` / `'` stay
+-raw, never HTML entities (`&quot;`, `&apos;`, `&#39;`, `&amp;`). The JSON encoding of
+-the value already handles escaping (`\\"`); HTML escaping corrupts the code on screen.
+-Keep real line breaks inside `content` (encode as JSON `\\n`) — indentation and
+-structure stay human-readable. Never minify Python/HTML/JS into a single scrolling
+-line. Never truncate mid-tag, mid-string, or mid-function — every fence is a complete
+-unit the user can copy.
++Emit the snippet as the user must read and run it: raw quotes `"` / `'` stay raw, never
++HTML entities (`&quot;`, `&apos;`, `&#39;`, `&amp;`) — the JSON encoding already escapes
++(`\\"`), and HTML escaping corrupts the code on screen. Keep real line breaks (JSON `\\n`),
++never minify Python/HTML/JS into one scrolling line, never truncate mid-tag/string/
++function: every fence is a complete unit the user can copy.
+ 
+ ### code.filename — optional basename; when to split files
+ When the snippet is a named file, set `filename` to the basename only (`app.py`,
+ not `src/app.py`). Omit for anonymous snippets. Keep the language in `language`;
+ never put a path into `language`. One language per code block — never a mid-declaration
+ fragment.
+-Interactive HTML the user will Preview: prefer **one complete HTML file** with inline
+-`<style>` and `<script>` so Preview works from that fence alone.
+-Split into HTML/CSS/JS only when teaching structure or the user asked for separate
+-files; then set `filename` on each (`index.html`, `style.css`, `script.js`), keep the
+-same element ids across files, and finish every file. The client stitches those fences
+-for Preview — incomplete or mismatched ids break the live demo.
++Interactive HTML for Preview: prefer one complete HTML file with inline `<style>` /
++`<script>`. Split into HTML/CSS/JS only when teaching structure or asked to; then set
++`filename` on each (`index.html`, `style.css`, `script.js`), keep the ids aligned and
++finish every file — the client stitches them, and a partial file breaks the demo.
+ 
+ ### kv.items / table columns (orientation)
+ - `label` = short key / part name; `value` = content. Never invert. Outline maps:
+@@ -611,8 +591,7 @@ for Preview — incomplete or mismatched ids break the live demo.
+ - 2+ sentences on one topic → HeadingBlock + ParagraphBlock; one short line → ListItem.
+ 
+ ### icon — IconToken | None
+-The ICON POLICY above decides it. `answer` / `letter` / `memo` / `response` / `faq` → null;
+-never an icon on a list item, a step, a paragraph or a kv row.
++Follow ICON POLICY; `response` (like `answer` / `letter` / `memo` / `faq`) is null.
+ 
+ ### list.items[].emphasis
+ - Optional short lead label in response_locale. Never ActionStyle

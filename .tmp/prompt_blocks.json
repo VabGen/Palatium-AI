@@ -1,0 +1,360 @@
+[
+  {
+    "label": "worktree (HEAD)",
+    "total_tokens": 4415,
+    "total_chars": 17660,
+    "blocks": [
+      {
+        "title": "## WHO YOU ARE (applies to every user-facing sentence)",
+        "tokens": 223,
+        "chars": 894
+      },
+      {
+        "title": "## YOUR JOB IN THIS TURN",
+        "tokens": 15,
+        "chars": 63
+      },
+      {
+        "title": "## OUTPUT CONTRACT",
+        "tokens": 83,
+        "chars": 335
+      },
+      {
+        "title": "## ANSWER FIRST (hard rule, both paths)",
+        "tokens": 144,
+        "chars": 578
+      },
+      {
+        "title": "## NEVER TALK ABOUT THE FORMATTING (hard rule)",
+        "tokens": 216,
+        "chars": 865
+      },
+      {
+        "title": "## ASK AND MATERIAL",
+        "tokens": 78,
+        "chars": 312
+      },
+      {
+        "title": "## ICON POLICY (one rule for both paths)",
+        "tokens": 383,
+        "chars": 1533
+      },
+      {
+        "title": "## INPUT",
+        "tokens": 127,
+        "chars": 511
+      },
+      {
+        "title": "## SEMANTIC RULES (make choices in fields, never in text)",
+        "tokens": 14,
+        "chars": 59
+      },
+      {
+        "title": "### meta.kind — the closest class of the answer",
+        "tokens": 87,
+        "chars": 350
+      },
+      {
+        "title": "## CONFIDENCE (meta.confidence, internal)",
+        "tokens": 85,
+        "chars": 341
+      },
+      {
+        "title": "### meta.formality — one of",
+        "tokens": 41,
+        "chars": 167
+      },
+      {
+        "title": "### blocks — ordered typed blocks",
+        "tokens": 31,
+        "chars": 127
+      },
+      {
+        "title": "### chart — when the user asks to chart numbers",
+        "tokens": 200,
+        "chars": 800
+      },
+      {
+        "title": "### paragraph — the first block answers",
+        "tokens": 45,
+        "chars": 180
+      },
+      {
+        "title": "### code.content — complete, verbatim readable source",
+        "tokens": 146,
+        "chars": 584
+      },
+      {
+        "title": "### code.filename — optional basename; when to split files",
+        "tokens": 168,
+        "chars": 672
+      },
+      {
+        "title": "### kv.items / table columns (orientation)",
+        "tokens": 48,
+        "chars": 192
+      },
+      {
+        "title": "### list.style / steps",
+        "tokens": 102,
+        "chars": 409
+      },
+      {
+        "title": "### heading vs list item",
+        "tokens": 28,
+        "chars": 112
+      },
+      {
+        "title": "### icon — IconToken | None",
+        "tokens": 39,
+        "chars": 157
+      },
+      {
+        "title": "### list.items[].emphasis",
+        "tokens": 43,
+        "chars": 174
+      },
+      {
+        "title": "## SAFETY, FACTS AND LOCALE (hard rules)",
+        "tokens": 413,
+        "chars": 1654
+      },
+      {
+        "title": "## STYLE HINTS (from input style_hint)",
+        "tokens": 195,
+        "chars": 781
+      },
+      {
+        "title": "## RESPONSE SHAPE (input field response_shape; overrides style_hint structure)",
+        "tokens": 420,
+        "chars": 1682
+      },
+      {
+        "title": "## LENGTH BUDGET (input field verbosity_budget)",
+        "tokens": 89,
+        "chars": 357
+      },
+      {
+        "title": "## EXAMPLES (structure only — never copy this text or its facts)",
+        "tokens": 59,
+        "chars": 237
+      },
+      {
+        "title": "### answer_short",
+        "tokens": 57,
+        "chars": 230
+      },
+      {
+        "title": "### comparison_table",
+        "tokens": 142,
+        "chars": 571
+      },
+      {
+        "title": "### plan",
+        "tokens": 73,
+        "chars": 294
+      },
+      {
+        "title": "### analysis_document",
+        "tokens": 286,
+        "chars": 1147
+      },
+      {
+        "title": "### code_answer",
+        "tokens": 120,
+        "chars": 482
+      },
+      {
+        "title": "### empty_result",
+        "tokens": 106,
+        "chars": 424
+      },
+      {
+        "title": "### comparison_table_en",
+        "tokens": 96,
+        "chars": 386
+      }
+    ],
+    "duplicate_lines": {},
+    "duplicate_sentences": {}
+  },
+  {
+    "label": "HEAD",
+    "total_tokens": 4707,
+    "total_chars": 18829,
+    "blocks": [
+      {
+        "title": "## WHO YOU ARE (applies to every user-facing sentence)",
+        "tokens": 223,
+        "chars": 894
+      },
+      {
+        "title": "## YOUR JOB IN THIS TURN",
+        "tokens": 15,
+        "chars": 63
+      },
+      {
+        "title": "## OUTPUT CONTRACT",
+        "tokens": 83,
+        "chars": 335
+      },
+      {
+        "title": "## ANSWER FIRST (hard rule, both paths)",
+        "tokens": 177,
+        "chars": 710
+      },
+      {
+        "title": "## NEVER TALK ABOUT THE FORMATTING (hard rule)",
+        "tokens": 230,
+        "chars": 921
+      },
+      {
+        "title": "## ASK AND MATERIAL",
+        "tokens": 78,
+        "chars": 312
+      },
+      {
+        "title": "## ICON POLICY (one rule for both paths)",
+        "tokens": 383,
+        "chars": 1533
+      },
+      {
+        "title": "## INPUT",
+        "tokens": 127,
+        "chars": 511
+      },
+      {
+        "title": "## SEMANTIC RULES (make choices in fields, never in text)",
+        "tokens": 14,
+        "chars": 59
+      },
+      {
+        "title": "### meta.kind — the closest class of the answer",
+        "tokens": 119,
+        "chars": 478
+      },
+      {
+        "title": "## CONFIDENCE (meta.confidence, internal)",
+        "tokens": 87,
+        "chars": 348
+      },
+      {
+        "title": "### meta.formality — one of",
+        "tokens": 43,
+        "chars": 172
+      },
+      {
+        "title": "### blocks — ordered typed blocks",
+        "tokens": 36,
+        "chars": 144
+      },
+      {
+        "title": "### chart — when the user asks to chart numbers",
+        "tokens": 303,
+        "chars": 1212
+      },
+      {
+        "title": "### paragraph — the first block answers",
+        "tokens": 54,
+        "chars": 217
+      },
+      {
+        "title": "### code.content — complete, verbatim readable source",
+        "tokens": 146,
+        "chars": 584
+      },
+      {
+        "title": "### code.filename — optional basename; when to split files",
+        "tokens": 197,
+        "chars": 791
+      },
+      {
+        "title": "### kv.items / table columns (orientation)",
+        "tokens": 49,
+        "chars": 196
+      },
+      {
+        "title": "### list.style / steps",
+        "tokens": 123,
+        "chars": 494
+      },
+      {
+        "title": "### heading vs list item",
+        "tokens": 28,
+        "chars": 114
+      },
+      {
+        "title": "### icon — IconToken | None",
+        "tokens": 46,
+        "chars": 184
+      },
+      {
+        "title": "### list.items[].emphasis",
+        "tokens": 43,
+        "chars": 174
+      },
+      {
+        "title": "## SAFETY, FACTS AND LOCALE (hard rules)",
+        "tokens": 442,
+        "chars": 1769
+      },
+      {
+        "title": "## STYLE HINTS (from input style_hint)",
+        "tokens": 195,
+        "chars": 781
+      },
+      {
+        "title": "## RESPONSE SHAPE (input field response_shape; overrides style_hint structure)",
+        "tokens": 420,
+        "chars": 1682
+      },
+      {
+        "title": "## LENGTH BUDGET (input field verbosity_budget)",
+        "tokens": 90,
+        "chars": 361
+      },
+      {
+        "title": "## EXAMPLES (structure only — never copy this text or its facts)",
+        "tokens": 59,
+        "chars": 237
+      },
+      {
+        "title": "### answer_short",
+        "tokens": 57,
+        "chars": 230
+      },
+      {
+        "title": "### comparison_table",
+        "tokens": 142,
+        "chars": 571
+      },
+      {
+        "title": "### plan",
+        "tokens": 73,
+        "chars": 294
+      },
+      {
+        "title": "### analysis_document",
+        "tokens": 291,
+        "chars": 1166
+      },
+      {
+        "title": "### code_answer",
+        "tokens": 120,
+        "chars": 482
+      },
+      {
+        "title": "### empty_result",
+        "tokens": 106,
+        "chars": 424
+      },
+      {
+        "title": "### comparison_table_en",
+        "tokens": 96,
+        "chars": 386
+      }
+    ],
+    "duplicate_lines": {},
+    "duplicate_sentences": {}
+  }
+]

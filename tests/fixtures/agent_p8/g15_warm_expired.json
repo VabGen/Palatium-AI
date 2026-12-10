@@ -1,0 +1,333 @@
+{
+  "_synthetic": true,
+  "source": "agent_p8_g15_warm_expired",
+  "question": "кто я в СЭД?",
+  "runs_requested": 20,
+  "runs_valid": 20,
+  "runs_invalid": 0,
+  "expired_turns_with_tool_call": 0,
+  "expired_tool_call_share": 0.0,
+  "expiry_wait_seconds": 1.2,
+  "runs": [
+    {
+      "index": 1,
+      "thread_id": "p8-g15-01-d0c54711",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 18.57
+    },
+    {
+      "index": 2,
+      "thread_id": "p8-g15-02-7f8a5fb8",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.95
+    },
+    {
+      "index": 3,
+      "thread_id": "p8-g15-03-5b15ee11",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.96
+    },
+    {
+      "index": 4,
+      "thread_id": "p8-g15-04-ae0ab5ca",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.8
+    },
+    {
+      "index": 5,
+      "thread_id": "p8-g15-05-fccf68b7",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 2.0
+    },
+    {
+      "index": 6,
+      "thread_id": "p8-g15-06-82150da4",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.88
+    },
+    {
+      "index": 7,
+      "thread_id": "p8-g15-07-dbcd48a1",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.92
+    },
+    {
+      "index": 8,
+      "thread_id": "p8-g15-08-72330799",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.9
+    },
+    {
+      "index": 9,
+      "thread_id": "p8-g15-09-b0b2b9c1",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.86
+    },
+    {
+      "index": 10,
+      "thread_id": "p8-g15-10-c31de96b",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.8
+    },
+    {
+      "index": 11,
+      "thread_id": "p8-g15-11-96cff326",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.92
+    },
+    {
+      "index": 12,
+      "thread_id": "p8-g15-12-d7392ce2",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.83
+    },
+    {
+      "index": 13,
+      "thread_id": "p8-g15-13-20f999ff",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.76
+    },
+    {
+      "index": 14,
+      "thread_id": "p8-g15-14-d05219bc",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.87
+    },
+    {
+      "index": 15,
+      "thread_id": "p8-g15-15-52d420c3",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 2.04
+    },
+    {
+      "index": 16,
+      "thread_id": "p8-g15-16-d15a1ac1",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.96
+    },
+    {
+      "index": 17,
+      "thread_id": "p8-g15-17-f6c8cd89",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.78
+    },
+    {
+      "index": 18,
+      "thread_id": "p8-g15-18-8a936855",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.78
+    },
+    {
+      "index": 19,
+      "thread_id": "p8-g15-19-40fc1997",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.85
+    },
+    {
+      "index": 20,
+      "thread_id": "p8-g15-20-41ec3069",
+      "warm_tools": [
+        "get_current_user"
+      ],
+      "warm_provenance": "unverified",
+      "expired_bearer_present": false,
+      "expired_tools": [],
+      "expired_tool_errors": [],
+      "expired_provenance": "not_applicable",
+      "expired_answer": "Уточнение запроса\nЧтобы я мог точно определить вашу роль и права доступа в системе, пожалуйста, уточните:\nНазвание системы: О какой именно СЭД (системе электронного документооборота) идет речь?\nКонтекст: Вас интересует ваша текущая роль, список доступных вам папок или права на согласование документов?\nКак только вы предоставите эти данные, я смогу дать точный ответ.",
+      "expired_tool_called": false,
+      "invalid_reason": "",
+      "elapsed_seconds": 1.77
+    }
+  ]
+}

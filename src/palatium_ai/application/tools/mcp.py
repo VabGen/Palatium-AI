@@ -15,6 +15,7 @@ from palatium_ai.core.logging import get_logger
 from palatium_ai.core.observability.audit import get_audit_logger
 from palatium_ai.domain.mcp.argument_policy import UnsafeToolArgumentError, assert_arguments_safe
 from palatium_ai.domain.mcp.models import MCPToolCall, MCPToolResult
+from palatium_ai.domain.mcp.tool_errors import SedToolErrorCode, typed_tool_error
 from palatium_ai.domain.mcp.tool_policy import UnpinnedMcpToolError
 from palatium_ai.domain.policies.actor_scope import actor_scope
 from palatium_ai.domain.policies.memory_namespace import MemoryNamespacePolicy
@@ -24,8 +25,9 @@ if TYPE_CHECKING:
     from palatium_ai.domain.ports.mcp import MCPRegistryPort, McpToolCallRecorderPort
 
 #: Closed set of machine reasons on an error outcome (010): a caller maps these to
-#: user-facing copy; free-form strings never cross this boundary.
-MCPToolErrorCode = Literal["server_unavailable"]
+#: user-facing copy; free-form strings never cross this boundary. The ``sed_*`` members
+#: are transport-valid results that reported a *functional* failure in their body.
+MCPToolErrorCode = Literal["server_unavailable"] | SedToolErrorCode
 
 logger = get_logger(__name__)
 
@@ -118,7 +120,8 @@ async def call_mcp_tool(
         )
         return _error_outcome(str(exc), code="server_unavailable")
 
-    event = "mcp_tool_failed" if result.is_error else "mcp_tool_succeeded"
+    typed = None if result.is_error else _typed_error_code(result)
+    event = "mcp_tool_failed" if result.is_error or typed else "mcp_tool_succeeded"
     await _write_mcp_audit_event(
         conversation_id=conversation_id or f"{params.server_name}.{params.tool_name}",
         event=event,
@@ -126,8 +129,18 @@ async def call_mcp_tool(
             "server_name": params.server_name,
             "tool_name": params.tool_name,
             "is_error": str(result.is_error),
+            "error_code": typed or "",
         },
     )
+    if typed:
+        # The adapter reported the failure inside a successful envelope. Keep the machine
+        # code, drop its English message/hint: the model must never be able to quote it,
+        # and the answer copy comes from the locale catalog (owner step 1.9).
+        return MCPToolCallOutcome(
+            content=[{"type": "text", "text": json.dumps({"error": typed}, ensure_ascii=False)}],
+            is_error=False,
+            error_code=typed,
+        )
     if repository is not None:
         await repository.create_call(
             conversation_id=conversation_id or f"{params.server_name}.{params.tool_name}",
@@ -139,6 +152,19 @@ async def call_mcp_tool(
             event=event,
         )
     return MCPToolCallOutcome(content=result.content, is_error=result.is_error)
+
+
+def _first_text(content: list[dict[str, object]]) -> str:
+    for item in content:
+        raw = item.get("text")
+        if isinstance(raw, str) and raw:
+            return raw
+    return ""
+
+
+def _typed_error_code(result: MCPToolResult) -> SedToolErrorCode | None:
+    """The ``sed_*`` code a *successful* envelope carries, or ``None``."""
+    return typed_tool_error(_first_text(result.content))
 
 
 async def _write_mcp_audit_event(

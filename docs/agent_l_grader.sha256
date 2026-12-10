@@ -1,0 +1,18 @@
+# Frozen L acceptance set: cases + deterministic graders + gate files.
+#
+# One-time update, 2026-12-08 (owner decision): grader v2 was applied. The only changed
+# check is no_empty_claim, which stopped matching answer wording against a phrase list
+# and started deciding structurally (tool called, result satisfied no filter of the ask,
+# answer names the ask, no invented identifiers). Cases were NOT changed: cases.jsonl
+# keeps its pre-cutover hash. L10's exclusion is retired, not deleted (see
+# tests/fixtures/agent_l/exclusions.json); the reason is recorded in
+# docs/AGENT_P8_DIAGNOSIS.md §7.4.
+#
+# Changing any file below requires the owner's approval and a new pin.
+e75054abaffd758611a63884dc72f4bd89446f7239797696fc6766cd88420760  src/palatium_ai/application/agents/evals/agent_l/grader.py
+5eae0524940450719f1592170968ef1e3c7c3d621dc930d85124de86d83c8dc5  src/palatium_ai/application/agents/evals/agent_l/grader_v2.py
+20b9877fa8b55d54b8fb0ce98ff9318d5562321785aabef515373b5950b9f7e9  src/palatium_ai/application/agents/evals/agent_l/__init__.py
+9689f4053ffbd31f42ca166200202e2f3737623a50aa54d8446ca05daf07ce2c  scripts/grade_agent_l.py
+dca6a034921d3a17440d5c4b85bf268e8f78016ed085193001b577339838c112  scripts/agent_l_replay.py
+015a4b19e825d28deb3f1219f14c566d7bef76310c3c36591a0f74de51733d12  tests/fixtures/agent_l/cases.jsonl
+7b809ee497a656809d731986016a66147400f7d685cfe8147b57373609e8df94  tests/fixtures/agent_l/exclusions.json
