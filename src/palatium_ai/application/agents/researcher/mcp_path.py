@@ -1602,9 +1602,7 @@ async def synthesize_mcp_output(  # noqa: C901 — P4 unread/gap branches share 
                 "researcher.invented_answer_value",
                 task_id=str(task_uuid),
                 values=len(invented_values),
-                extraction=TaskClassPolicy.is_strict_extraction(
-                    task_input.task_class, task_input.task_class_confidence
-                ),
+                extraction=TaskClassPolicy.is_strict_extraction(task_input.task_class, task_input.task_class_confidence),
             )
             output = output.model_copy(update={"summary": rewritten})
             if not rewritten.strip():

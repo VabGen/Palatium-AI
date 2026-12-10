@@ -66,7 +66,7 @@ class _Replay:
     def __call__(self, tool: str, arguments: Mapping[str, object]) -> ToolResultFact | None:
         try:
             return self._loop.run_until_complete(self._call(tool, arguments))
-        except (ValueError, RuntimeError):
+        except ValueError, RuntimeError:
             return None
 
     def close(self) -> None:

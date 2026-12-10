@@ -105,7 +105,10 @@ web/coverage
 
 # Записи живых прогонов eval-агентов (gitignored): тестовому образу не нужны,
 # входные докс-фикстуры H-heldout генерируются кодом на месте.
+# `agent_n/trajectories` НЕ исключён — это вход тестов (test_agent_n_evals.py).
 tests/fixtures/agent_d
 tests/fixtures/agent_g/trajectories
+tests/fixtures/agent_h/trajectories
+tests/fixtures/agent_h_test/trajectories
 tests/fixtures/agent_h_heldout/trajectories
 tests/fixtures/agent_p9/diagnosis

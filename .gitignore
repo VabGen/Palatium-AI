@@ -195,5 +195,13 @@ web/.cache/
 # хеши манифестов для аудита зафиксированы в docs/AGENT_P9_DIAGNOSIS.md и docs/slo.md.
 tests/fixtures/agent_d/
 tests/fixtures/agent_g/trajectories/
+tests/fixtures/agent_h/trajectories/
+tests/fixtures/agent_h_test/trajectories/
 tests/fixtures/agent_h_heldout/trajectories/
 tests/fixtures/agent_p9/diagnosis/
+
+# НЕ игнорируем `tests/fixtures/agent_n/trajectories/`, хотя имя совпадает: это вход
+# тестов, а не вывод прогона. `agent_n/fixtures.py` читает оттуда baseline/ideal,
+# `tests/unit/test_agent_n_evals.py:133` проверяет существование `trajectories/N1.json`.
+# Та же логика для `*/docs/`: в `agent_h`, `agent_h_test`, `agent_h_heldout` это входные
+# DOCX, которые парсят тесты (`ensure_heldout_docs` для heldout генерирует их сам).
